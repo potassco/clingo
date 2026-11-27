@@ -80,6 +80,13 @@ TEST_CASE("program", "[program]") {
         REQUIRE(output.str() == "atom_tuple(0).\nweighted_literal_tuple(0).\nweighted_literal_tuple(0,1,1).\nweighted_"
                                 "literal_tuple(0,2,1).\nrule(disjunction(0),sum(0,1)).\n");
     }
+    SECTION("sum duplicate") {
+        // the weights of duplicate literals add up
+        input << ":-3 {a, b=2, a}.";
+        REQUIRE(read(input, output));
+        REQUIRE(output.str() == "atom_tuple(0).\nweighted_literal_tuple(0).\nweighted_literal_tuple(0,1,2).\nweighted_"
+                                "literal_tuple(0,2,2).\nrule(disjunction(0),sum(0,3)).\n");
+    }
     SECTION("minimize") {
         input << "#minimize {a=10, b=20}.";
         REQUIRE(read(input, output));
