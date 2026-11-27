@@ -20,13 +20,9 @@ namespace {
     return false;
 }
 
-class MapParams : public Transformer<MapParams> {
+class MapParams final : public Transformer {
   public:
     explicit MapParams(RewriteContext &ctx) : ctx_{&ctx} {}
-
-    // protect ourselves -> no unintended overloads
-
-    template <class T> [[nodiscard]] auto accept(T const &x) const -> std::optional<T> = delete;
 
     // term
 
@@ -34,7 +30,7 @@ class MapParams : public Transformer<MapParams> {
 
     //! Transform a symbol span into a term tuple/theory term array.
     template <bool plain_term>
-    [[nodiscard]] auto accept(Location const &loc, SymbolSpan args) const
+    [[nodiscard]] auto map_args(Location const &loc, SymbolSpan args) const
         -> std::optional<std::variant<SymbolVec, std::conditional_t<plain_term, ArgumentTuple, TheoryTermArray>>> {
         using TermArrayValueType = std::conditional_t<plain_term, Argument, TheoryTerm>;
         using TermSymbolType = std::conditional_t<plain_term, TermSymbol, TheoryTermSymbol>;
@@ -46,7 +42,7 @@ class MapParams : public Transformer<MapParams> {
         {
             std::ptrdiff_t i = 0;
             for (auto arg : args) {
-                auto res_arg = accept<plain_term>(loc, arg);
+                auto res_arg = map_symbol<plain_term>(loc, arg);
                 if (res_arg.has_value() || res_args.has_value()) {
                     if (!res_args.has_value()) {
                         res_args.emplace();
@@ -91,7 +87,7 @@ class MapParams : public Transformer<MapParams> {
 
     //! Transform a symbol into a term/theory term.
     template <bool plain_term>
-    [[nodiscard]] auto accept(Location const &loc, Symbol const &sym) const
+    [[nodiscard]] auto map_symbol(Location const &loc, Symbol const &sym) const
         -> std::optional<std::variant<std::conditional_t<plain_term, Term, TheoryTerm>, Symbol>> {
         using TermType = std::conditional_t<plain_term, Term, TheoryTerm>;
         using TermVariableType = std::conditional_t<plain_term, TermVariable, TheoryTermVariable>;
@@ -129,7 +125,7 @@ class MapParams : public Transformer<MapParams> {
                     }
                     break;
                 }
-                if (auto res_args = accept<plain_term>(loc, sym.args()); res_args) {
+                if (auto res_args = map_args<plain_term>(loc, sym.args()); res_args) {
                     return std::visit(
                         [this, &loc, &sym]<class T>(T tuple) -> std::variant<TermType, Symbol> {
                             if constexpr (std::is_same_v<T, SymbolVec>) {
@@ -164,7 +160,7 @@ class MapParams : public Transformer<MapParams> {
                 break;
             }
             case SymbolType::tuple: {
-                if (auto res_args = accept<plain_term>(loc, sym.args()); res_args) {
+                if (auto res_args = map_args<plain_term>(loc, sym.args()); res_args) {
                     return std::visit(
                         [this, &loc]<class T>(T tuple) -> std::variant<TermType, Symbol> {
                             if constexpr (std::is_same_v<T, SymbolVec>) {
@@ -194,8 +190,11 @@ class MapParams : public Transformer<MapParams> {
         return std::nullopt;
     }
 
-    [[nodiscard]] auto accept(TermSymbol const &term) const -> std::optional<Term> {
-        auto sym = accept<true>(term.loc(), term.value());
+  private:
+    using Transformer::do_transform;
+
+    [[nodiscard]] auto do_transform(TermSymbol const &term) const -> std::optional<Term> override {
+        auto sym = map_symbol<true>(term.loc(), term.value());
         if (sym.has_value()) {
             return std::visit(
                 [&term]<class T>(T const &x) -> Term {
@@ -211,7 +210,7 @@ class MapParams : public Transformer<MapParams> {
         return std::nullopt;
     }
 
-    [[nodiscard]] auto accept(TermFunction const &term) const -> std::optional<Term> {
+    [[nodiscard]] auto do_transform(TermFunction const &term) const -> std::optional<Term> override {
         if (term.pool().size() != 1) {
             throw std::runtime_error("unpool has to be called before substituting parameters");
         }
@@ -230,7 +229,7 @@ class MapParams : public Transformer<MapParams> {
     // theory
 
     template <bool HasSign>
-    [[nodiscard]] auto accept(TheoryAtom<HasSign> const &atom) const
+    [[nodiscard]] auto rewrite_theory_atom(TheoryAtom<HasSign> const &atom) const
         -> std::optional<std::conditional_t<HasSign, BdLit, HdLit>> {
         if (!is_identifier(atom.name())) {
             return rewrite(atom, a_name, a_elems, a_rhs);
@@ -238,7 +237,15 @@ class MapParams : public Transformer<MapParams> {
         return rewrite(atom, a_elems, a_rhs);
     }
 
-    [[nodiscard]] auto accept(TheoryTermFunction const &term) const -> std::optional<TheoryTerm> {
+    [[nodiscard]] auto do_transform(HdLitTheoryAtom const &atom) const -> std::optional<HdLit> override {
+        return rewrite_theory_atom(atom);
+    }
+
+    [[nodiscard]] auto do_transform(BdLitTheoryAtom const &atom) const -> std::optional<BdLit> override {
+        return rewrite_theory_atom(atom);
+    }
+
+    [[nodiscard]] auto do_transform(TheoryTermFunction const &term) const -> std::optional<TheoryTerm> override {
         if (term.args().empty()) {
             if (auto param = ctx_->is_param(term.name()); param) {
                 return TheoryTermVariable{term.loc(), var(param.value())};
@@ -250,8 +257,8 @@ class MapParams : public Transformer<MapParams> {
         return rewrite(term, a_args);
     }
 
-    [[nodiscard]] auto accept(TheoryTermSymbol const &term) const -> std::optional<TheoryTerm> {
-        auto sym = accept<false>(term.loc(), term.value());
+    [[nodiscard]] auto do_transform(TheoryTermSymbol const &term) const -> std::optional<TheoryTerm> override {
+        auto sym = map_symbol<false>(term.loc(), term.value());
         if (sym.has_value()) {
             return std::visit(
                 [&term]<class T>(T const &x) -> TheoryTerm {
@@ -269,7 +276,7 @@ class MapParams : public Transformer<MapParams> {
 
     // literal
 
-    [[nodiscard]] auto accept(LitSymbolic const &lit) const -> std::optional<Lit> {
+    [[nodiscard]] auto do_transform(LitSymbolic const &lit) const -> std::optional<Lit> override {
         if (!is_identifier(lit.term())) {
             return rewrite(lit, a_term);
         }
@@ -278,42 +285,40 @@ class MapParams : public Transformer<MapParams> {
 
     // statement
 
-    [[nodiscard]] auto accept(StmProject const &stm) const -> std::optional<Stm> {
+    [[nodiscard]] auto do_transform(StmProject const &stm) const -> std::optional<Stm> override {
         if (!is_identifier(stm.atom())) {
             return rewrite(stm, a_atom, a_body);
         }
         return rewrite(stm, a_body);
     }
 
-    [[nodiscard]] auto accept(StmExternal const &stm) const -> std::optional<Stm> {
+    [[nodiscard]] auto do_transform(StmExternal const &stm) const -> std::optional<Stm> override {
         if (!is_identifier(stm.atom())) {
             return rewrite(stm, a_atom, a_body, a_type);
         }
         return rewrite(stm, a_body, a_type);
     }
 
-    [[nodiscard]] auto accept(StmHeuristic const &stm) const -> std::optional<Stm> {
+    [[nodiscard]] auto do_transform(StmHeuristic const &stm) const -> std::optional<Stm> override {
         if (!is_identifier(stm.atom())) {
             return rewrite(stm, a_atom, a_body, a_weight, a_prio, a_type);
         }
         return rewrite(stm, a_body, a_weight, a_prio, a_type);
     }
 
-  private:
     RewriteContext *ctx_;
 };
 
-class UnmapParams : public Transformer<UnmapParams> {
+class UnmapParams final : public Transformer {
   public:
     UnmapParams(SymbolStore &store, ParamUnmap const &map) : store_{&store}, map_{&map} {}
 
-    // protect ourselves -> no unintended overloads
-
-    template <class T> [[nodiscard]] auto accept(T const &x) const = delete;
+  private:
+    using Transformer::do_transform;
 
     // term
 
-    [[nodiscard]] auto accept(TermVariable const &term) const -> std::optional<Term> {
+    [[nodiscard]] auto do_transform(TermVariable const &term) const -> std::optional<Term> override {
         if (auto it = map_->find(term.name()); it != map_->end()) {
             return TermSymbol{term.loc(), store_->fun_ref(*it.value(), {}, false)};
         }
@@ -322,37 +327,36 @@ class UnmapParams : public Transformer<UnmapParams> {
 
     // theory
 
-    [[nodiscard]] static auto accept([[maybe_unused]] TheoryTerm const &term) -> std::optional<TheoryTerm> {
+    [[nodiscard]] auto do_transform([[maybe_unused]] TheoryTerm const &term) const
+        -> std::optional<TheoryTerm> override {
         return std::nullopt;
     }
 
-  private:
     SymbolStore *store_;
     ParamUnmap const *map_;
 };
 
-struct Collect : public Visitor<Collect> {
+class Collect final : public Visitor {
   public:
     explicit Collect(StringSet &ids) : ids_{&ids} {}
 
-    // protect ourselves -> no unintended overloads
-
-    template <class T> void accept(T const &x) const = delete;
-
-    // term
-
-    void accept(Symbol const &sym) const {
+    //! Collect the identifiers in a symbol.
+    void collect(Symbol const &sym) const {
         switch (sym.type()) {
             case SymbolType::function: {
                 if (sym.args().empty()) {
                     ids_->emplace(sym.name());
                 } else {
-                    std::for_each(sym.args().begin(), sym.args().end(), *this);
+                    for (auto const &arg : sym.args()) {
+                        collect(arg);
+                    }
                 }
                 break;
             }
             case SymbolType::tuple: {
-                std::for_each(sym.args().begin(), sym.args().end(), *this);
+                for (auto const &arg : sym.args()) {
+                    collect(arg);
+                }
                 break;
             }
             case SymbolType::inf:
@@ -364,9 +368,12 @@ struct Collect : public Visitor<Collect> {
         }
     }
 
-    void accept(TermSymbol const &term) const { visit(term.value()); }
+  private:
+    using Visitor::do_visit;
 
-    void accept(TermFunction const &term) const {
+    void do_visit(TermSymbol const &term) const override { collect(term.value()); }
+
+    void do_visit(TermFunction const &term) const override {
         if (term.pool().size() != 1) {
             throw std::runtime_error("unpool has to be called before substituting parameters");
         }
@@ -379,11 +386,11 @@ struct Collect : public Visitor<Collect> {
 
     // theory
 
-    static void accept([[maybe_unused]] TheoryTerm const &term) {}
+    void do_visit([[maybe_unused]] TheoryTerm const &term) const override {}
 
     // literal
 
-    void accept(LitSymbolic const &lit) const {
+    void do_visit(LitSymbolic const &lit) const override {
         if (!is_identifier(lit.term())) {
             visit(lit.term());
         }
@@ -391,63 +398,98 @@ struct Collect : public Visitor<Collect> {
 
     // statement
 
-    void accept(StmProject const &stm) const {
+    void do_visit(StmProject const &stm) const override {
         if (!is_identifier(stm.atom())) {
             visit(stm.atom());
         }
         visit(stm.body());
     }
 
-    void accept(StmExternal const &stm) const {
+    void do_visit(StmExternal const &stm) const override {
         if (!is_identifier(stm.atom())) {
             visit(stm.atom());
         }
         visit(stm.body(), stm.type());
     }
 
-    void accept(StmHeuristic const &stm) const {
+    void do_visit(StmHeuristic const &stm) const override {
         if (!is_identifier(stm.atom())) {
             visit(stm.atom());
         }
         visit(stm.body(), stm.weight(), stm.prio(), stm.type());
     }
 
-  private:
     StringSet *ids_;
 };
 
-class AssignmentSubstituter : public Transformer<AssignmentSubstituter> {
+class AssignmentSubstituter final : public Transformer {
   public:
     explicit AssignmentSubstituter(Util::unordered_map<String, Term> const &rep) : rep_{&rep} {}
-    [[nodiscard]] auto accept(TermVariable const &term) const -> std::optional<Term> {
+
+  private:
+    using Transformer::do_transform;
+
+    [[nodiscard]] auto do_transform(TermVariable const &term) const -> std::optional<Term> override {
         if (auto it = rep_->find(term.name()); it != rep_->end()) {
             return it->second;
         }
         return std::nullopt;
     }
 
-  private:
     Util::unordered_map<String, Term> const *rep_;
 };
 
-class AssignmentRemover : public Transformer<AssignmentRemover> {
+class AssignmentRemover final : public Transformer {
   public:
     explicit AssignmentRemover(Util::unordered_map<String, Term> &rep, StringSet *blocked = nullptr)
         : blocked_{blocked}, rep_{&rep} {}
 
-    template <class T>
-        requires Util::matches<T, HdLitTheoryAtom, HdLitSetAggregate, HdLitAggregate, HdLitDisjunction>
-    [[nodiscard]] static auto accept([[maybe_unused]] T const &lit) -> std::optional<HdLit> {
+  private:
+    using Transformer::do_transform;
+
+    [[nodiscard]] auto do_transform([[maybe_unused]] HdLitTheoryAtom const &lit) const
+        -> std::optional<HdLit> override {
         return std::nullopt;
     }
 
-    template <class T>
-        requires Util::matches<T, BdLitTheoryAtom, BdLitSetAggregate, BdLitAggregate, BdLitConjunction, BdLitSort>
-    [[nodiscard]] static auto accept([[maybe_unused]] T const &lit) -> std::optional<BdLit> {
+    [[nodiscard]] auto do_transform([[maybe_unused]] HdLitSetAggregate const &lit) const
+        -> std::optional<HdLit> override {
         return std::nullopt;
     }
 
-    [[nodiscard]] auto accept(LitComparison const &lit) const -> std::optional<Lit> {
+    [[nodiscard]] auto do_transform([[maybe_unused]] HdLitAggregate const &lit) const -> std::optional<HdLit> override {
+        return std::nullopt;
+    }
+
+    [[nodiscard]] auto do_transform([[maybe_unused]] HdLitDisjunction const &lit) const
+        -> std::optional<HdLit> override {
+        return std::nullopt;
+    }
+
+    [[nodiscard]] auto do_transform([[maybe_unused]] BdLitTheoryAtom const &lit) const
+        -> std::optional<BdLit> override {
+        return std::nullopt;
+    }
+
+    [[nodiscard]] auto do_transform([[maybe_unused]] BdLitSetAggregate const &lit) const
+        -> std::optional<BdLit> override {
+        return std::nullopt;
+    }
+
+    [[nodiscard]] auto do_transform([[maybe_unused]] BdLitAggregate const &lit) const -> std::optional<BdLit> override {
+        return std::nullopt;
+    }
+
+    [[nodiscard]] auto do_transform([[maybe_unused]] BdLitConjunction const &lit) const
+        -> std::optional<BdLit> override {
+        return std::nullopt;
+    }
+
+    [[nodiscard]] auto do_transform([[maybe_unused]] BdLitSort const &lit) const -> std::optional<BdLit> override {
+        return std::nullopt;
+    }
+
+    [[nodiscard]] auto do_transform(LitComparison const &lit) const -> std::optional<Lit> override {
         assert(lit.sign() == Sign::none && lit.rhs().size() == 1);
         auto const &[rel, rhs] = lit.rhs().front();
         if (auto const *var = get_if<TermVariable>(&lit.lhs());
@@ -458,7 +500,6 @@ class AssignmentRemover : public Transformer<AssignmentRemover> {
         return std::nullopt;
     }
 
-  private:
     [[nodiscard]] auto check(String name, Term const &rhs) const -> bool {
         bool status = !rep_->contains(name) && (blocked_ == nullptr || !blocked_->contains(name));
         auto visit = [&, this](auto const &term) {
@@ -480,28 +521,35 @@ class AssignmentRemover : public Transformer<AssignmentRemover> {
     Util::unordered_map<String, Term> *rep_;
 };
 
-class BlockedTheoryVars : public Visitor<BlockedTheoryVars> {
+class BlockedTheoryVars final : public Visitor {
   public:
     explicit BlockedTheoryVars(StringSet &vars) : vars_{&vars} {}
-    template <bool HasSign> void accept(TheoryAtom<HasSign> const &atom) const {
+
+  private:
+    using Visitor::do_visit;
+
+    template <bool HasSign> void visit_theory_atom(TheoryAtom<HasSign> const &atom) const {
         if (auto const &rhs = atom.rhs()) {
             visit_variables(rhs->term(),
                             [&]([[maybe_unused]] Location const &loc, String const &var) { vars_->emplace(var); });
         }
     }
 
-  private:
+    void do_visit(HdLitTheoryAtom const &atom) const override { visit_theory_atom(atom); }
+
+    void do_visit(BdLitTheoryAtom const &atom) const override { visit_theory_atom(atom); }
+
     StringSet *vars_;
 };
 
-class LocalRemover : public Transformer<LocalRemover> {
+class LocalRemover final : public Transformer {
   public:
     explicit LocalRemover(StringSet &blocked) : blocked_{&blocked} {}
 
-    template <class T>
-        requires Util::matches<T, HdLitDisjunctionElement, HdLitAggregateElement, BdLitAggregateElement,
-                               SetAggregateElement, CondLit>
-    [[nodiscard]] auto accept(T const &elem) const -> std::optional<T> {
+  private:
+    using Transformer::do_transform;
+
+    template <class T> [[nodiscard]] auto remove_local(T const &elem) const -> std::optional<T> {
         Util::unordered_map<String, Term> rep;
         if (auto elems_rem = AssignmentRemover{rep, blocked_}.transform(elem)) {
             if (auto elems_sub = AssignmentSubstituter{rep}.transform(*elems_rem)) {
@@ -512,9 +560,31 @@ class LocalRemover : public Transformer<LocalRemover> {
         return std::nullopt;
     }
 
-    template <class T>
-        requires Util::matches<T, TheoryElement>
-    [[nodiscard]] auto accept(T const &elem) const -> std::optional<T> {
+    [[nodiscard]] auto do_transform(HdLitDisjunctionElement const &elem) const
+        -> std::optional<HdLitDisjunctionElement> override {
+        return remove_local(elem);
+    }
+
+    [[nodiscard]] auto do_transform(HdLitAggregateElement const &elem) const
+        -> std::optional<HdLitAggregateElement> override {
+        return remove_local(elem);
+    }
+
+    [[nodiscard]] auto do_transform(BdLitAggregateElement const &elem) const
+        -> std::optional<BdLitAggregateElement> override {
+        return remove_local(elem);
+    }
+
+    [[nodiscard]] auto do_transform(SetAggregateElement const &elem) const
+        -> std::optional<SetAggregateElement> override {
+        return remove_local(elem);
+    }
+
+    [[nodiscard]] auto do_transform(CondLit const &elem) const -> std::optional<CondLit> override {
+        return remove_local(elem);
+    }
+
+    [[nodiscard]] auto do_transform(TheoryElement const &elem) const -> std::optional<TheoryElement> override {
         Util::unordered_map<String, Term> rep;
         // NOTE: protect theory term variables because they cannot be
         // substituted by arbitrary terms
@@ -616,7 +686,7 @@ auto substitute_one(RewriteContext &ctx, Stm const &stm) -> SimplifyResult<Stm> 
     if (!ctx.has_params() || (sym.type() == SymbolType::function && sym.args().empty())) {
         return sym;
     }
-    if (auto res_sym = MapParams{ctx}.accept<true>(loc, sym); res_sym) {
+    if (auto res_sym = MapParams{ctx}.map_symbol<true>(loc, sym); res_sym) {
         return std::visit(
             [&loc]<class T>(T x) -> std::variant<Symbol, Stm> {
                 if constexpr (std::is_same_v<T, Symbol>) {
@@ -641,7 +711,7 @@ auto substitute_one(RewriteContext &ctx, Stm const &stm) -> SimplifyResult<Stm> 
 
 void collect_ids(Symbol const &sym, StringSet &ids) {
     if (sym.type() != SymbolType::function || !sym.args().empty()) {
-        Collect{ids}(sym);
+        Collect{ids}.collect(sym);
     }
 }
 

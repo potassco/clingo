@@ -385,11 +385,14 @@ struct GetSignature {
     }
 };
 
-class ExtractCanFail : public Visitor<ExtractCanFail> {
+class ExtractCanFail final : public Visitor {
   public:
     explicit ExtractCanFail(std::vector<Term> &result) : result{&result} {}
 
-    void accept(TermFunction const &term) const {
+  private:
+    using Visitor::do_visit;
+
+    void do_visit(TermFunction const &term) const override {
         if (term.external()) {
             result->emplace_back(term);
         } else {
@@ -397,9 +400,9 @@ class ExtractCanFail : public Visitor<ExtractCanFail> {
         }
     }
 
-    void accept(TermAbs const &term) const { result->emplace_back(term); }
+    void do_visit(TermAbs const &term) const override { result->emplace_back(term); }
 
-    void accept(TermUnary const &term) const {
+    void do_visit(TermUnary const &term) const override {
         if (is_symbol(*term.rhs())) {
             visit(*term.rhs());
         } else {
@@ -407,9 +410,8 @@ class ExtractCanFail : public Visitor<ExtractCanFail> {
         }
     }
 
-    void accept(TermBinary const &term) const { result->emplace_back(term); }
+    void do_visit(TermBinary const &term) const override { result->emplace_back(term); }
 
-  private:
     std::vector<Term> *result;
 };
 

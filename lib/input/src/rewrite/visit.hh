@@ -3,190 +3,175 @@
 //! @file
 //! This file contains utilities for visiting generic data structures.
 
+#include <clingo/input/program.hh>
+
+#include <clingo/util/immutable_value.hh>
+
 #include <optional>
 #include <tuple>
-#include <variant>
-
-#include <clingo/util/type_traits.hh>
-
-#include <clingo/input/program.hh>
+#include <utility>
 
 namespace CppClingo::Input {
 
-namespace Detail {
-
-template <class T, class U, class V = void> struct visitor_has_accept : std::false_type {};
-
-template <class T, class U>
-struct visitor_has_accept<T, U, std::void_t<decltype(std::declval<T const *>()->accept(std::declval<U>()))>>
-    : std::true_type {};
-
-} // namespace Detail
-
 //! A visitor that eases visiting programs (and standard types).
 //!
-//! The visitor visits expressions down to terms
-//! but does not visit more specific types like theory definitions, etc.
-//! Check the implementation.
-template <class T> class Visitor {
+//! The visitor visits expressions down to terms but does not visit more
+//! specific types like theory definitions, etc. Check the implementation in
+//! visit.cc.
+//!
+//! Classes extending the visitor override the protected do_visit() methods for
+//! the expressions they want to handle. Overriding classes should add `using
+//! Visitor::do_visit;` to not hide the remaining overloads.
+//!
+//! Note that the traversal is implemented via virtual functions instead of
+//! CRTP to avoid instantiating it for each derived class.
+class Visitor {
   public:
-    //! Recursively visit the given type.
-    template <class U> void visit(U const &x) const {
-        if constexpr (Detail::visitor_has_accept<T, U>::value) {
-            static_cast<T const *>(this)->accept(x);
-        } else {
-            accept_(x);
-        }
-    }
+    Visitor() = default;
+    Visitor(Visitor const &other) = default;
+    Visitor(Visitor &&other) noexcept = default;
+    auto operator=(Visitor const &other) -> Visitor & = default;
+    auto operator=(Visitor &&other) noexcept -> Visitor & = default;
+    virtual ~Visitor() = default;
 
-    void operator()(auto const &x) const { visit(x); }
+    //! Recursively visit the given expression.
+    template <class U> void visit(U const &x) const { do_visit(x); }
 
     //! Recursively visit all of the given arguments.
-    template <class... U> void visit(U... args) const { (visit(args), ...); }
+    template <class... U> void visit(U const &...args) const { (visit(args), ...); }
 
-  private:
-    template <class U> void accept_(std::optional<U> const &opt) const {
+    //! Visit an optional value.
+    template <class U> void visit(std::optional<U> const &opt) const {
         if (opt.has_value()) {
             visit(opt.value());
         }
     }
 
-    template <class U> auto accept_(Util::immutable_value<U> const &ptr) const { visit(*ptr); }
+    //! Visit an immutable value.
+    template <class U> void visit(Util::immutable_value<U> const &ptr) const { visit(*ptr); }
 
-    template <class U, class V> auto accept_(std::pair<U, V> const &pair) const {
+    //! Visit a pair.
+    template <class U, class V> void visit(std::pair<U, V> const &pair) const {
         visit(pair.first);
         visit(pair.second);
     }
 
-    template <class... U> void accept_(std::tuple<U...> const &tup) const {
-        return [&, this]<size_t... I>([[maybe_unused]] std::index_sequence<I...> indices) {
+    //! Visit a tuple.
+    template <class... U> void visit(std::tuple<U...> const &tup) const {
+        [&, this]<size_t... I>([[maybe_unused]] std::index_sequence<I...> indices) {
             (this->visit(std::get<I>(tup)), ...);
         }(std::index_sequence_for<U...>{});
     }
 
-    template <class... U> void accept_(std::variant<U...> const &var) const {
-        return std::visit([this](auto const &elem) { this->visit(elem); }, var);
-    }
-
-    template <class U> void accept_(Util::immutable_array<U> const &vec) const {
-        for (auto &elem : vec) {
+    //! Visit an array.
+    template <class U> void visit(Util::immutable_array<U> const &vec) const {
+        for (auto const &elem : vec) {
             visit(elem);
         }
     }
 
-    // igonre
+    //! Visit the given expression.
+    void operator()(auto const &x) const { visit(x); }
 
-    template <class U>
-        requires Util::is_among_v<U, Projection, FormatFieldLiteral, String, SharedString, Relation, TermSymbol,
-                                  TermVariable, TheoryTermSymbol, TheoryTermVariable, LitBool, StmTheory,
-                                  StmShowNothing, StmShowSig, StmProjectSig, StmDefined, StmScript, StmInclude,
-                                  StmProgram, StmParts, StmComment>
-    void accept_([[maybe_unused]] U const &x) const {}
+  protected:
+    //! Catch visits of unsupported types.
+    //!
+    //! This also prevents implicit conversions to one of the variant types.
+    template <class U> void do_visit(U const &x) const = delete;
 
-    // terms
+    // ignored
 
-    void accept_(FormatFieldExpression const &term) const { visit(term.lhs()); }
+    static void do_visit([[maybe_unused]] String const &x) {}
+    static void do_visit([[maybe_unused]] SharedString const &x) {}
+    static void do_visit([[maybe_unused]] Relation const &x) {}
 
-    void accept_(TermFormatString const &term) const { visit(term.elems()); }
+    // term
 
-    void accept_(ArgumentTuple const &tuple) const { visit(tuple.elems()); }
-
-    void accept_(TermTuple const &term) const { visit(term.pool()); }
-
-    void accept_(TermFunction const &term) const { visit(term.pool()); }
-
-    void accept_(TermAbs const &term) const { visit(term.pool()); }
-
-    void accept_(TermUnary const &term) const { visit(term.rhs()); }
-
-    void accept_(TermBinary const &term) const { visit(term.lhs(), term.rhs()); }
-
-    // theory terms
-
-    void accept_(UnparsedElement const &elem) const { visit(elem.term()); }
-
-    void accept_(TheoryTermTuple const &term) const { visit(term.elems()); }
-
-    void accept_(TheoryTermFunction const &term) const { visit(term.args()); }
-
-    void accept_(TheoryTermUnparsed const &term) const { visit(term.elems()); }
-
-    // literals
-
-    void accept_(LitComparison const &lit) const { visit(lit.lhs(), lit.rhs()); }
-
-    void accept_(LitSymbolic const &lit) const { visit(lit.term()); }
-
-    // conditional literal
-
-    void accept_(CondLit const &cond_lit) const { visit(cond_lit.lit(), cond_lit.cond()); }
-
-    // aggregate
-
-    void accept_(SetAggregateElement const &elem) const { visit(elem.lit(), elem.cond()); }
-
-    template <bool HasSign> void accept_(SetAggregate<HasSign> const &lit) const {
-        visit(lit.elems());
-        visit(lit.lhs(), lit.rhs());
-    }
+    virtual void do_visit(Projection const &term) const;
+    virtual void do_visit(Argument const &arg) const;
+    virtual void do_visit(ArgumentTuple const &tuple) const;
+    virtual void do_visit(TupleElement const &elem) const;
+    virtual void do_visit(FormatFieldExpression const &field) const;
+    virtual void do_visit(FormatFieldLiteral const &field) const;
+    virtual void do_visit(FormatField const &field) const;
+    virtual void do_visit(Term const &term) const;
+    virtual void do_visit(TermSymbol const &term) const;
+    virtual void do_visit(TermVariable const &term) const;
+    virtual void do_visit(TermFunction const &term) const;
+    virtual void do_visit(TermTuple const &term) const;
+    virtual void do_visit(TermAbs const &term) const;
+    virtual void do_visit(TermFormatString const &term) const;
+    virtual void do_visit(TermUnary const &term) const;
+    virtual void do_visit(TermBinary const &term) const;
 
     // theory
 
-    void accept_(TheoryRGuard const &guard) const { visit(guard.term()); }
+    virtual void do_visit(UnparsedElement const &elem) const;
+    virtual void do_visit(TheoryTerm const &term) const;
+    virtual void do_visit(TheoryTermUnparsed const &term) const;
+    virtual void do_visit(TheoryTermSymbol const &term) const;
+    virtual void do_visit(TheoryTermVariable const &term) const;
+    virtual void do_visit(TheoryTermTuple const &term) const;
+    virtual void do_visit(TheoryTermFunction const &term) const;
+    virtual void do_visit(TheoryRGuard const &guard) const;
+    virtual void do_visit(TheoryElement const &elem) const;
 
-    void accept_(TheoryElement const &elem) const { visit(elem.tuple(), elem.cond()); }
+    // literal
 
-    template <bool HasSign> void accept_(TheoryAtom<HasSign> const &atom) const {
-        visit(atom.name(), atom.elems(), atom.rhs());
-    }
+    virtual void do_visit(Lit const &lit) const;
+    virtual void do_visit(LitBool const &lit) const;
+    virtual void do_visit(LitComparison const &lit) const;
+    virtual void do_visit(LitSymbolic const &lit) const;
+    virtual void do_visit(CondLit const &lit) const;
+    virtual void do_visit(SetAggregateElement const &elem) const;
 
     // head literal
 
-    void accept_(HdLitSimple const &lit) const { visit(lit.lit()); }
-
-    void accept_(HdLitDisjunction const &lit) const { visit(lit.elems()); }
-
-    void accept_(HdLitAggregateElement const &elem) const { visit(elem.tuple(), elem.lit(), elem.cond()); }
-
-    void accept_(HdLitAggregate const &lit) const { visit(lit.lhs(), lit.elems(), lit.rhs()); }
+    virtual void do_visit(HdLit const &lit) const;
+    virtual void do_visit(HdLitSimple const &lit) const;
+    virtual void do_visit(HdLitDisjunctionElement const &elem) const;
+    virtual void do_visit(HdLitDisjunction const &lit) const;
+    virtual void do_visit(HdLitSetAggregate const &lit) const;
+    virtual void do_visit(HdLitAggregateElement const &elem) const;
+    virtual void do_visit(HdLitAggregate const &lit) const;
+    virtual void do_visit(HdLitTheoryAtom const &lit) const;
 
     // body literal
 
-    void accept_(BdLitSimple const &lit) const { visit(lit.lit()); }
-
-    void accept_(BdLitConjunction const &lit) const { visit(lit.lit()); }
-
-    void accept_(BdLitAggregateElement const &elem) const { visit(elem.tuple(), elem.cond()); }
-
-    void accept_(BdLitAggregate const &lit) const { visit(lit.lhs(), lit.elems(), lit.rhs()); }
-
-    void accept_(BdLitSort const &lit) const { visit(lit.lhs(), lit.elems()); }
+    virtual void do_visit(BdLit const &lit) const;
+    virtual void do_visit(BdLitSimple const &lit) const;
+    virtual void do_visit(BdLitConjunction const &lit) const;
+    virtual void do_visit(BdLitSetAggregate const &lit) const;
+    virtual void do_visit(BdLitAggregateElement const &elem) const;
+    virtual void do_visit(BdLitAggregate const &lit) const;
+    virtual void do_visit(BdLitSort const &lit) const;
+    virtual void do_visit(BdLitTheoryAtom const &lit) const;
 
     // statement
 
-    void accept_(StmRule const &stm) const { visit(stm.head(), stm.body()); }
-
-    void accept_(OptimizeTuple const &tuple) const { visit(tuple.weight(), tuple.prio(), tuple.terms()); }
-
-    void accept_(OptimizeElement const &stm) const { visit(stm.tuple(), stm.cond()); }
-
-    void accept_(StmOptimize const &stm) const { visit(stm.elems()); }
-
-    void accept_(StmWeakConstraint const &stm) const { visit(stm.body(), stm.tuple()); }
-
-    void accept_(StmShow const &stm) const { visit(stm.term(), stm.body()); }
-
-    void accept_(StmProject const &stm) const { visit(stm.atom(), stm.body()); }
-
-    void accept_(StmExternal const &stm) const { visit(stm.atom(), stm.body(), stm.type()); }
-
-    void accept_(Edge const &edge) const { visit(edge.src(), edge.dst()); }
-
-    void accept_(StmEdge const &stm) const { visit(stm.edges(), stm.body()); }
-
-    void accept_(StmHeuristic const &stm) const { visit(stm.atom(), stm.body(), stm.weight(), stm.prio(), stm.type()); }
-
-    void accept_(StmConst const &stm) const { visit(stm.value()); }
+    virtual void do_visit(Stm const &stm) const;
+    virtual void do_visit(StmRule const &stm) const;
+    virtual void do_visit(OptimizeTuple const &tuple) const;
+    virtual void do_visit(OptimizeElement const &elem) const;
+    virtual void do_visit(StmOptimize const &stm) const;
+    virtual void do_visit(StmWeakConstraint const &stm) const;
+    virtual void do_visit(StmShow const &stm) const;
+    virtual void do_visit(StmProject const &stm) const;
+    virtual void do_visit(StmExternal const &stm) const;
+    virtual void do_visit(Edge const &edge) const;
+    virtual void do_visit(StmEdge const &stm) const;
+    virtual void do_visit(StmHeuristic const &stm) const;
+    virtual void do_visit(StmTheory const &stm) const;
+    virtual void do_visit(StmShowNothing const &stm) const;
+    virtual void do_visit(StmShowSig const &stm) const;
+    virtual void do_visit(StmProjectSig const &stm) const;
+    virtual void do_visit(StmDefined const &stm) const;
+    virtual void do_visit(StmScript const &stm) const;
+    virtual void do_visit(StmInclude const &stm) const;
+    virtual void do_visit(StmProgram const &stm) const;
+    virtual void do_visit(StmConst const &stm) const;
+    virtual void do_visit(StmParts const &stm) const;
+    virtual void do_visit(StmComment const &stm) const;
 };
 
 } // namespace CppClingo::Input

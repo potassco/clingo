@@ -75,10 +75,12 @@ set(source-group-rewrite
     "src/rewrite/safety.cc"
     "src/rewrite/simplify.cc"
     "src/rewrite/substitute.cc"
+    "src/rewrite/transform.cc"
     "src/rewrite/transform.hh"
     "src/rewrite/unpool.cc"
     "src/rewrite/unpool.hh"
     "src/rewrite/unpool_relations.cc"
+    "src/rewrite/visit.cc"
     "src/rewrite/visit.hh"
     "src/rewrite/visit_variables.cc")
 source_group("${ide_source_group}\\rewrite" FILES ${source-group-rewrite})

@@ -7,17 +7,16 @@ namespace CppClingo::Input {
 
 namespace {
 
-class RewriteAnonymous : public Transformer<RewriteAnonymous> {
+class RewriteAnonymous final : public Transformer {
   public:
     explicit RewriteAnonymous(NameGen &gen) : gen_{&gen} {}
 
-    // protect ourselves -> no unintended overloads
-
-    template <class T> [[nodiscard]] auto accept(T const &x) const = delete;
+  private:
+    using Transformer::do_transform;
 
     // term
 
-    [[nodiscard]] auto accept(TermVariable const &term) const -> std::optional<Term> {
+    [[nodiscard]] auto do_transform(TermVariable const &term) const -> std::optional<Term> override {
         if (term.anonymous()) {
             return TermVariable{term.loc(), gen_->new_name(), true};
         }
@@ -26,14 +25,13 @@ class RewriteAnonymous : public Transformer<RewriteAnonymous> {
 
     // theory
 
-    [[nodiscard]] auto accept(TheoryTermVariable const &term) const -> std::optional<TheoryTerm> {
+    [[nodiscard]] auto do_transform(TheoryTermVariable const &term) const -> std::optional<TheoryTerm> override {
         if (term.anonymous()) {
             return TheoryTermVariable{term.loc(), gen_->new_name(), true};
         }
         return std::nullopt;
     }
 
-  private:
     NameGen *gen_;
 };
 

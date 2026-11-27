@@ -29,44 +29,41 @@ auto get_counts(ProjectionMap project, auto const &elem) {
     return counts;
 }
 
-class Project : public Transformer<Project> {
+class Project final : public Transformer {
   public:
     explicit Project(ProjectionMap project, bool in_classical_scope = true, bool project_lits = true)
         : project_{project}, in_classical_scope_{in_classical_scope}, project_lits_{project_lits} {}
 
-    // no unintended overloads
-
-    template <class T> [[nodiscard]] auto accept(T const &expr) const = delete;
+  private:
+    using Transformer::do_transform;
 
     // term
 
-    [[nodiscard]] auto accept(Argument const &elem) const -> std::optional<Argument> {
+    [[nodiscard]] auto do_transform(Argument const &elem) const -> std::optional<Argument> override {
         if (auto const *term = std::get_if<Term>(&elem); projectable(project_, term)) {
             return {Projection{location(*term)}};
         }
-        return std::visit(
-            [this](auto const &x) -> std::optional<Argument> {
-                return Util::transform(transform(x),
-                                       // NOLINTNEXTLINE
-                                       []<class Y>(Y &&y) -> Argument { return {std::forward<Y>(y)}; });
-            },
-            elem);
+        return Transformer::do_transform(elem);
     };
 
-    [[nodiscard]] auto accept(TermFunction const &term) const -> std::optional<Term> {
+    [[nodiscard]] auto do_transform(TermFunction const &term) const -> std::optional<Term> override {
         if (term.external()) {
             return std::nullopt;
         }
         return rewrite(term, a_pool);
     }
 
-    template <class T>
-        requires Util::is_among_v<T, TermAbs, TermBinary>
-    [[nodiscard, maybe_unused]] auto accept([[maybe_unused]] T const &term) -> std::optional<Term> {
+    // do not project inside arithmetic terms
+
+    [[nodiscard]] auto do_transform([[maybe_unused]] TermAbs const &term) const -> std::optional<Term> override {
         return std::nullopt;
     }
 
-    [[nodiscard]] auto accept(TermUnary const &term) const -> std::optional<Term> {
+    [[nodiscard]] auto do_transform([[maybe_unused]] TermBinary const &term) const -> std::optional<Term> override {
+        return std::nullopt;
+    }
+
+    [[nodiscard]] auto do_transform(TermUnary const &term) const -> std::optional<Term> override {
         if (check_type(term, TermCheckType::atom, nullptr)) {
             return rewrite(term, a_rhs);
         }
@@ -75,11 +72,11 @@ class Project : public Transformer<Project> {
 
     // literal
 
-    [[nodiscard]] static auto accept([[maybe_unused]] LitComparison const &lit) -> std::optional<Lit> {
+    [[nodiscard]] auto do_transform([[maybe_unused]] LitComparison const &lit) const -> std::optional<Lit> override {
         return std::nullopt;
     }
 
-    [[nodiscard]] auto accept(LitSymbolic const &lit) const -> std::optional<Lit> {
+    [[nodiscard]] auto do_transform(LitSymbolic const &lit) const -> std::optional<Lit> override {
         if (lit.sign() == Sign::none) {
             return rewrite(lit, a_term);
         }
@@ -88,7 +85,7 @@ class Project : public Transformer<Project> {
 
     // conditional literal
 
-    [[nodiscard]] auto accept(CondLit const &elem) const -> std::optional<CondLit> {
+    [[nodiscard]] auto do_transform(CondLit const &elem) const -> std::optional<CondLit> override {
         bool project_cond = in_classical_scope_ || !is_atom(elem.lit());
         // add counts of local variables
         auto counts = get_counts(project_, elem);
@@ -106,7 +103,8 @@ class Project : public Transformer<Project> {
 
     // aggregate
 
-    [[nodiscard]] auto accept(SetAggregateElement const &elem) const -> std::optional<SetAggregateElement> {
+    [[nodiscard]] auto do_transform(SetAggregateElement const &elem) const
+        -> std::optional<SetAggregateElement> override {
         // add counts of local variables
         auto counts = get_counts(project_, elem);
         auto sub_project = Project{ProjectionMap{project_.mode(), counts}};
@@ -116,7 +114,8 @@ class Project : public Transformer<Project> {
 
     // head literal
 
-    [[nodiscard]] auto accept(HdLitDisjunctionElement const &elem) const -> std::optional<HdLitDisjunctionElement> {
+    [[nodiscard]] auto do_transform(HdLitDisjunctionElement const &elem) const
+        -> std::optional<HdLitDisjunctionElement> override {
         return std::visit(
             [this]<class T>(T const &elem) -> std::optional<HdLitDisjunctionElement> {
                 if constexpr (std::is_same_v<T, Lit>) {
@@ -128,13 +127,14 @@ class Project : public Transformer<Project> {
             },
             elem);
     }
-    [[nodiscard]] auto accept(HdLitDisjunction const &lit) const -> std::optional<HdLit> {
+    [[nodiscard]] auto do_transform(HdLitDisjunction const &lit) const -> std::optional<HdLit> override {
         // only projects variables in premise (almost body literals)
         auto sub_project = Project{project_, true, false};
         return sub_project.rewrite(lit, a_elems);
     }
 
-    [[nodiscard]] auto accept(HdLitAggregateElement const &elem) const -> std::optional<HdLitAggregateElement> {
+    [[nodiscard]] auto do_transform(HdLitAggregateElement const &elem) const
+        -> std::optional<HdLitAggregateElement> override {
         // counts of local variables
         auto counts = get_counts(project_, elem);
         auto sub_project = Project{ProjectionMap{project_.mode(), counts}};
@@ -142,30 +142,37 @@ class Project : public Transformer<Project> {
         return sub_project.rewrite(elem, a_cond);
     }
 
-    template <class T>
-        requires Util::is_among_v<T, HdLitAggregate, HdLitSetAggregate>
-    [[nodiscard, maybe_unused]] auto accept(T const &lit) const -> std::optional<HdLit> {
-        // Note that we can always project in conditions. Semantic-wise a head
-        // aggregate is a shortcut for a choice rule + a body aggregate in an
-        // integrity constraint.
+    // Note that we can always project in conditions. Semantic-wise a head
+    // aggregate is a shortcut for a choice rule + a body aggregate in an
+    // integrity constraint.
+
+    [[nodiscard]] auto do_transform(HdLitAggregate const &lit) const -> std::optional<HdLit> override {
         return rewrite(lit, a_elems);
     }
 
-    template <class T>
-        requires Util::is_among_v<T, HdLitSimple, HdLitTheoryAtom>
-    [[nodiscard, maybe_unused]] auto accept([[maybe_unused]] T const &lit) const -> std::optional<HdLit> {
+    [[nodiscard]] auto do_transform(HdLitSetAggregate const &lit) const -> std::optional<HdLit> override {
+        return rewrite(lit, a_elems);
+    }
+
+    [[nodiscard]] auto do_transform([[maybe_unused]] HdLitSimple const &lit) const -> std::optional<HdLit> override {
+        return std::nullopt;
+    }
+
+    [[nodiscard]] auto do_transform([[maybe_unused]] HdLitTheoryAtom const &lit) const
+        -> std::optional<HdLit> override {
         return std::nullopt;
     }
 
     // body literal
 
-    [[nodiscard]] auto accept(BdLitConjunction const &lit) const -> std::optional<BdLit> {
+    [[nodiscard]] auto do_transform(BdLitConjunction const &lit) const -> std::optional<BdLit> override {
         // we project variables in premise if in classical scope,
         // we always project variables in conclusion.
         auto sub_project = Project{project_, in_classical_scope_, true};
         return sub_project.rewrite(lit, a_lit);
     }
-    [[nodiscard]] auto accept(BdLitAggregateElement const &elem) const -> std::optional<BdLitAggregateElement> {
+    [[nodiscard]] auto do_transform(BdLitAggregateElement const &elem) const
+        -> std::optional<BdLitAggregateElement> override {
         // counts of local variables
         auto counts = get_counts(project_, elem);
         auto sub_project = Project{ProjectionMap{project_.mode(), counts}};
@@ -174,7 +181,7 @@ class Project : public Transformer<Project> {
         return sub_project.rewrite(elem, a_cond);
     }
 
-    [[nodiscard]] auto accept(BdLitAggregate const &lit) const -> std::optional<BdLit> {
+    [[nodiscard]] auto do_transform(BdLitAggregate const &lit) const -> std::optional<BdLit> override {
         if (lit.sign() != Sign::none || in_classical_scope_ ||
             !reduct_is_nonmonotone(lit.lhs(), lit.fun(), lit.rhs())) {
             return rewrite(lit, a_elems);
@@ -182,7 +189,7 @@ class Project : public Transformer<Project> {
         return std::nullopt;
     }
 
-    [[nodiscard]] auto accept(BdLitSetAggregate const &lit) const -> std::optional<BdLit> {
+    [[nodiscard]] auto do_transform(BdLitSetAggregate const &lit) const -> std::optional<BdLit> override {
         if (lit.sign() != Sign::none || in_classical_scope_ ||
             !reduct_is_nonmonotone(lit.lhs(), AggregateFunction::count, lit.rhs())) {
             return rewrite(lit, a_elems);
@@ -190,15 +197,18 @@ class Project : public Transformer<Project> {
         return std::nullopt;
     }
 
-    [[nodiscard]] static auto accept([[maybe_unused]] BdLitTheoryAtom const &lit) -> std::optional<BdLit> {
+    [[nodiscard]] auto do_transform([[maybe_unused]] BdLitTheoryAtom const &lit) const
+        -> std::optional<BdLit> override {
         return std::nullopt;
     }
 
-    [[nodiscard]] auto accept(BdLitSort const &lit) const -> std::optional<BdLit> { return rewrite(lit, a_elems); }
+    [[nodiscard]] auto do_transform(BdLitSort const &lit) const -> std::optional<BdLit> override {
+        return rewrite(lit, a_elems);
+    }
 
     // statement
 
-    [[nodiscard]] auto accept(StmRule const &stm) const -> std::optional<Stm> {
+    [[nodiscard]] auto do_transform(StmRule const &stm) const -> std::optional<Stm> override {
         // do not project projection-like rules
         if (is_atom(stm.head())) {
             auto has_atom = std::ranges::any_of(stm.body(), [](auto const &lit) { return is_atom(lit); });
@@ -217,19 +227,40 @@ class Project : public Transformer<Project> {
         return sub_project.rewrite(stm, a_head, a_body);
     }
 
-    [[nodiscard]] auto accept(OptimizeElement const &elem) const -> std::optional<OptimizeElement> {
+    [[nodiscard]] auto do_transform(OptimizeElement const &elem) const -> std::optional<OptimizeElement> override {
         auto counts = get_counts(project_, elem);
         auto sub_project = Project{ProjectionMap{project_.mode(), counts}};
         return sub_project.rewrite(elem, a_cond);
     }
 
-    template <class T>
-        requires(Util::is_among_v<T, StmWeakConstraint, StmShow, StmProject, StmExternal, StmEdge, StmHeuristic>)
-    [[nodiscard, maybe_unused]] auto accept(T const &stm) const -> std::optional<Stm> {
+    template <class T> [[nodiscard]] auto rewrite_body(T const &stm) const -> std::optional<Stm> {
         return rewrite(stm, a_body);
     }
 
-  private:
+    [[nodiscard]] auto do_transform(StmWeakConstraint const &stm) const -> std::optional<Stm> override {
+        return rewrite_body(stm);
+    }
+
+    [[nodiscard]] auto do_transform(StmShow const &stm) const -> std::optional<Stm> override {
+        return rewrite_body(stm);
+    }
+
+    [[nodiscard]] auto do_transform(StmProject const &stm) const -> std::optional<Stm> override {
+        return rewrite_body(stm);
+    }
+
+    [[nodiscard]] auto do_transform(StmExternal const &stm) const -> std::optional<Stm> override {
+        return rewrite_body(stm);
+    }
+
+    [[nodiscard]] auto do_transform(StmEdge const &stm) const -> std::optional<Stm> override {
+        return rewrite_body(stm);
+    }
+
+    [[nodiscard]] auto do_transform(StmHeuristic const &stm) const -> std::optional<Stm> override {
+        return rewrite_body(stm);
+    }
+
     ProjectionMap project_;
     bool in_classical_scope_;
     bool project_lits_;

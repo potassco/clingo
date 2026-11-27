@@ -10,11 +10,14 @@ namespace CppClingo::Input {
 namespace {
 
 //! Parser for theory terms.
-class ParseTheoryTerm : public Transformer<ParseTheoryTerm> {
+class ParseTheoryTerm final : public Transformer {
   public:
     ParseTheoryTerm(Logger &log, TheoryTermParser const &parser) : log_{&log}, parser_{&parser} {}
 
-    [[nodiscard]] auto accept(TheoryTermFunction const &term) const -> std::optional<TheoryTerm> {
+  private:
+    using Transformer::do_transform;
+
+    [[nodiscard]] auto do_transform(TheoryTermFunction const &term) const -> std::optional<TheoryTerm> override {
         auto arity = std::optional<Arity>{};
         if (term.args().size() == 1) {
             arity = Arity::unary;
@@ -28,13 +31,12 @@ class ParseTheoryTerm : public Transformer<ParseTheoryTerm> {
         return rewrite(term, a_args);
     }
 
-    [[nodiscard]] auto accept(TheoryTermUnparsed const &term) const -> std::optional<TheoryTerm> {
+    [[nodiscard]] auto do_transform(TheoryTermUnparsed const &term) const -> std::optional<TheoryTerm> override {
         auto res = parser_->parse(*log_, term);
         auto ret = transform(res);
         return ret ? std::move(ret) : std::make_optional(std::move(res));
     }
 
-  private:
     Logger *log_;
     TheoryTermParser const *parser_;
 };

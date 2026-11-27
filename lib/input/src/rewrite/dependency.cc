@@ -566,10 +566,14 @@ struct Node {
     bool normal = true;
 };
 
-class VariableRenamer : public Transformer<VariableRenamer> {
+class VariableRenamer final : public Transformer {
   public:
     VariableRenamer(NameGen &gen, Util::unordered_map<String, String> &map) : gen_{&gen}, map_{&map} {}
-    [[nodiscard]] auto accept(TermVariable const &var) const -> std::optional<Term> {
+
+  private:
+    using Transformer::do_transform;
+
+    [[nodiscard]] auto do_transform(TermVariable const &var) const -> std::optional<Term> override {
         auto [it, ins] = map_->try_emplace(var.name(), String{});
         if (ins) {
             it.value() = gen_->new_name();
@@ -577,7 +581,6 @@ class VariableRenamer : public Transformer<VariableRenamer> {
         return var.update(a_name = it.value());
     }
 
-  private:
     NameGen *gen_;
     Util::unordered_map<String, String> *map_;
 };

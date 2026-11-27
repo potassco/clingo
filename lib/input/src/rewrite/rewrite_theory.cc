@@ -7,21 +7,26 @@ namespace CppClingo::Input {
 
 namespace {
 
-class ParseTheory : public Transformer<ParseTheory> {
+class ParseTheory final : public Transformer {
   public:
     ParseTheory(Logger &log, TheoryAtomParser const &parser) : log_{&log}, parser_{&parser} {}
 
-    template <bool has_sign>
-    auto accept(TheoryAtom<has_sign> const &atom) const -> std::optional<TheoryAtom<has_sign>> {
+  private:
+    using Transformer::do_transform;
+
+    auto do_transform(HdLitTheoryAtom const &atom) const -> std::optional<HdLit> override {
         return parser_->parse(*log_, atom, fact_);
     }
 
-    auto accept(StmRule const &stm) const -> std::optional<Stm> {
+    auto do_transform(BdLitTheoryAtom const &atom) const -> std::optional<BdLit> override {
+        return parser_->parse(*log_, atom, fact_);
+    }
+
+    auto do_transform(StmRule const &stm) const -> std::optional<Stm> override {
         fact_ = stm.body().empty();
         return rewrite(stm, a_head, a_body);
     }
 
-  private:
     Logger *log_;
     TheoryAtomParser const *parser_;
     mutable bool fact_ = false;

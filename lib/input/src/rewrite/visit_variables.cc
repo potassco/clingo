@@ -6,26 +6,25 @@ namespace CppClingo::Input {
 
 namespace {
 
-class VisitVariables : public Visitor<VisitVariables> {
+class VisitVariables final : public Visitor {
   public:
     explicit VisitVariables(VarVisitFun fun, VariableContext ctx = VariableContext::all)
         : fun{std::move(fun)}, ctx{ctx} {}
 
-    // protect ourselves -> no unintended overloads
-
-    template <class T> void accept(T const &x) const = delete;
+  private:
+    using Visitor::do_visit;
 
     // terms
 
-    void accept(TermVariable const &term) const { fun(term.loc(), term.name()); }
+    void do_visit(TermVariable const &term) const override { fun(term.loc(), term.name()); }
 
     // theory terms
 
-    void accept(TheoryTermVariable const &term) const { fun(term.loc(), term.name()); }
+    void do_visit(TheoryTermVariable const &term) const override { fun(term.loc(), term.name()); }
 
     // conditional literal
 
-    void accept(CondLit const &cond_lit) const {
+    void do_visit(CondLit const &cond_lit) const override {
         if (ctx == VariableContext::all) {
             visit(cond_lit.cond(), cond_lit.lit());
         }
@@ -33,27 +32,35 @@ class VisitVariables : public Visitor<VisitVariables> {
 
     // aggregate
 
-    void accept(SetAggregateElement const &elem) const { visit(elem.lit(), elem.cond()); }
+    void do_visit(SetAggregateElement const &elem) const override { visit(elem.lit(), elem.cond()); }
 
-    template <bool HasSign> void accept(SetAggregate<HasSign> const &lit) const {
+    template <bool HasSign> void visit_set_aggregate(SetAggregate<HasSign> const &lit) const {
         if (ctx == VariableContext::all) {
             visit(lit.elems());
         }
         visit(lit.lhs(), lit.rhs());
     }
 
+    void do_visit(HdLitSetAggregate const &lit) const override { visit_set_aggregate(lit); }
+
+    void do_visit(BdLitSetAggregate const &lit) const override { visit_set_aggregate(lit); }
+
     // theory
 
-    template <bool HasSign> void accept(TheoryAtom<HasSign> const &atom) const {
+    template <bool HasSign> void visit_theory_atom(TheoryAtom<HasSign> const &atom) const {
         if (ctx == VariableContext::all) {
             visit(atom.elems());
         }
         visit(atom.name(), atom.rhs());
     }
 
+    void do_visit(HdLitTheoryAtom const &atom) const override { visit_theory_atom(atom); }
+
+    void do_visit(BdLitTheoryAtom const &atom) const override { visit_theory_atom(atom); }
+
     // head literal
 
-    void accept(HdLitAggregate const &lit) const {
+    void do_visit(HdLitAggregate const &lit) const override {
         if (ctx == VariableContext::all) {
             visit(lit.elems());
         }
@@ -62,14 +69,14 @@ class VisitVariables : public Visitor<VisitVariables> {
 
     // body literal
 
-    void accept(BdLitAggregate const &lit) const {
+    void do_visit(BdLitAggregate const &lit) const override {
         if (ctx == VariableContext::all) {
             visit(lit.elems());
         }
         visit(lit.lhs(), lit.rhs());
     }
 
-    void accept(BdLitSort const &lit) const {
+    void do_visit(BdLitSort const &lit) const override {
         if (ctx == VariableContext::all) {
             visit(lit.elems());
         }
@@ -78,15 +85,14 @@ class VisitVariables : public Visitor<VisitVariables> {
 
     // statement
 
-    void accept(StmOptimize const &stm) const {
+    void do_visit(StmOptimize const &stm) const override {
         if (ctx == VariableContext::all) {
             visit(stm.elems());
         }
     }
 
-    static void accept([[maybe_unused]] StmConst const &stm) {}
+    void do_visit([[maybe_unused]] StmConst const &stm) const override {}
 
-  private:
     VarVisitFun fun;
     VariableContext ctx;
 };
