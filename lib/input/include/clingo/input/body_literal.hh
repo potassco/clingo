@@ -15,7 +15,7 @@ namespace CppClingo::Input {
 class BdLitSimple : public Expression<BdLitSimple> {
   public:
     //! The record attributes.
-    static constexpr auto attributes() { return std::tuple{a_lit = &BdLitSimple::lit_}; }
+    static constexpr auto attributes() { return Util::Record::Attributes{a_lit = &BdLitSimple::lit_}; }
 
     //! Wrap a literal in a body literal.
     BdLitSimple(Lit lit) // NOLINT
@@ -33,7 +33,7 @@ class BdLitSimple : public Expression<BdLitSimple> {
 class BdLitConjunction : public Expression<BdLitConjunction> {
   public:
     //! The record attributes.
-    static constexpr auto attributes() { return std::tuple{a_lit = &BdLitConjunction::lit_}; }
+    static constexpr auto attributes() { return Util::Record::Attributes{a_lit = &BdLitConjunction::lit_}; }
 
     //! Construct a conjunction.
     BdLitConjunction(CondLit lit) // NOLINT
@@ -52,8 +52,8 @@ class BdLitAggregateElement : public Expression<BdLitAggregateElement> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &BdLitAggregateElement::loc_, a_tuple = &BdLitAggregateElement::tuple_,
-                          a_cond = &BdLitAggregateElement::cond_};
+        return Util::Record::Attributes{a_loc = &BdLitAggregateElement::loc_, a_tuple = &BdLitAggregateElement::tuple_,
+                                        a_cond = &BdLitAggregateElement::cond_};
     }
 
     //! Construct a body aggregate element.
@@ -81,9 +81,9 @@ class BdLitAggregate : public Expression<BdLitAggregate> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &BdLitAggregate::loc_,     a_sign = &BdLitAggregate::sign_,
-                          a_lhs = &BdLitAggregate::lhs_,     a_fun = &BdLitAggregate::fun_,
-                          a_elems = &BdLitAggregate::elems_, a_rhs = &BdLitAggregate::rhs_};
+        return Util::Record::Attributes{a_loc = &BdLitAggregate::loc_,     a_sign = &BdLitAggregate::sign_,
+                                        a_lhs = &BdLitAggregate::lhs_,     a_fun = &BdLitAggregate::fun_,
+                                        a_elems = &BdLitAggregate::elems_, a_rhs = &BdLitAggregate::rhs_};
     }
 
     //! Construct a body aggregate.
@@ -121,7 +121,8 @@ class BdLitSort : public Expression<BdLitSort> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &BdLitSort::loc_, a_lhs = &BdLitSort::lhs_, a_elems = &BdLitSort::elems_};
+        return Util::Record::Attributes{a_loc = &BdLitSort::loc_, a_lhs = &BdLitSort::lhs_,
+                                        a_elems = &BdLitSort::elems_};
     }
 
     //! Construct a body sort literal.

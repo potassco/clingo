@@ -15,7 +15,7 @@ namespace CppClingo::Input {
 class HdLitSimple : public Expression<HdLitSimple> {
   public:
     //! The record attributes.
-    static constexpr auto attributes() { return std::tuple{a_lit = &HdLitSimple::lit_}; }
+    static constexpr auto attributes() { return Util::Record::Attributes{a_lit = &HdLitSimple::lit_}; }
 
     //! Wrap a literal in a head literal.
     HdLitSimple(Lit lit) // NOLINT
@@ -39,7 +39,7 @@ class HdLitDisjunction : public Expression<HdLitDisjunction> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &HdLitDisjunction::loc_, a_elems = &HdLitDisjunction::elems_};
+        return Util::Record::Attributes{a_loc = &HdLitDisjunction::loc_, a_elems = &HdLitDisjunction::elems_};
     }
 
     //! Wrap a literal in a head literal.
@@ -60,8 +60,8 @@ class HdLitAggregateElement : public Expression<HdLitAggregateElement> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &HdLitAggregateElement::loc_, a_tuple = &HdLitAggregateElement::tuple_,
-                          a_lit = &HdLitAggregateElement::lit_, a_cond = &HdLitAggregateElement::cond_};
+        return Util::Record::Attributes{a_loc = &HdLitAggregateElement::loc_, a_tuple = &HdLitAggregateElement::tuple_,
+                                        a_lit = &HdLitAggregateElement::lit_, a_cond = &HdLitAggregateElement::cond_};
     }
 
     //! Construct a head aggregate element.
@@ -92,8 +92,9 @@ class HdLitAggregate : public Expression<HdLitAggregate> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &HdLitAggregate::loc_, a_lhs = &HdLitAggregate::lhs_, a_fun = &HdLitAggregate::fun_,
-                          a_elems = &HdLitAggregate::elems_, a_rhs = &HdLitAggregate::rhs_};
+        return Util::Record::Attributes{a_loc = &HdLitAggregate::loc_, a_lhs = &HdLitAggregate::lhs_,
+                                        a_fun = &HdLitAggregate::fun_, a_elems = &HdLitAggregate::elems_,
+                                        a_rhs = &HdLitAggregate::rhs_};
     }
 
     //! Construct a head set aggregate.

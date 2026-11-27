@@ -30,7 +30,7 @@ class TheoryTermSymbol : public Expression<TheoryTermSymbol> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &TheoryTermSymbol::loc_, a_value = &TheoryTermSymbol::value};
+        return Util::Record::Attributes{a_loc = &TheoryTermSymbol::loc_, a_value = &TheoryTermSymbol::value};
     }
 
     //! Construct a symbolic theory term.
@@ -53,8 +53,8 @@ class TheoryTermVariable : public Expression<TheoryTermVariable> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &TheoryTermVariable::loc_, a_name = &TheoryTermVariable::name,
-                          a_anonymous = &TheoryTermVariable::anonymous_};
+        return Util::Record::Attributes{a_loc = &TheoryTermVariable::loc_, a_name = &TheoryTermVariable::name,
+                                        a_anonymous = &TheoryTermVariable::anonymous_};
     }
 
     //! Construct a variable theory term.
@@ -81,8 +81,8 @@ class TheoryTermTuple : public RecursiveExpression<TheoryTermTuple> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &TheoryTermTuple::loc_, a_type = &TheoryTermTuple::type_,
-                          a_elems = &TheoryTermTuple::elems_};
+        return Util::Record::Attributes{a_loc = &TheoryTermTuple::loc_, a_type = &TheoryTermTuple::type_,
+                                        a_elems = &TheoryTermTuple::elems_};
     }
 
     //! Construct a tuple theory term.
@@ -108,8 +108,8 @@ class TheoryTermFunction : public RecursiveExpression<TheoryTermFunction> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &TheoryTermFunction::loc_, a_name = &TheoryTermFunction::name,
-                          a_args = &TheoryTermFunction::args_};
+        return Util::Record::Attributes{a_loc = &TheoryTermFunction::loc_, a_name = &TheoryTermFunction::name,
+                                        a_args = &TheoryTermFunction::args_};
     }
 
     //! Construct a function theory term.
@@ -146,7 +146,7 @@ class TheoryTermUnparsed : public RecursiveExpression<TheoryTermUnparsed> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &TheoryTermUnparsed::loc_, a_elems = &TheoryTermUnparsed::elems_};
+        return Util::Record::Attributes{a_loc = &TheoryTermUnparsed::loc_, a_elems = &TheoryTermUnparsed::elems_};
     }
 
     //! Construct an unparsed theory term.
@@ -167,7 +167,7 @@ class UnparsedElement : public Expression<UnparsedElement> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_ops = &UnparsedElement::ops, a_term = &UnparsedElement::term_};
+        return Util::Record::Attributes{a_ops = &UnparsedElement::ops, a_term = &UnparsedElement::term_};
     }
 
     //! Construct the element.
@@ -189,7 +189,9 @@ class UnparsedElement : public Expression<UnparsedElement> {
 class TheoryRGuard : public Expression<TheoryRGuard> {
   public:
     //! The record attributes.
-    static constexpr auto attributes() { return std::tuple{a_op = &TheoryRGuard::op, a_term = &TheoryRGuard::term_}; }
+    static constexpr auto attributes() {
+        return Util::Record::Attributes{a_op = &TheoryRGuard::op, a_term = &TheoryRGuard::term_};
+    }
 
     //! Construct the guard.
     explicit TheoryRGuard(String op, TheoryTerm term) : op_{op}, term_{std::move(term)} {}
@@ -209,8 +211,8 @@ class TheoryElement : public Expression<TheoryElement> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &TheoryElement::loc_, a_tuple = &TheoryElement::tuple_,
-                          a_cond = &TheoryElement::cond_};
+        return Util::Record::Attributes{a_loc = &TheoryElement::loc_, a_tuple = &TheoryElement::tuple_,
+                                        a_cond = &TheoryElement::cond_};
     }
 
     //! Construct a theory element.
@@ -244,12 +246,12 @@ class TheoryAtom : public std::conditional_t<HasSign, Signed, Unsigned>, public 
     //! The record attributes.
     static constexpr auto attributes() {
         if constexpr (HasSign) {
-            return std::tuple{
+            return Util::Record::Attributes{
                 a_loc = &TheoryAtom::loc_,     a_sign = &Signed::sign,    a_name = &TheoryAtom::name_,
                 a_elems = &TheoryAtom::elems_, a_rhs = &TheoryAtom::rhs_,
             };
         } else {
-            return std::tuple{
+            return Util::Record::Attributes{
                 a_loc = &TheoryAtom::loc_,
                 a_name = &TheoryAtom::name_,
                 a_elems = &TheoryAtom::elems_,

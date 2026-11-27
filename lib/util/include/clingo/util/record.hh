@@ -2,8 +2,9 @@
 
 #include <clingo/util/hash.hh>
 
+#include <array>
+#include <cstddef>
 #include <optional>
-#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -43,23 +44,39 @@ template <auto T, bool C = true> struct AttributeName {
     }
 };
 
-//! Get the index of an attribute tag.
-template <auto i, auto needle, auto tag, auto... tags> constexpr auto get_index_() {
-    if constexpr (needle == tag) {
-        return i;
-    } else {
-        return get_index_<i + 1, needle, tags...>();
-    }
-}
+//! Storage for a single bound attribute keyed by its tag.
+template <size_t Tag, class Attr> struct AttributeLeaf {
+    //! The bound attribute.
+    Attr attr;
+};
 
-//! Get the index of an attribute tag.
-template <auto tag, class... Attrs> constexpr auto get_index([[maybe_unused]] std::tuple<Attrs...> names) {
-    return get_index_<0, tag, Attrs::tag...>();
+//! The list of attributes of a record.
+//!
+//! This is a lightweight replacement for std::tuple. Attributes are looked up
+//! by tag via overload resolution on the base classes, which requires tags to
+//! be unique within a record.
+template <class... Attrs> struct Attributes : AttributeLeaf<static_cast<size_t>(Attrs::tag), Attrs>... {
+    //! Construct the attribute list from bound attributes.
+    constexpr explicit Attributes(Attrs... attrs) : AttributeLeaf<static_cast<size_t>(Attrs::tag), Attrs>{attrs}... {}
+
+    //! Get the tags of the attributes relevant for comparison.
+    static constexpr auto comparison_tags() {
+        constexpr auto n = (size_t{0} + ... + (Attrs::compare ? 1 : 0));
+        auto tags = std::array<size_t, n>{};
+        [[maybe_unused]] auto i = size_t{0};
+        ((Attrs::compare ? (tags[i++] = Attrs::tag, 0) : 0), ...);
+        return tags;
+    }
+};
+
+//! Get the attribute with the given tag.
+template <size_t Tag, class Attr> constexpr auto get_attribute(AttributeLeaf<Tag, Attr> const &leaf) -> Attr const & {
+    return leaf.attr;
 }
 
 //! Check if an argument is valid.
 template <class Arg, class... Attrs>
-constexpr auto is_valid_argument([[maybe_unused]] std::tuple<Attrs...> attrs) -> bool {
+constexpr auto is_valid_argument([[maybe_unused]] Attributes<Attrs...> const &attrs) -> bool {
     return ((std::remove_cvref_t<Arg>::tag == Attrs::tag) || ...);
 }
 
@@ -106,7 +123,7 @@ auto select_value(Rec const &rec, Arg &arg, Args &...args) -> decltype(auto) {
 //! If the argument is not engaged, it is taken from the given record.
 // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward)
 template <bool Opt = false, typename Rec, typename... Args> auto update_record(Rec const &x, Args &&...args) -> Rec {
-    return [&]<class... Attrs>([[maybe_unused]] std::tuple<Attrs...> attrs) {
+    return [&]<class... Attrs>([[maybe_unused]] Attributes<Attrs...> const &attrs) {
         return Rec{select_value<Attrs::tag, Opt>(x, args...)...};
     }(Rec::attributes());
 }
@@ -123,17 +140,11 @@ template <class Rec, class... Args> auto rewrite_record(Rec const &x, Args &&...
 }
 
 //! Get an index sequence containing the tags of the attributes of the record relevant for comparison.
-template <class Rec, size_t n, size_t... I> [[nodiscard]] static constexpr auto comparison_sequence() {
-    if constexpr (n == std::tuple_size_v<std::remove_cvref_t<decltype(Rec::attributes())>>) {
-        return std::index_sequence<I...>{};
-    } else {
-        auto constexpr attr = std::get<n>(Rec::attributes());
-        if constexpr (attr.compare) {
-            return comparison_sequence<Rec, n + 1, I..., attr.tag>();
-        } else {
-            return comparison_sequence<Rec, n + 1, I...>();
-        }
-    }
+template <class Rec> [[nodiscard]] constexpr auto comparison_sequence() {
+    constexpr auto tags = decltype(Rec::attributes())::comparison_tags();
+    return [&]<size_t... I>(std::index_sequence<I...>) {
+        return std::index_sequence<tags[I]...>{};
+    }(std::make_index_sequence<tags.size()>{});
 }
 
 namespace Comp {
@@ -149,18 +160,11 @@ template <class T, size_t E> auto operator<=>(std::span<T, E> const &a, std::spa
 }
 
 //! Helper to compare record attributes.
-template <class Base>
+template <class Base, auto... Tags>
 [[nodiscard]] auto compare([[maybe_unused]] Base const &a, [[maybe_unused]] Base const &b) -> std::strong_ordering {
-    return std::strong_ordering::equal;
-}
-
-//! Helper to compare record attributes.
-template <class Base, auto Tag, auto... Tags>
-[[nodiscard]] auto compare(Base const &a, Base const &b) -> std::strong_ordering {
-    if (auto comp = a.template get_value<Tag>() <=> b.template get_value<Tag>(); comp != 0) {
-        return comp;
-    }
-    return compare<Base, Tags...>(a, b);
+    auto comp = std::strong_ordering::equal;
+    static_cast<void>(((comp = a.template get_value<Tags>() <=> b.template get_value<Tags>(), comp != 0) || ...));
+    return comp;
 }
 
 //! Helper to compare record attributes.
@@ -177,7 +181,7 @@ template <class Rec> class Base {
   public:
     //! Get the attribute with the given tag.
     template <auto tag> [[nodiscard]] auto get_value() const -> decltype(auto) {
-        static constexpr auto mem = std::get<get_index<tag>(Rec::attributes())>(Rec::attributes()).val;
+        static constexpr auto mem = get_attribute<static_cast<size_t>(tag)>(Rec::attributes()).val;
         if constexpr (std::is_member_function_pointer_v<decltype(mem)>) {
             return (static_cast<Rec const *>(this)->*mem)();
         } else {
@@ -201,19 +205,19 @@ template <class Rec> class Base {
     [[nodiscard]] auto equal(Base const &other) const -> bool {
         return [&]<auto... Tags>(std::index_sequence<Tags...>) {
             return Comp::equal<Base, Tags...>(*this, other);
-        }(comparison_sequence<Rec, 0>());
+        }(comparison_sequence<Rec>());
     }
     //! Compare to records.
     [[nodiscard]] auto compare(Base const &other) const -> std::strong_ordering {
         return [&]<auto... Tags>(std::index_sequence<Tags...>) {
             return Comp::compare<Base, Tags...>(*this, other);
-        }(comparison_sequence<Rec, 0>());
+        }(comparison_sequence<Rec>());
     }
     //! Compute the hash of the record.
     [[nodiscard]] auto hash() const -> size_t {
         return [&]<auto... Tags>(std::index_sequence<Tags...>) {
             return value_hash_record<Rec>(get_value<Tags>()...);
-        }(comparison_sequence<Rec, 0>());
+        }(comparison_sequence<Rec>());
     }
 };
 

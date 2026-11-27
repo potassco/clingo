@@ -54,7 +54,7 @@ using TermArray = Util::immutable_array<Term>;
 class Projection : public Expression<Projection> {
   public:
     //! The record attributes.
-    static constexpr auto attributes() { return std::tuple{a_loc = &Projection::loc_}; }
+    static constexpr auto attributes() { return Util::Record::Attributes{a_loc = &Projection::loc_}; }
 
     //! Construct a projection indicator.
     explicit Projection(Location loc) : loc_{std::move(loc)} {}
@@ -74,7 +74,7 @@ using ArgumentArray = Util::immutable_array<Argument>;
 class ArgumentTuple : public RecursiveExpression<ArgumentTuple> {
   public:
     //! The record attributes.
-    static constexpr auto attributes() { return std::tuple{a_elems = &ArgumentTuple::elems_}; }
+    static constexpr auto attributes() { return Util::Record::Attributes{a_elems = &ArgumentTuple::elems_}; }
 
     //! Construct an argument tuple.
     explicit ArgumentTuple(ArgumentArray elems);
@@ -96,8 +96,8 @@ class TermVariable : public Expression<TermVariable> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &TermVariable::loc_, a_name = &TermVariable::name,
-                          a_anonymous = &TermVariable::anonymous_};
+        return Util::Record::Attributes{a_loc = &TermVariable::loc_, a_name = &TermVariable::name,
+                                        a_anonymous = &TermVariable::anonymous_};
     }
 
     //! Construct a variable.
@@ -123,7 +123,9 @@ class TermVariable : public Expression<TermVariable> {
 class TermSymbol : public Expression<TermSymbol> {
   public:
     //! The record attributes.
-    static constexpr auto attributes() { return std::tuple{a_loc = &TermSymbol::loc_, a_value = &TermSymbol::value}; }
+    static constexpr auto attributes() {
+        return Util::Record::Attributes{a_loc = &TermSymbol::loc_, a_value = &TermSymbol::value};
+    }
 
     //! Construct term with the given symbol.
     explicit TermSymbol(Location loc, Symbol value) : loc_{std::move(loc)}, value_{value} {}
@@ -143,8 +145,8 @@ class FormatFieldExpression : public RecursiveExpression<FormatFieldExpression> 
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &FormatFieldExpression::loc_, a_lhs = &FormatFieldExpression::lhs_,
-                          a_rhs = &FormatFieldExpression::rhs_};
+        return Util::Record::Attributes{a_loc = &FormatFieldExpression::loc_, a_lhs = &FormatFieldExpression::lhs_,
+                                        a_rhs = &FormatFieldExpression::rhs_};
     }
 
     //! Construct a format field with a variable and format specification.
@@ -181,7 +183,7 @@ class FormatFieldLiteral : public Expression<FormatFieldLiteral> {
 
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &FormatFieldLiteral::loc_, a_value = &FormatFieldLiteral::value_};
+        return Util::Record::Attributes{a_loc = &FormatFieldLiteral::loc_, a_value = &FormatFieldLiteral::value_};
     }
 
     //! Get the location of the literal.
@@ -205,7 +207,7 @@ class TermFormatString : public Expression<TermFormatString> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &TermFormatString::loc_, a_elems = &TermFormatString::elems};
+        return Util::Record::Attributes{a_loc = &TermFormatString::loc_, a_elems = &TermFormatString::elems};
     }
 
     //! Construct a projection indicator.
@@ -231,7 +233,9 @@ using TupleElementArray = Util::immutable_array<TupleElement>;
 class TermTuple : public RecursiveExpression<TermTuple> {
   public:
     //! The record attributes.
-    static constexpr auto attributes() { return std::tuple{a_loc = &TermTuple::loc_, a_pool = &TermTuple::pool_}; }
+    static constexpr auto attributes() {
+        return Util::Record::Attributes{a_loc = &TermTuple::loc_, a_pool = &TermTuple::pool_};
+    }
 
     //! Construct a  tuple.
     explicit TermTuple(Location loc, TupleElementArray pool);
@@ -253,8 +257,8 @@ class TermFunction : public RecursiveExpression<TermFunction> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &TermFunction::loc_, a_name = &TermFunction::name, a_pool = &TermFunction::pool_,
-                          a_external = &TermFunction::external_};
+        return Util::Record::Attributes{a_loc = &TermFunction::loc_, a_name = &TermFunction::name,
+                                        a_pool = &TermFunction::pool_, a_external = &TermFunction::external_};
     }
 
     //! Construct a symbolic function.
@@ -285,7 +289,9 @@ class TermFunction : public RecursiveExpression<TermFunction> {
 class TermAbs : public RecursiveExpression<TermAbs> {
   public:
     //! The record attributes.
-    static constexpr auto attributes() { return std::tuple{a_loc = &TermAbs::loc_, a_pool = &TermAbs::pool_}; }
+    static constexpr auto attributes() {
+        return Util::Record::Attributes{a_loc = &TermAbs::loc_, a_pool = &TermAbs::pool_};
+    }
 
     //! Construct an absolute term.
     //!
@@ -320,7 +326,7 @@ class TermUnary : public RecursiveExpression<TermUnary> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &TermUnary::loc_, a_op = &TermUnary::op_, a_rhs = &TermUnary::rhs_};
+        return Util::Record::Attributes{a_loc = &TermUnary::loc_, a_op = &TermUnary::op_, a_rhs = &TermUnary::rhs_};
     }
 
     //! Construct a term for an unary operation.
@@ -360,8 +366,8 @@ class TermBinary : public RecursiveExpression<TermBinary> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &TermBinary::loc_, a_lhs = &TermBinary::lhs_, a_op = &TermBinary::op_,
-                          a_rhs = &TermBinary::rhs_};
+        return Util::Record::Attributes{a_loc = &TermBinary::loc_, a_lhs = &TermBinary::lhs_, a_op = &TermBinary::op_,
+                                        a_rhs = &TermBinary::rhs_};
     }
 
     //! Construct a term for an binary operation.

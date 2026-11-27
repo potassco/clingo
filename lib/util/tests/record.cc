@@ -18,7 +18,7 @@ constexpr auto a_val = Util::Record::AttributeName<1>{};
 
 struct TestRecord : public Record::Base<TestRecord> {
   public:
-    static constexpr auto attributes() { return std::tuple{a_val = &TestRecord::val}; }
+    static constexpr auto attributes() { return Record::Attributes{a_val = &TestRecord::val}; }
 
     template <std::convertible_to<TestValue> T> explicit TestRecord(T &&val) : val{std::forward<T>(val)} {}
 

@@ -17,7 +17,7 @@ class StmRule : public Expression<StmRule> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &StmRule::loc_, a_head = &StmRule::head_, a_body = &StmRule::body_};
+        return Util::Record::Attributes{a_loc = &StmRule::loc_, a_head = &StmRule::head_, a_body = &StmRule::body_};
     }
 
     //! Construct a rule.
@@ -53,8 +53,8 @@ class TheoryOpDefinition : public Expression<TheoryOpDefinition> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &TheoryOpDefinition::loc_, a_op = &TheoryOpDefinition::op,
-                          a_prio = &TheoryOpDefinition::prio_, a_type = &TheoryOpDefinition::type_};
+        return Util::Record::Attributes{a_loc = &TheoryOpDefinition::loc_, a_op = &TheoryOpDefinition::op,
+                                        a_prio = &TheoryOpDefinition::prio_, a_type = &TheoryOpDefinition::type_};
     }
 
     //! Construct a theory operator definition.
@@ -87,8 +87,8 @@ class TheoryTermDefinition : public Expression<TheoryTermDefinition> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &TheoryTermDefinition::loc_, a_name = &TheoryTermDefinition::name,
-                          a_op_defs = &TheoryTermDefinition::op_defs_};
+        return Util::Record::Attributes{a_loc = &TheoryTermDefinition::loc_, a_name = &TheoryTermDefinition::name,
+                                        a_op_defs = &TheoryTermDefinition::op_defs_};
     }
 
     //! Construct a theory term definition.
@@ -128,7 +128,7 @@ class TheoryRGuardDefinition : public Expression<TheoryRGuardDefinition> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_ops = &TheoryRGuardDefinition::ops, a_term = &TheoryRGuardDefinition::term_};
+        return Util::Record::Attributes{a_ops = &TheoryRGuardDefinition::ops, a_term = &TheoryRGuardDefinition::term_};
     }
     //! Construct a right guard definition.
     explicit TheoryRGuardDefinition(StringSpan ops, String term) : ops_{ops.begin(), ops.end()}, term_{term} {}
@@ -152,9 +152,9 @@ class TheoryAtomDefinition : public Expression<TheoryAtomDefinition> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &TheoryAtomDefinition::loc_,     a_name = &TheoryAtomDefinition::name,
-                          a_arity = &TheoryAtomDefinition::arity_, a_term = &TheoryAtomDefinition::term,
-                          a_rhs = &TheoryAtomDefinition::rhs_,     a_type = &TheoryAtomDefinition::type_};
+        return Util::Record::Attributes{a_loc = &TheoryAtomDefinition::loc_,     a_name = &TheoryAtomDefinition::name,
+                                        a_arity = &TheoryAtomDefinition::arity_, a_term = &TheoryAtomDefinition::term,
+                                        a_rhs = &TheoryAtomDefinition::rhs_,     a_type = &TheoryAtomDefinition::type_};
     }
 
     //! Construct a theory atom definition.
@@ -194,8 +194,8 @@ class StmTheory : public Expression<StmTheory> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &StmTheory::loc_, a_name = &StmTheory::name, a_term_defs = &StmTheory::term_defs_,
-                          a_atom_defs = &StmTheory::atom_defs};
+        return Util::Record::Attributes{a_loc = &StmTheory::loc_, a_name = &StmTheory::name,
+                                        a_term_defs = &StmTheory::term_defs_, a_atom_defs = &StmTheory::atom_defs};
     }
 
     //! Construct a theory definition.
@@ -229,8 +229,8 @@ class OptimizeTuple : public Expression<OptimizeTuple> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_weight = &OptimizeTuple::weight_, a_prio = &OptimizeTuple::prio_,
-                          a_terms = &OptimizeTuple::terms_};
+        return Util::Record::Attributes{a_weight = &OptimizeTuple::weight_, a_prio = &OptimizeTuple::prio_,
+                                        a_terms = &OptimizeTuple::terms_};
     }
 
     //! Construct an optimize tuple.
@@ -255,7 +255,7 @@ class OptimizeElement : public Expression<OptimizeElement> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_tuple = &OptimizeElement::tuple_, a_cond = &OptimizeElement::cond_};
+        return Util::Record::Attributes{a_tuple = &OptimizeElement::tuple_, a_cond = &OptimizeElement::cond_};
     }
 
     //! Construct an optimize element.
@@ -280,7 +280,8 @@ class StmOptimize : public Expression<StmOptimize> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &StmOptimize::loc_, a_type = &StmOptimize::type_, a_elems = &StmOptimize::elems_};
+        return Util::Record::Attributes{a_loc = &StmOptimize::loc_, a_type = &StmOptimize::type_,
+                                        a_elems = &StmOptimize::elems_};
     }
 
     //! Construct a weak constraint.
@@ -307,8 +308,8 @@ class StmWeakConstraint : public Expression<StmWeakConstraint> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &StmWeakConstraint::loc_, a_body = &StmWeakConstraint::body_,
-                          a_tuple = &StmWeakConstraint::tuple_};
+        return Util::Record::Attributes{a_loc = &StmWeakConstraint::loc_, a_body = &StmWeakConstraint::body_,
+                                        a_tuple = &StmWeakConstraint::tuple_};
     }
 
     //! Construct a weak constraint.
@@ -335,7 +336,7 @@ class StmShow : public Expression<StmShow> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &StmShow::loc_, a_term = &StmShow::term_, a_body = &StmShow::body_};
+        return Util::Record::Attributes{a_loc = &StmShow::loc_, a_term = &StmShow::term_, a_body = &StmShow::body_};
     }
 
     //! Construct a show statement.
@@ -362,8 +363,9 @@ class StmShowSig : public Expression<StmShowSig> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &StmShowSig::loc_, a_name = &StmShowSig::name, a_sign = &StmShowSig::sign_,
-                          a_arity = &StmShowSig::arity_, a_value = &StmShowSig::value_};
+        return Util::Record::Attributes{a_loc = &StmShowSig::loc_, a_name = &StmShowSig::name,
+                                        a_sign = &StmShowSig::sign_, a_arity = &StmShowSig::arity_,
+                                        a_value = &StmShowSig::value_};
     }
 
     //! Construct a show signature statement.
@@ -395,7 +397,7 @@ class StmShowSig : public Expression<StmShowSig> {
 class StmShowNothing : public Expression<StmShowNothing> {
   public:
     //! The record attributes.
-    static constexpr auto attributes() { return std::tuple{a_loc = &StmShowNothing::loc_}; }
+    static constexpr auto attributes() { return Util::Record::Attributes{a_loc = &StmShowNothing::loc_}; }
 
     //! Construct the show statement.
     explicit StmShowNothing(Location loc) : loc_{std::move(loc)} {}
@@ -414,7 +416,8 @@ class StmProject : public Expression<StmProject> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &StmProject::loc_, a_atom = &StmProject::atom_, a_body = &StmProject::body_};
+        return Util::Record::Attributes{a_loc = &StmProject::loc_, a_atom = &StmProject::atom_,
+                                        a_body = &StmProject::body_};
     }
 
     //! Construct a project statement.
@@ -441,8 +444,8 @@ class StmProjectSig : public Expression<StmProjectSig> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &StmProjectSig::loc_, a_name = &StmProjectSig::name, a_sign = &StmProjectSig::sign_,
-                          a_arity = &StmProjectSig::arity_};
+        return Util::Record::Attributes{a_loc = &StmProjectSig::loc_, a_name = &StmProjectSig::name,
+                                        a_sign = &StmProjectSig::sign_, a_arity = &StmProjectSig::arity_};
     }
 
     //! Construct a project signature statement.
@@ -472,8 +475,8 @@ class StmDefined : public Expression<StmDefined> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &StmDefined::loc_, a_name = &StmDefined::name, a_sign = &StmDefined::sign_,
-                          a_arity = &StmDefined::arity_};
+        return Util::Record::Attributes{a_loc = &StmDefined::loc_, a_name = &StmDefined::name,
+                                        a_sign = &StmDefined::sign_, a_arity = &StmDefined::arity_};
     }
 
     //! Construct a defined statement.
@@ -506,8 +509,8 @@ class StmExternal : public Expression<StmExternal> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &StmExternal::loc_, a_atom = &StmExternal::atom_, a_body = &StmExternal::body_,
-                          a_type = &StmExternal::type_};
+        return Util::Record::Attributes{a_loc = &StmExternal::loc_, a_atom = &StmExternal::atom_,
+                                        a_body = &StmExternal::body_, a_type = &StmExternal::type_};
     }
 
     //! Construct an external statement.
@@ -534,7 +537,7 @@ class StmExternal : public Expression<StmExternal> {
 class Edge : public Expression<Edge> {
   public:
     //! The record attributes.
-    static constexpr auto attributes() { return std::tuple{a_src = &Edge::src_, a_dst = &Edge::dst_}; }
+    static constexpr auto attributes() { return Util::Record::Attributes{a_src = &Edge::src_, a_dst = &Edge::dst_}; }
 
     //! Construct an edge.
     explicit Edge(Term src, Term dst) : src_{std::move(src)}, dst_{std::move(dst)} {}
@@ -558,7 +561,7 @@ class StmEdge : public Expression<StmEdge> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &StmEdge::loc_, a_edges = &StmEdge::edges_, a_body = &StmEdge::body_};
+        return Util::Record::Attributes{a_loc = &StmEdge::loc_, a_edges = &StmEdge::edges_, a_body = &StmEdge::body_};
     }
 
     //! Construct an edge statement.
@@ -585,9 +588,9 @@ class StmHeuristic : public Expression<StmHeuristic> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &StmHeuristic::loc_,   a_atom = &StmHeuristic::atom_,
-                          a_body = &StmHeuristic::body_, a_weight = &StmHeuristic::weight_,
-                          a_prio = &StmHeuristic::prio_, a_type = &StmHeuristic::type_};
+        return Util::Record::Attributes{a_loc = &StmHeuristic::loc_,   a_atom = &StmHeuristic::atom_,
+                                        a_body = &StmHeuristic::body_, a_weight = &StmHeuristic::weight_,
+                                        a_prio = &StmHeuristic::prio_, a_type = &StmHeuristic::type_};
     }
 
     //! Construct a heuristic statement.
@@ -633,7 +636,8 @@ class StmScript : public Expression<StmScript> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &StmScript::loc_, a_type = &StmScript::type, a_value = &StmScript::value};
+        return Util::Record::Attributes{a_loc = &StmScript::loc_, a_type = &StmScript::type,
+                                        a_value = &StmScript::value};
     }
 
     //! Construct a script statement.
@@ -667,7 +671,8 @@ class StmInclude : public Expression<StmInclude> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &StmInclude::loc_, a_type = &StmInclude::type_, a_value = &StmInclude::value};
+        return Util::Record::Attributes{a_loc = &StmInclude::loc_, a_type = &StmInclude::type_,
+                                        a_value = &StmInclude::value};
     }
 
     //! Construct an include statement.
@@ -694,7 +699,8 @@ class StmProgram : public Expression<StmProgram> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &StmProgram::loc_, a_name = &StmProgram::name, a_args = &StmProgram::args};
+        return Util::Record::Attributes{a_loc = &StmProgram::loc_, a_name = &StmProgram::name,
+                                        a_args = &StmProgram::args};
     }
 
     //! Construct an program statement.
@@ -732,8 +738,8 @@ class StmConst : public Expression<StmConst> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &StmConst::loc_, a_type = &StmConst::type_, a_name = &StmConst::name,
-                          a_value = &StmConst::value_};
+        return Util::Record::Attributes{a_loc = &StmConst::loc_, a_type = &StmConst::type_, a_name = &StmConst::name,
+                                        a_value = &StmConst::value_};
     }
 
     //! Construct a const statement.
@@ -770,7 +776,8 @@ class StmParts : public Expression<StmParts> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &StmParts::loc_, a_type = &StmParts::type_, a_elems = &StmParts::elems_};
+        return Util::Record::Attributes{a_loc = &StmParts::loc_, a_type = &StmParts::type_,
+                                        a_elems = &StmParts::elems_};
     }
 
     //! Construct a const statement.
@@ -805,7 +812,8 @@ class StmComment : public Expression<StmComment> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &StmComment::loc_, a_type = &StmComment::type_, a_value = &StmComment::value};
+        return Util::Record::Attributes{a_loc = &StmComment::loc_, a_type = &StmComment::type_,
+                                        a_value = &StmComment::value};
     }
 
     //! Construct a comment.

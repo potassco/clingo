@@ -48,7 +48,7 @@ class LitBool : public Expression<LitBool> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &LitBool::loc_, a_sign = &LitBool::sign_, a_value = &LitBool::value_};
+        return Util::Record::Attributes{a_loc = &LitBool::loc_, a_sign = &LitBool::sign_, a_value = &LitBool::value_};
     }
 
     //! Construct a Boolean literal.
@@ -74,8 +74,8 @@ class LitComparison : public Expression<LitComparison> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &LitComparison::loc_, a_sign = &LitComparison::sign_, a_lhs = &LitComparison::lhs_,
-                          a_rhs = &LitComparison::rhs_};
+        return Util::Record::Attributes{a_loc = &LitComparison::loc_, a_sign = &LitComparison::sign_,
+                                        a_lhs = &LitComparison::lhs_, a_rhs = &LitComparison::rhs_};
     }
 
     //! Construct a relation literal.
@@ -105,7 +105,8 @@ class LitSymbolic : public Expression<LitSymbolic> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &LitSymbolic::loc_, a_sign = &LitSymbolic::sign_, a_term = &LitSymbolic::term_};
+        return Util::Record::Attributes{a_loc = &LitSymbolic::loc_, a_sign = &LitSymbolic::sign_,
+                                        a_term = &LitSymbolic::term_};
     }
 
     //! Construct a symbolic literal.
@@ -136,7 +137,7 @@ class CondLit : public Expression<CondLit> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &CondLit::loc_, a_lit = &CondLit::lit_, a_cond = &CondLit::cond_};
+        return Util::Record::Attributes{a_loc = &CondLit::loc_, a_lit = &CondLit::lit_, a_cond = &CondLit::cond_};
     }
 
     //! Construct a conditional literal.

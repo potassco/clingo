@@ -47,8 +47,8 @@ class SetAggregateElement : public Expression<SetAggregateElement> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return std::tuple{a_loc = &SetAggregateElement::loc_, a_lit = &SetAggregateElement::lit_,
-                          a_cond = &SetAggregateElement::cond_};
+        return Util::Record::Attributes{a_loc = &SetAggregateElement::loc_, a_lit = &SetAggregateElement::lit_,
+                                        a_cond = &SetAggregateElement::cond_};
     }
 
     //! Construct a set aggregate element.
@@ -82,12 +82,12 @@ class SetAggregate : public std::conditional_t<HasSign, Signed, Unsigned>, publi
     //! The record attributes.
     static constexpr auto attributes() {
         if constexpr (HasSign) {
-            return std::tuple{
+            return Util::Record::Attributes{
                 a_loc = &SetAggregate::loc_,     a_sign = &Signed::sign,      a_lhs = &SetAggregate::lhs_,
                 a_elems = &SetAggregate::elems_, a_rhs = &SetAggregate::rhs_,
             };
         } else {
-            return std::tuple{
+            return Util::Record::Attributes{
                 a_loc = &SetAggregate::loc_,
                 a_lhs = &SetAggregate::lhs_,
                 a_elems = &SetAggregate::elems_,
