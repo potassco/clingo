@@ -1280,6 +1280,15 @@ TEST_CASE("ground-instantiation", "[ground]") {
                                    ":- 1 != #sum{1 : b} != 2.\n"));
     }
 
+    SECTION("colon before classical negation") {
+        REQUIRE("#show s: -b.\n"
+                "{a;-b}.\n" == ground("{a;-b}.\n"
+                                      "#show s : -b.\n"));
+        REQUIRE("p:-0<#count{1: -b}.\n"
+                "{a;-b}.\n" == ground("{a;-b}.\n"
+                                      "p :- #count{ 1 : -b } > 0.\n"));
+    }
+
     SECTION("tuple") { REQUIRE("p(((),())).\n" == ground("p(((),())).\n")); }
 }
 
