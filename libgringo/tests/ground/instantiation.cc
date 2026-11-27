@@ -1271,6 +1271,15 @@ TEST_CASE("ground-instantiation", "[ground]") {
                                      "p :- X = { a }, X { b }.\n"));
     }
 
+    SECTION("plain bounds outside range") {
+        REQUIRE("ok:-2!=#sum{1,b:b;1,c:c;1,d:d}.\n"
+                "{b;c;d}.\n" == ground("{b;c;d}.\n"
+                                       "ok :- -3 != #sum{1,b:b;1,c:c;1,d:d} != 2.\n"));
+        REQUIRE(":-1!=#sum{1:b}.\n"
+                "{b}.\n" == ground("{b}.\n"
+                                   ":- 1 != #sum{1 : b} != 2.\n"));
+    }
+
     SECTION("tuple") { REQUIRE("p(((),())).\n" == ground("p(((),())).\n")); }
 }
 
