@@ -493,6 +493,12 @@ TEST_CASE("output-lparse", "[output]") {
         REQUIRE("([[]],[-:1:1-13: info: empty tuple ignored\n])" == IO::to_string(solve("#max { : a }.")));
     }
 
+    SECTION("minMaxEmptyGap") {
+        // no element can take a value in the gap excluded by the != bound
+        REQUIRE("([],[])" == IO::to_string(solve("{a;b}."
+                                                 ":- 1 != #max{3,2 : not b, a; 2,1 : a}.")));
+    }
+
     SECTION("aggregateNotNot") {
         REQUIRE("([[p(2)],[p(2),p(3)],[p(2),p(3),p(4)],[p(2),p(3),p(4),p(5)],[p(2),p(3),p(5)],[p(2),p(4)],[p(2),p(4),p("
                 "5)],[p(2),p(5)],[p(4)],[p(4),p(5)]],[])" ==

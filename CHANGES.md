@@ -8,6 +8,7 @@
   head aggregate into the body
 - fix head aggregate elements with invalid weights or empty tuples
   being choosable
+- fix assertion in min/max translation with an empty excluded gap (#714)
 
 ## clingo 5.8.3
 
