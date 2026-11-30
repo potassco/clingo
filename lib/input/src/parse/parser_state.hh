@@ -691,6 +691,9 @@ class ParserState {
     //! Scratch vectors for argument pools.
     auto scratch_pools() -> ScratchPool<ArgumentTuple> & { return scratch_pools_; }
 
+    //! Scratch vectors for symbols.
+    auto scratch_syms() -> ScratchPool<Symbol> & { return scratch_syms_; }
+
     //! Push an element on the value stack.
     template <class T, class... U> void push_value(U &&...args) {
         values_.emplace_back(std::in_place_type<T>, std::forward<U>(args)...);
@@ -869,6 +872,7 @@ class ParserState {
     std::vector<Value> values_;
     ScratchPool<Argument> scratch_args_;
     ScratchPool<ArgumentTuple> scratch_pools_;
+    ScratchPool<Symbol> scratch_syms_;
     std::deque<Stm> stms_;
     std::string buf_;
     size_t mark_ = 0;

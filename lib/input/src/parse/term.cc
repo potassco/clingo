@@ -389,17 +389,46 @@ auto cont_tup(ParserState &state) -> bool {
     return cont_tup_args(state, false);
 }
 
+//! Fold a function term into a symbol.
+//!
+//! This is possible if the function is not external, has no pools, and all
+//! its arguments are symbols. Functions without arguments are not folded
+//! because they would become indistinguishable from constants, which have to
+//! be told apart from them in signatures like `#show a()/2`.
+auto fold_fun(ParserState &state, Fun const &fun) -> std::optional<Symbol> {
+    if (fun.external || !fun.args.empty() || fun.tup.empty()) {
+        return std::nullopt;
+    }
+    auto syms = state.scratch_syms().take();
+    for (auto const &arg : fun.tup) {
+        auto const *term = std::get_if<Term>(&arg);
+        auto const *sym = term != nullptr ? std::get_if<TermSymbol>(term) : nullptr;
+        if (sym == nullptr) {
+            break;
+        }
+        syms.emplace_back(sym->value());
+    }
+    auto res =
+        syms.size() == fun.tup.size() ? std::optional{state.store().fun_ref(fun.name, syms, false)} : std::nullopt;
+    state.scratch_syms().give(std::move(syms));
+    return res;
+}
+
 //! Finish a function after reading a ')' token.
 void finish_fun(ParserState &state) {
     assert(state.token() == TokenType::rpar);
     auto fun = state.pop_value<Fun>();
-    fun.finish_pool();
-    state.push_value<Term>(
-        std::in_place_type<TermFunction>,
-        Location{Position{state.file(), fun.line, fun.column},
-                 Position{state.file(), state.cursor_line(), state.cursor_column()}},
-        fun.name, PoolArray(std::make_move_iterator(fun.args.begin()), std::make_move_iterator(fun.args.end())),
-        fun.external);
+    auto loc = Location{Position{state.file(), fun.line, fun.column},
+                        Position{state.file(), state.cursor_line(), state.cursor_column()}};
+    if (auto sym = fold_fun(state, fun)) {
+        state.push_value<Term>(std::in_place_type<TermSymbol>, loc, *sym);
+    } else {
+        fun.finish_pool();
+        state.push_value<Term>(
+            std::in_place_type<TermFunction>, loc, fun.name,
+            PoolArray(std::make_move_iterator(fun.args.begin()), std::make_move_iterator(fun.args.end())),
+            fun.external);
+    }
     state.scratch_pools().give(std::move(fun.args));
     state.scratch_args().give(std::move(fun.tup));
     state.consume();
