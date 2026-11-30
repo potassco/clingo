@@ -33,8 +33,8 @@ using PyBaseObject = struct {
     //! Address of a pointer that is null once the base is no longer valid.
     void const *valid;
     clingo_base_t const *base;
-    //! The library the base belongs to (see py_library_check).
-    clingo_lib_t const *lib;
+    //! The serial number of the library the base belongs to (see py_library_check).
+    uint64_t serial;
 };
 
 using PyAtomBaseObject = struct {
@@ -266,7 +266,7 @@ auto py_atom_get_symbol(PyObject *self, [[maybe_unused]] void *arg) -> PyObject 
     if (!checked(a->owner, clingo_atom_base_symbol, a->owner->base, a->index, &sym)) {
         return py_handle_error();
     }
-    return py_symbol_new(state->symbol_type, a->owner->owner->lib, sym, true);
+    return py_symbol_new(state->symbol_type, a->owner->owner->serial, sym, true);
 }
 
 auto py_atom_getset = std::array{
@@ -359,7 +359,7 @@ auto py_atom_base_iter_next(PyObject *self) -> PyObject * {
         if (!checked(it->owner, clingo_atom_base_symbol, it->owner->base, idx, &sym)) {
             return py_handle_error();
         }
-        return py_symbol_new(state->symbol_type, it->owner->owner->lib, sym, true);
+        return py_symbol_new(state->symbol_type, it->owner->owner->serial, sym, true);
     }
 
     if (it->kind == IterType::values) {
@@ -370,7 +370,7 @@ auto py_atom_base_iter_next(PyObject *self) -> PyObject * {
     if (!checked(it->owner, clingo_atom_base_symbol, it->owner->base, idx, &sym)) {
         return py_handle_error();
     }
-    auto key = steal(py_symbol_new(state->symbol_type, it->owner->owner->lib, sym, true));
+    auto key = steal(py_symbol_new(state->symbol_type, it->owner->owner->serial, sym, true));
     if (key.get() == nullptr) {
         return nullptr;
     }
@@ -449,7 +449,7 @@ auto atom_base_lookup(PyObject *self, PyObject *key, size_t *idx, clingo_symbol_
     clingo_symbol_t sym = 0;
     size_t index = 0;
     if (auto res =
-            py_symbol_check(state->symbol_type, reinterpret_cast<PyAtomBaseObject *>(self)->owner->lib, key, &sym);
+            py_symbol_check(state->symbol_type, reinterpret_cast<PyAtomBaseObject *>(self)->owner->serial, key, &sym);
         res != 1) {
         return res;
     }
@@ -649,7 +649,7 @@ auto py_term_get_symbol(PyObject *self, [[maybe_unused]] void *arg) -> PyObject 
     if (!checked(t->owner, clingo_term_base_symbol, t->owner->base, t->index, &sym)) {
         return py_handle_error();
     }
-    return py_symbol_new(state->symbol_type, t->owner->owner->lib, sym, true);
+    return py_symbol_new(state->symbol_type, t->owner->owner->serial, sym, true);
 }
 
 auto py_term_get_condition(PyObject *self, [[maybe_unused]] void *arg) -> PyObject * {
@@ -773,7 +773,7 @@ auto py_term_base_iter_next(PyObject *self) -> PyObject * {
         if (!checked(it->owner, clingo_term_base_symbol, it->owner->base, idx, &sym)) {
             return py_handle_error();
         }
-        return py_symbol_new(state->symbol_type, it->owner->owner->lib, sym, true);
+        return py_symbol_new(state->symbol_type, it->owner->owner->serial, sym, true);
     }
 
     if (it->kind == IterType::values) {
@@ -784,7 +784,7 @@ auto py_term_base_iter_next(PyObject *self) -> PyObject * {
     if (!checked(it->owner, clingo_term_base_symbol, it->owner->base, idx, &sym)) {
         return py_handle_error();
     }
-    auto key = steal(py_symbol_new(state->symbol_type, it->owner->owner->lib, sym, true));
+    auto key = steal(py_symbol_new(state->symbol_type, it->owner->owner->serial, sym, true));
     if (key.get() == nullptr) {
         return nullptr;
     }
@@ -866,7 +866,7 @@ auto term_base_lookup(PyObject *self, PyObject *key, size_t *idx) -> int {
     }
     clingo_symbol_t sym = 0;
     if (auto res =
-            py_symbol_check(state->symbol_type, reinterpret_cast<PyTermBaseObject *>(self)->owner->lib, key, &sym);
+            py_symbol_check(state->symbol_type, reinterpret_cast<PyTermBaseObject *>(self)->owner->serial, key, &sym);
         res != 1) {
         return res;
     }
@@ -1790,7 +1790,7 @@ auto parse_base_key(PyObject *self, PyObject *key, clingo_signature_t *sig, clin
     }
 
     clingo_symbol_t sym = 0;
-    auto is_sym = py_symbol_check(state->symbol_type, reinterpret_cast<PyBaseObject *>(self)->lib, key, &sym);
+    auto is_sym = py_symbol_check(state->symbol_type, reinterpret_cast<PyBaseObject *>(self)->serial, key, &sym);
     if (is_sym < 0) {
         return -1;
     }
@@ -2199,7 +2199,7 @@ auto link_base(PyObject *mod) -> bool {
     return state != nullptr && import_types(state, imports);
 }
 
-auto py_base_new(PyObject *owner, void const *valid, PyObject *type, clingo_lib_t const *lib, clingo_base_t const *base)
+auto py_base_new(PyObject *owner, void const *valid, PyObject *type, uint64_t serial, clingo_base_t const *base)
     -> PyObject * {
     auto *to = reinterpret_cast<PyTypeObject *>(type);
     auto *obj = PyType_GenericAlloc(to, 0);
@@ -2210,7 +2210,7 @@ auto py_base_new(PyObject *owner, void const *valid, PyObject *type, clingo_lib_
     b->base = base;
     b->valid = valid != nullptr ? valid : pointer_slot(&b->base);
     b->owner = Py_XNewRef(owner);
-    b->lib = lib;
+    b->serial = serial;
     return obj;
 }
 
@@ -2320,7 +2320,7 @@ auto convert(PyObject *base_type, PyObject *base, PyObject *lits, bool flip, boo
         }
 
         clingo_symbol_t sym = 0;
-        if (py_symbol_check(state->symbol_type, b->lib, pysym, &sym) < 0) {
+        if (py_symbol_check(state->symbol_type, b->serial, pysym, &sym) < 0) {
             return false;
         }
 

@@ -61,21 +61,22 @@ auto py_library_type() -> PyObject *;
 //! has been invalidated.
 auto py_library_get(PyObject *type, PyObject *obj) -> clingo_lib_t *;
 
-//! Get the library tag of a `clingo.core.Library` object.
+//! Get the serial number of the library of a `clingo.core.Library` object.
 //!
-//! The tag is the clingo library of the object or nullptr if it has been
-//! invalidated (see py_library_check). No error is set.
-auto py_library_tag(PyObject *library) -> clingo_lib_t const *;
+//! Returns 0 if the library object has been invalidated (see
+//! py_library_check). No error is set.
+auto py_library_serial(PyObject *library) -> uint64_t;
 
-//! Check that an object created with library tag can be used with library lib.
+//! Check that an object created with the library with serial number actual can
+//! be used with the library with serial number expected.
 //!
-//! Objects created with different libraries must not be mixed. The tag of an
-//! object is the library it was created with and is only used for this check
-//! (it is never dereferenced). Either library may be nullptr, in which case
-//! the check succeeds.
+//! Objects created with different libraries must not be mixed. Python objects
+//! store the serial number of the library they were created with (see
+//! clingo_lib_get_serial) to detect this. Either serial number may be 0, in
+//! which case the check succeeds.
 //!
 //! Returns false with a Python error set if the libraries differ.
-auto py_library_check(clingo_lib_t const *lib, clingo_lib_t const *tag, char const *what) -> bool;
+auto py_library_check(uint64_t expected, uint64_t actual, char const *what) -> bool;
 
 //! Get the `clingo.core.Library` object for a `clingo_lib_t` object.
 //!
@@ -104,13 +105,13 @@ auto py_location_type() -> PyObject *;
 //! The library is the one the location was created with (see
 //! py_library_check) and may be nullptr. Returns a new reference or nullptr
 //! with a Python error set.
-auto py_location_new(PyObject *type, clingo_lib_t const *lib, clingo_location_t const *loc) -> PyObject *;
+auto py_location_new(PyObject *type, uint64_t serial, clingo_location_t const *loc) -> PyObject *;
 
 //! Get the clingo location of a `clingo.core.Location` object.
 //!
 //! The location is owned by the object. Returns nullptr with a Python error
 //! set if the object is not a location or was created with a library other
 //! than the given one (which may be nullptr to skip the check).
-auto py_location_get(PyObject *type, clingo_lib_t const *lib, PyObject *obj) -> clingo_location_t const *;
+auto py_location_get(PyObject *type, uint64_t serial, PyObject *obj) -> clingo_location_t const *;
 
 } // namespace PyClingo

@@ -225,6 +225,16 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_lib_new(clingo_lib_flags_t flags, clingo_l
                                               clingo_logger_t const *logger, void *data, size_t limit,
                                               clingo_lib_t **lib);
 
+//! Get the serial number of the given library.
+//!
+//! Each library gets a unique serial number when it is created, which is never
+//! reused while the program runs. The number 0 is never assigned and can be
+//! used to indicate that there is no library.
+//!
+//! @param[in] lib the target
+//! @return the serial number
+CLINGO_VISIBILITY_DEFAULT uint64_t clingo_lib_get_serial(clingo_lib_t const *lib);
+
 //! Increment the reference count of the given library.
 //!
 //! @param[in] lib the target (may be NULL)

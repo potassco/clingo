@@ -152,6 +152,10 @@ extern "C" auto clingo_lib_add_finalizer(clingo_lib_t *lib, clingo_finalizer_t f
     CLINGO_CATCH;
 }
 
+extern "C" auto clingo_lib_get_serial(clingo_lib_t const *lib) -> uint64_t {
+    return lib->serial;
+}
+
 extern "C" void clingo_lib_acquire(clingo_lib_t *lib) {
     if (lib != nullptr) {
         ++lib->ref_count;

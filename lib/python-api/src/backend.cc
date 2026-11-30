@@ -26,8 +26,8 @@ using PyBackendObject = struct {
     PyObject_HEAD
     clingo_backend_t *backend;
     PyObject *owner;
-    //! The library the backend belongs to (see py_library_check).
-    clingo_lib_t const *lib;
+    //! The serial number of the library the backend belongs to (see py_library_check).
+    uint64_t serial;
 };
 
 using PyBackendManagerObject = struct {
@@ -89,12 +89,12 @@ auto get_state_from_self(PyObject *self) -> BackendModuleState * {
     return get_state(mod);
 }
 
-auto parse_symbol(BackendModuleState *state, clingo_lib_t const *lib, PyObject *obj, clingo_symbol_t *sym,
-                  char const *what) -> bool {
+auto parse_symbol(BackendModuleState *state, uint64_t serial, PyObject *obj, clingo_symbol_t *sym, char const *what)
+    -> bool {
     if (state == nullptr) {
         return false;
     }
-    auto res = py_symbol_check(state->symbol_type, lib, obj, sym);
+    auto res = py_symbol_check(state->symbol_type, serial, obj, sym);
     if (res < 0) {
         return false;
     }
@@ -264,7 +264,7 @@ auto py_observer_invoke_begin_step(ObserverData *data) -> bool {
 
 auto py_observer_invoke_end_step(ObserverData *data, clingo_base_t const *base) -> bool {
     // NOTE: the library of observers is unknown, so the base is not checked (see py_library_check)
-    auto base_obj = BaseGuard{data->first, data->second->base_type, nullptr, base};
+    auto base_obj = BaseGuard{data->first, data->second->base_type, 0, base};
     if (base_obj.get() == nullptr) {
         return store_python_error("failed to create base object");
     }
@@ -576,7 +576,7 @@ auto py_backend_cast(PyObject *obj) -> PyBackendObject * {
     return reinterpret_cast<PyBackendObject *>(obj);
 }
 
-auto py_backend_new(PyObject *type, clingo_lib_t const *lib, clingo_backend_t *backend, PyObject *owner) -> PyObject * {
+auto py_backend_new(PyObject *type, uint64_t serial, clingo_backend_t *backend, PyObject *owner) -> PyObject * {
     auto *to = reinterpret_cast<PyTypeObject *>(type);
     auto *obj = PyType_GenericAlloc(to, 0);
     if (obj == nullptr) {
@@ -585,7 +585,7 @@ auto py_backend_new(PyObject *type, clingo_lib_t const *lib, clingo_backend_t *b
     auto *b = py_backend_cast(obj);
     b->backend = backend;
     b->owner = Py_XNewRef(owner);
-    b->lib = lib;
+    b->serial = serial;
     return obj;
 }
 
@@ -630,7 +630,7 @@ auto py_backend_atom(PyObject *self, PyObject *const *args, Py_ssize_t nargs, Py
     clingo_symbol_t sym = 0;
     clingo_symbol_t const *sym_ptr = nullptr;
     if (sym_obj != Py_None) {
-        if (!parse_symbol(state, py_backend_cast(self)->lib, sym_obj, &sym, "symbol")) {
+        if (!parse_symbol(state, py_backend_cast(self)->serial, sym_obj, &sym, "symbol")) {
             return nullptr;
         }
         sym_ptr = &sym;
@@ -929,7 +929,7 @@ auto py_backend_theory_symbol(PyObject *self, PyObject *const *args, Py_ssize_t 
     }
 
     clingo_symbol_t sym = 0;
-    if (!parse_symbol(state, py_backend_cast(self)->lib, sym_obj, &sym, "symbol")) {
+    if (!parse_symbol(state, py_backend_cast(self)->serial, sym_obj, &sym, "symbol")) {
         return nullptr;
     }
 
@@ -1049,7 +1049,7 @@ auto py_backend_theory_atom(PyObject *self, PyObject *const *args, Py_ssize_t na
     }
 
     clingo_symbol_t name = 0;
-    if (!parse_symbol(state, py_backend_cast(self)->lib, name_obj, &name, "name")) {
+    if (!parse_symbol(state, py_backend_cast(self)->serial, name_obj, &name, "name")) {
         return nullptr;
     }
 
@@ -1282,7 +1282,8 @@ auto py_backend_manager_enter(PyObject *self, [[maybe_unused]] PyObject *args) -
     if (!clingo_control_backend(mgr->ctl, &mgr->backend)) {
         return py_handle_error();
     }
-    auto obj = steal(py_backend_new(state->backend_type, clingo_control_get_lib(mgr->ctl), mgr->backend, self));
+    auto obj = steal(py_backend_new(state->backend_type, clingo_lib_get_serial(clingo_control_get_lib(mgr->ctl)),
+                                    mgr->backend, self));
     if (obj.get() == nullptr) {
         clingo_backend_close(mgr->backend);
         mgr->backend = nullptr;

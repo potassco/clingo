@@ -578,7 +578,7 @@ auto app_print_model_cb(clingo_model_t const *model, clingo_default_model_printe
     // NOTE: Python seems to directly write large buffers
     fflush(stdout);
 
-    auto pymodel = steal(py_model_new(run->state->model_type, py_library_tag(run->library), model, false));
+    auto pymodel = steal(py_model_new(run->state->model_type, py_library_serial(run->library), model, false));
     if (pymodel.get() == nullptr) {
         return store_python_error("creating model failed");
     }

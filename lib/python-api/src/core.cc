@@ -211,15 +211,15 @@ struct PyLibraryObject {
 struct PyPositionObject {
     PyObject_HEAD
     clingo_position_t const *pos;
-    //! The library the position was created with (see py_library_check).
-    clingo_lib_t const *lib;
+    //! The serial number of the library the position was created with (see py_library_check).
+    uint64_t serial;
 };
 
 struct PyLocationObject {
     PyObject_HEAD
     clingo_location_t const *loc;
-    //! The library the location was created with (see py_library_check).
-    clingo_lib_t const *lib;
+    //! The serial number of the library the location was created with (see py_library_check).
+    uint64_t serial;
 };
 
 constexpr size_t default_message_limit = 25;
@@ -578,14 +578,14 @@ auto py_library_spec = PyType_Spec{
 // Position
 
 //! Create a position object taking over the given position (also on failure).
-auto position_new(PyObject *type, clingo_lib_t const *lib, clingo_position_t const *pos) -> PyObject * {
+auto position_new(PyObject *type, uint64_t serial, clingo_position_t const *pos) -> PyObject * {
     auto *obj = alloc_object(type);
     if (obj == nullptr) {
         clingo_position_free(pos);
         return nullptr;
     }
     position_cast(obj)->pos = pos;
-    position_cast(obj)->lib = lib;
+    position_cast(obj)->serial = serial;
     return obj;
 }
 
@@ -621,7 +621,7 @@ auto py_position_tp_new(PyTypeObject *type, PyObject *args, PyObject *kwargs) ->
     if (!clingo_position_new(lib, file, static_cast<size_t>(size), line, column, &pos)) {
         return py_handle_error();
     }
-    return position_new(reinterpret_cast<PyObject *>(type), lib, pos);
+    return position_new(reinterpret_cast<PyObject *>(type), clingo_lib_get_serial(lib), pos);
 }
 
 void py_position_dealloc(PyObject *self) {
@@ -701,14 +701,14 @@ auto py_position_spec = PyType_Spec{
 // Location
 
 //! Create a location object taking over the given location (also on failure).
-auto location_new(PyObject *type, clingo_lib_t const *lib, clingo_location_t const *loc) -> PyObject * {
+auto location_new(PyObject *type, uint64_t serial, clingo_location_t const *loc) -> PyObject * {
     auto *obj = alloc_object(type);
     if (obj == nullptr) {
         clingo_location_free(loc);
         return nullptr;
     }
     location_cast(obj)->loc = loc;
-    location_cast(obj)->lib = lib;
+    location_cast(obj)->serial = serial;
     return obj;
 }
 
@@ -727,18 +727,18 @@ auto py_location_tp_new(PyTypeObject *type, PyObject *args, PyObject *kwargs) ->
     if (!check_type(state->position_type, begin, msg) || !check_type(state->position_type, end, msg)) {
         return nullptr;
     }
-    auto const *lib = position_cast(begin)->lib;
-    if (!py_library_check(lib, position_cast(end)->lib, "position")) {
+    auto serial = position_cast(begin)->serial;
+    if (!py_library_check(serial, position_cast(end)->serial, "position")) {
         return nullptr;
     }
-    if (lib == nullptr) {
-        lib = position_cast(end)->lib;
+    if (serial == 0) {
+        serial = position_cast(end)->serial;
     }
     clingo_location_t const *loc = nullptr;
     if (!clingo_location_new(position_cast(begin)->pos, position_cast(end)->pos, &loc)) {
         return py_handle_error();
     }
-    return location_new(reinterpret_cast<PyObject *>(type), lib, loc);
+    return location_new(reinterpret_cast<PyObject *>(type), serial, loc);
 }
 
 void py_location_dealloc(PyObject *self) {
@@ -758,7 +758,7 @@ auto position_copy(PyObject *self, clingo_position_t const *pos) -> PyObject * {
     if (!clingo_position_copy(pos, &res)) {
         return py_handle_error();
     }
-    return position_new(state->position_type, location_cast(self)->lib, res);
+    return position_new(state->position_type, location_cast(self)->serial, res);
 }
 
 auto py_location_begin(PyObject *self, [[maybe_unused]] void *closure) -> PyObject * {
@@ -904,12 +904,13 @@ auto py_library_type() -> PyObject * {
     return get_type(&CoreModuleState::library_type);
 }
 
-auto py_library_tag(PyObject *library) -> clingo_lib_t const * {
-    return library != nullptr ? library_cast(library)->lib : nullptr;
+auto py_library_serial(PyObject *library) -> uint64_t {
+    auto const *lib = library != nullptr ? library_cast(library)->lib : nullptr;
+    return lib != nullptr ? clingo_lib_get_serial(lib) : 0;
 }
 
-auto py_library_check(clingo_lib_t const *lib, clingo_lib_t const *tag, char const *what) -> bool {
-    if (lib != nullptr && tag != nullptr && lib != tag) {
+auto py_library_check(uint64_t expected, uint64_t actual, char const *what) -> bool {
+    if (expected != 0 && actual != 0 && expected != actual) {
         PyErr_Format(PyExc_ValueError,
                      "%s was created with a different library (objects of different libraries must not be mixed, "
                      "see clingo.symbol.import_symbol and clingo.ast.import_ast)",
@@ -963,17 +964,17 @@ auto py_location_type() -> PyObject * {
     return get_type(&CoreModuleState::location_type);
 }
 
-auto py_location_new(PyObject *type, clingo_lib_t const *lib, clingo_location_t const *loc) -> PyObject * {
+auto py_location_new(PyObject *type, uint64_t serial, clingo_location_t const *loc) -> PyObject * {
     clingo_location_t const *res = nullptr;
     if (!clingo_location_copy(loc, &res)) {
         return py_handle_error();
     }
-    return location_new(type, lib, res);
+    return location_new(type, serial, res);
 }
 
-auto py_location_get(PyObject *type, clingo_lib_t const *lib, PyObject *obj) -> clingo_location_t const * {
+auto py_location_get(PyObject *type, uint64_t serial, PyObject *obj) -> clingo_location_t const * {
     if (!check_type(type, obj, "expected clingo.core.Location") ||
-        !py_library_check(lib, location_cast(obj)->lib, "location")) {
+        !py_library_check(serial, location_cast(obj)->serial, "location")) {
         return nullptr;
     }
     return location_cast(obj)->loc;

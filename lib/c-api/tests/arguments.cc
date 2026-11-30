@@ -106,6 +106,20 @@ TEST_CASE("c-api-core") {
         clingo_lib_release(nullptr);
         clingo_lib_acquire(nullptr);
     }
+    SECTION("serial") {
+        clingo_lib_t *lib_a = nullptr;
+        clingo_lib_t *lib_b = nullptr;
+        REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib_a));
+        REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib_b));
+        auto serial_a = clingo_lib_get_serial(lib_a);
+        auto serial_b = clingo_lib_get_serial(lib_b);
+        REQUIRE(serial_a != 0);
+        REQUIRE(serial_b != 0);
+        REQUIRE(serial_a != serial_b);
+        REQUIRE(clingo_lib_get_serial(lib_a) == serial_a);
+        clingo_lib_release(lib_b);
+        clingo_lib_release(lib_a);
+    }
     SECTION("string builder") {
         clingo_string_builder_t *bld = nullptr;
         REQUIRE(failed_invalid(clingo_string_builder_new(nullptr), "clingo_string_builder_new"));

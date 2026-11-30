@@ -8,6 +8,8 @@
 #include <clingo/core/symbol.hh>
 
 #include <algorithm>
+#include <atomic>
+#include <cstdint>
 #include <source_location>
 #include <span>
 #include <stdexcept> // IWYU pragma: keep
@@ -47,11 +49,19 @@ class Owners {
     std::vector<Entry> owners_;
 };
 
+//! Get a new serial number for a library (see clingo_lib_get_serial).
+inline auto next_lib_serial() -> uint64_t {
+    static auto serial = std::atomic<uint64_t>{0};
+    return serial.fetch_add(1, std::memory_order::relaxed) + 1;
+}
+
 } // namespace CppClingo::CAPI
 
 struct clingo_lib {
     clingo_lib(CppClingo::Logger log, std::unique_ptr<CppClingo::SymbolStore> store, void *data, bool fast_release)
         : store{std::move(store)}, log{std::move(log)}, data{data}, fast_release{fast_release} {}
+    //! The unique serial number of the library.
+    uint64_t serial = CppClingo::CAPI::next_lib_serial();
     std::unique_ptr<CppClingo::SymbolStore> store;
     CppClingo::Logger log;
     CppClingo::Control::Scripts scripts;

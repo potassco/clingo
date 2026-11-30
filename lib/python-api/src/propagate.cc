@@ -1264,7 +1264,7 @@ auto py_init_base(PyObject *self, [[maybe_unused]] void *closure) -> PyObject * 
         return py_handle_error();
     }
     return py_base_new(self, pointer_slot(&as<PyPropagateInitObject>(self)->init), state->base_type,
-                       py_library_tag(as<PyPropagateInitObject>(self)->library), base);
+                       py_library_serial(as<PyPropagateInitObject>(self)->library), base);
 }
 
 auto py_init_get_check_mode(PyObject *self, [[maybe_unused]] void *closure) -> PyObject * {

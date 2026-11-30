@@ -16,12 +16,12 @@ auto py_symbol_type() -> PyObject *;
 //!
 //! The library is only used to detect mixing objects of different libraries
 //! (see py_library_check) and may be nullptr.
-auto py_symbol_new(PyObject *type, clingo_lib_t const *lib, clingo_symbol_t sym, bool acquire) -> PyObject *;
+auto py_symbol_new(PyObject *type, uint64_t serial, clingo_symbol_t sym, bool acquire) -> PyObject *;
 //! Get the symbol of a symbol object to be used with the given library.
 //!
 //! The library may be nullptr to skip checking whether the symbol belongs to it.
-auto py_symbol_get(PyObject *type, clingo_lib_t const *lib, PyObject *obj, clingo_symbol_t *sym) -> bool;
+auto py_symbol_get(PyObject *type, uint64_t serial, PyObject *obj, clingo_symbol_t *sym) -> bool;
 //! Like py_symbol_get but returns 0 without setting an error if the object is not a symbol.
-auto py_symbol_check(PyObject *type, clingo_lib_t const *lib, PyObject *obj, clingo_symbol_t *sym) -> int;
+auto py_symbol_check(PyObject *type, uint64_t serial, PyObject *obj, clingo_symbol_t *sym) -> int;
 
 } // namespace PyClingo

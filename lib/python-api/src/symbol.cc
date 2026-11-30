@@ -22,8 +22,8 @@ constexpr size_t symbol_type_count = symbol_type_members.size();
 using PySymbolObject = struct {
     PyObject_HEAD
     clingo_symbol_t sym;
-    //! The library the symbol was created with (see py_library_check).
-    clingo_lib_t const *lib;
+    //! The serial number of the library the symbol was created with (see py_library_check).
+    uint64_t serial;
 };
 
 struct SymbolModuleState {
@@ -57,7 +57,7 @@ auto symbol_type(clingo_symbol_t sym) -> clingo_symbol_type_e {
     return static_cast<clingo_symbol_type_e>(clingo_symbol_type(sym));
 }
 
-auto symbol_args_list(PyObject *type, clingo_lib_t const *lib, clingo_symbol_t sym) -> PyObject * {
+auto symbol_args_list(PyObject *type, uint64_t serial, clingo_symbol_t sym) -> PyObject * {
     clingo_symbol_t const *args = nullptr;
     size_t size = 0;
     if (!clingo_symbol_arguments(sym, &args, &size)) {
@@ -69,7 +69,7 @@ auto symbol_args_list(PyObject *type, clingo_lib_t const *lib, clingo_symbol_t s
     }
     size_t i = 0;
     for (clingo_symbol_t arg : std::span{args, size}) {
-        PyObject *it = py_symbol_new(type, lib, arg, true);
+        PyObject *it = py_symbol_new(type, serial, arg, true);
         if (it == nullptr) {
             return nullptr;
         }
@@ -432,7 +432,7 @@ auto py_symbol_get_arguments(PyObject *self, [[maybe_unused]] void *closule) -> 
     if (state == nullptr) {
         return nullptr;
     }
-    return symbol_args_list(state->symbol_type, s->lib, s->sym);
+    return symbol_args_list(state->symbol_type, s->serial, s->sym);
 }
 
 auto py_symbol_get_arity(PyObject *self, [[maybe_unused]] void *closure) -> PyObject * {
@@ -503,7 +503,7 @@ auto py_number(PyObject *module, PyObject *const *args, Py_ssize_t nargs) -> PyO
 
     clingo_symbol_t sym = 0;
     // NOTE: small numbers are not stored in a library
-    clingo_lib_t const *tag = nullptr;
+    uint64_t serial = 0;
     if (overflow == 0 && std::numeric_limits<int32_t>::min() <= val && val <= std::numeric_limits<int32_t>::max()) {
         sym = clingo_symbol_create_number(static_cast<int32_t>(val));
     } else {
@@ -521,13 +521,13 @@ auto py_number(PyObject *module, PyObject *const *args, Py_ssize_t nargs) -> PyO
         if (lib == nullptr) {
             return nullptr;
         }
-        tag = lib;
+        serial = clingo_lib_get_serial(lib);
         if (!clingo_symbol_create_number_str(lib, s, static_cast<size_t>(n), &sym)) {
             return py_handle_error();
         }
     }
 
-    return py_symbol_new(state->symbol_type, tag, sym, false);
+    return py_symbol_new(state->symbol_type, serial, sym, false);
 }
 
 auto py_string(PyObject *module, PyObject *const *args, Py_ssize_t nargs) -> PyObject * {
@@ -554,7 +554,7 @@ auto py_string(PyObject *module, PyObject *const *args, Py_ssize_t nargs) -> PyO
     if (!clingo_symbol_create_string(lib, str.data(), str.size(), &sym)) {
         return py_handle_error();
     }
-    return py_symbol_new(state->symbol_type, lib, sym, false);
+    return py_symbol_new(state->symbol_type, clingo_lib_get_serial(lib), sym, false);
 }
 
 struct SymbolSeq {
@@ -574,7 +574,7 @@ struct SymbolSeq {
     size_t size{0};
 };
 
-auto py_symbol_sequence(PyObject *obj, PyObject *symbol_type, clingo_lib_t const *lib, SymbolSeq &out) -> bool {
+auto py_symbol_sequence(PyObject *obj, PyObject *symbol_type, uint64_t serial, SymbolSeq &out) -> bool {
     auto seq = steal(PySequence_Tuple(obj));
     if (seq.get() == nullptr) {
         if (PyErr_ExceptionMatches(PyExc_TypeError) != 0) {
@@ -609,7 +609,7 @@ auto py_symbol_sequence(PyObject *obj, PyObject *symbol_type, clingo_lib_t const
             PyErr_SetString(PyExc_TypeError, "arguments must contain only Symbol");
             return false;
         }
-        if (!py_library_check(lib, s->lib, "symbol")) {
+        if (!py_library_check(serial, s->serial, "symbol")) {
             return false;
         }
         *it++ = s->sym;
@@ -635,14 +635,14 @@ auto py_tuple(PyObject *module, PyObject *const *args, Py_ssize_t nargs) -> PyOb
     }
 
     SymbolSeq syms;
-    if (!py_symbol_sequence(args_obj, state->symbol_type, lib, syms)) {
+    if (!py_symbol_sequence(args_obj, state->symbol_type, clingo_lib_get_serial(lib), syms)) {
         return nullptr;
     }
     clingo_symbol_t sym = 0;
     if (!clingo_symbol_create_tuple(lib, syms.data, syms.size, &sym)) {
         return py_handle_error();
     }
-    return py_symbol_new(state->symbol_type, lib, sym, false);
+    return py_symbol_new(state->symbol_type, clingo_lib_get_serial(lib), sym, false);
 }
 
 auto py_function(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames) -> PyObject * {
@@ -671,14 +671,14 @@ auto py_function(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyOb
     }
 
     SymbolSeq syms;
-    if (args_obj != nullptr && !py_symbol_sequence(args_obj, state->symbol_type, lib, syms)) {
+    if (args_obj != nullptr && !py_symbol_sequence(args_obj, state->symbol_type, clingo_lib_get_serial(lib), syms)) {
         return nullptr;
     }
     clingo_symbol_t sym = 0;
     if (!clingo_symbol_create_function(lib, name.data(), name.size(), syms.data, syms.size, is_positive, &sym)) {
         return py_handle_error();
     }
-    return py_symbol_new(state->symbol_type, lib, sym, false);
+    return py_symbol_new(state->symbol_type, clingo_lib_get_serial(lib), sym, false);
 }
 
 auto py_parse_term(PyObject *module, PyObject *const *args, Py_ssize_t nargs) -> PyObject * {
@@ -705,7 +705,7 @@ auto py_parse_term(PyObject *module, PyObject *const *args, Py_ssize_t nargs) ->
     if (!clingo_parse_term(lib, str.data(), str.size(), &sym)) {
         return py_handle_error();
     }
-    return py_symbol_new(state->symbol_type, lib, sym, false);
+    return py_symbol_new(state->symbol_type, clingo_lib_get_serial(lib), sym, false);
 }
 
 auto py_import_symbol(PyObject *module, PyObject *const *args, Py_ssize_t nargs) -> PyObject * {
@@ -731,7 +731,7 @@ auto py_import_symbol(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
     if (!clingo_symbol_import(lib, s->sym, &sym)) {
         return py_handle_error();
     }
-    return py_symbol_new(state->symbol_type, lib, sym, false);
+    return py_symbol_new(state->symbol_type, clingo_lib_get_serial(lib), sym, false);
 }
 
 auto py_symbol_methods = std::array{
@@ -966,11 +966,11 @@ auto create_symbol(PyObject *parent) -> PyObject * {
         !add_type(symbol.get(), "Symbol", &py_symbol_spec, &state->symbol_type)) {
         return nullptr;
     }
-    auto inf = steal(py_symbol_new(state->symbol_type, nullptr, clingo_symbol_create_infimum(), false));
+    auto inf = steal(py_symbol_new(state->symbol_type, 0, clingo_symbol_create_infimum(), false));
     if (inf.get() == nullptr || PyModule_AddObjectRef(symbol.get(), "Infimum", inf.get()) < 0) {
         return nullptr;
     }
-    auto sup = steal(py_symbol_new(state->symbol_type, nullptr, clingo_symbol_create_supremum(), false));
+    auto sup = steal(py_symbol_new(state->symbol_type, 0, clingo_symbol_create_supremum(), false));
     if (sup.get() == nullptr || PyModule_AddObjectRef(symbol.get(), "Supremum", sup.get()) < 0) {
         return nullptr;
     }
@@ -1004,7 +1004,7 @@ auto py_symbol_type() -> PyObject * {
     return Py_NewRef(state->symbol_type);
 }
 
-auto py_symbol_new(PyObject *type, clingo_lib_t const *lib, clingo_symbol_t sym, bool acquire) -> PyObject * {
+auto py_symbol_new(PyObject *type, uint64_t serial, clingo_symbol_t sym, bool acquire) -> PyObject * {
     auto *obj = PyObject_New(PySymbolObject, reinterpret_cast<PyTypeObject *>(type));
     if (obj == nullptr) {
         if (!acquire) {
@@ -1016,31 +1016,31 @@ auto py_symbol_new(PyObject *type, clingo_lib_t const *lib, clingo_symbol_t sym,
         clingo_symbol_acquire(sym);
     }
     obj->sym = sym;
-    obj->lib = lib;
+    obj->serial = serial;
     return reinterpret_cast<PyObject *>(obj);
 }
 
-auto py_symbol_get(PyObject *type, clingo_lib_t const *lib, PyObject *obj, clingo_symbol_t *sym) -> bool {
+auto py_symbol_get(PyObject *type, uint64_t serial, PyObject *obj, clingo_symbol_t *sym) -> bool {
     assert(type != nullptr && obj != nullptr && sym != nullptr);
     auto *s = check_symbol(obj, type);
     if (s == nullptr) {
         PyErr_SetString(PyExc_TypeError, "expected clingo.symbol.Symbol");
         return false;
     }
-    if (!py_library_check(lib, s->lib, "symbol")) {
+    if (!py_library_check(serial, s->serial, "symbol")) {
         return false;
     }
     *sym = s->sym;
     return true;
 }
 
-auto py_symbol_check(PyObject *type, clingo_lib_t const *lib, PyObject *obj, clingo_symbol_t *sym) -> int {
+auto py_symbol_check(PyObject *type, uint64_t serial, PyObject *obj, clingo_symbol_t *sym) -> int {
     assert(sym != nullptr && type != nullptr && obj != nullptr);
     auto *s = check_symbol(obj, type);
     if (s == nullptr) {
         return 0;
     }
-    if (!py_library_check(lib, s->lib, "symbol")) {
+    if (!py_library_check(serial, s->serial, "symbol")) {
         return -1;
     }
     *sym = s->sym;

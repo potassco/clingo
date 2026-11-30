@@ -105,14 +105,13 @@ auto set_clingo_error(std::string_view msg) -> bool {
 
 // conversion
 
-auto symbol_list(ScriptModuleState *state, clingo_lib_t const *lib, clingo_symbol_t const *symbols, size_t size)
-    -> PyObject * {
+auto symbol_list(ScriptModuleState *state, uint64_t serial, clingo_symbol_t const *symbols, size_t size) -> PyObject * {
     auto list = steal(PyList_New(static_cast<Py_ssize_t>(size)));
     if (list.get() == nullptr) {
         return nullptr;
     }
     for (size_t i = 0; i < size; ++i) {
-        auto *sym = py_symbol_new(state->symbol_type, lib, symbols[i], true);
+        auto *sym = py_symbol_new(state->symbol_type, serial, symbols[i], true);
         if (sym == nullptr || PyList_SetItem(list.get(), static_cast<Py_ssize_t>(i), sym) < 0) {
             return nullptr;
         }
@@ -123,11 +122,11 @@ auto symbol_list(ScriptModuleState *state, clingo_lib_t const *lib, clingo_symbo
 //! Pass a Symbol or a sequence of Symbols to the symbol callback.
 //!
 //! The result object must be kept alive while the callback runs.
-auto return_symbols(ScriptModuleState *state, clingo_lib_t const *lib, PyObject *res, clingo_symbol_callback_t cb,
+auto return_symbols(ScriptModuleState *state, uint64_t serial, PyObject *res, clingo_symbol_callback_t cb,
                     void *cb_data) -> bool {
     static constexpr char const *msg = "call must return a Symbol or a sequence of Symbols";
     clingo_symbol_t sym = 0;
-    auto check = py_symbol_check(state->symbol_type, lib, res, &sym);
+    auto check = py_symbol_check(state->symbol_type, serial, res, &sym);
     if (check < 0) {
         return store_python_error("converting call result failed");
     }
@@ -146,7 +145,7 @@ auto return_symbols(ScriptModuleState *state, clingo_lib_t const *lib, PyObject 
         return store_python_error("converting call result failed");
     }
     for (Py_ssize_t i = 0; i < n; ++i) {
-        check = py_symbol_check(state->symbol_type, lib, PyTuple_GetItem(seq.get(), i), &syms.data()[i]);
+        check = py_symbol_check(state->symbol_type, serial, PyTuple_GetItem(seq.get(), i), &syms.data()[i]);
         if (check <= 0) {
             if (check == 0) {
                 PyErr_SetString(PyExc_TypeError, msg);
@@ -287,7 +286,7 @@ auto main_call(PyObject *self, clingo_lib_t *lib, char const *name, size_t name_
         return store_python_error("calling python function failed");
     }
     for (size_t i = 0; i < arguments_size; ++i) {
-        auto *sym = py_symbol_new(state->symbol_type, lib, arguments[i], true);
+        auto *sym = py_symbol_new(state->symbol_type, clingo_lib_get_serial(lib), arguments[i], true);
         if (sym == nullptr || PyTuple_SetItem(args.get(), static_cast<Py_ssize_t>(i + 1), sym) < 0) {
             return store_python_error("calling python function failed");
         }
@@ -296,7 +295,7 @@ auto main_call(PyObject *self, clingo_lib_t *lib, char const *name, size_t name_
     if (res.get() == nullptr) {
         return store_python_error("calling python function failed");
     }
-    return return_symbols(state, lib, res.get(), cb, cb_data);
+    return return_symbols(state, clingo_lib_get_serial(lib), res.get(), cb, cb_data);
 }
 
 auto main_main(PyObject *self, clingo_lib_t *lib, clingo_control_t *control) -> bool {
@@ -510,7 +509,7 @@ auto custom_call_cb(clingo_lib_t *lib, [[maybe_unused]] clingo_location_t const 
     if (py_name.get() == nullptr) {
         return store_python_error("script call failed");
     }
-    auto args = steal(symbol_list(state, lib, arguments, arguments_size));
+    auto args = steal(symbol_list(state, clingo_lib_get_serial(lib), arguments, arguments_size));
     if (args.get() == nullptr) {
         return store_python_error("script call failed");
     }
@@ -523,7 +522,7 @@ auto custom_call_cb(clingo_lib_t *lib, [[maybe_unused]] clingo_location_t const 
     if (res.get() == nullptr) {
         return store_python_error("script call failed");
     }
-    return return_symbols(state, lib, res.get(), cb, cb_data);
+    return return_symbols(state, clingo_lib_get_serial(lib), res.get(), cb, cb_data);
 }
 
 auto custom_callable_cb(char const *name, size_t size, size_t arguments, bool *result, void *data) -> bool {

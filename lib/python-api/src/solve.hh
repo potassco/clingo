@@ -19,7 +19,7 @@ auto py_model_type() -> PyObject *;
 //!
 //! The model is only valid as long as clingo keeps it alive (e.g., during a
 //! model callback). Returns a new reference or nullptr with a Python error set.
-auto py_model_new(PyObject *type, clingo_lib_t const *lib, clingo_model_t const *model, bool is_mutable) -> PyObject *;
+auto py_model_new(PyObject *type, uint64_t serial, clingo_model_t const *model, bool is_mutable) -> PyObject *;
 
 //! Get the clingo model wrapped by a `clingo.solve.Model` object.
 //!

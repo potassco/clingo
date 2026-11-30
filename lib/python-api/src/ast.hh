@@ -18,13 +18,13 @@ auto py_ast_type() -> PyObject *;
 //!
 //! The reference to the clingo AST is taken over (also on failure). Returns a
 //! new reference or nullptr with a Python error set.
-auto py_ast_new(PyObject *type, clingo_lib_t const *lib, clingo_ast_t *ast) -> PyObject *;
+auto py_ast_new(PyObject *type, uint64_t serial, clingo_ast_t *ast) -> PyObject *;
 
 //! Get the clingo AST of a `clingo.ast.AST` object.
 //!
 //! The AST is owned by the object. Returns nullptr with a Python error set if
 //! the object is not an AST.
-auto py_ast_get(PyObject *type, clingo_lib_t const *lib, PyObject *obj) -> clingo_ast_t *;
+auto py_ast_get(PyObject *type, uint64_t serial, PyObject *obj) -> clingo_ast_t *;
 
 //! Get the `clingo.ast.Program` type (new reference).
 auto py_ast_program_type() -> PyObject *;
