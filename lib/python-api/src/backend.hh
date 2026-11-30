@@ -8,7 +8,7 @@
 namespace PyClingo {
 
 auto py_backend_manager_type() -> PyObject *;
-auto py_backend_manager_new(PyObject *type, clingo_control_t *ctl, PyObject *owner) -> PyObject *;
+auto py_backend_manager_new(PyObject *type, clingo_control_t *ctl, uint64_t serial, PyObject *owner) -> PyObject *;
 auto py_observe(PyObject *module, clingo_control_t *ctl, PyObject *observer, bool preprocess) -> bool;
 //! Create the clingo.backend module with its own types and functions (first registration phase).
 auto create_backend(PyObject *parent) -> PyObject *;

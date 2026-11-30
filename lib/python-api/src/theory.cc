@@ -515,9 +515,6 @@ auto py_theory_register(PyObject *self, PyObject *arg) -> PyObject * {
     if (o->theory.register_theory == nullptr) {
         Py_RETURN_NONE;
     }
-    if (o->serial == 0) {
-        o->serial = clingo_lib_get_serial(clingo_control_get_lib(ctl));
-    }
     if (!o->theory.register_theory(o->theory.self, ctl)) {
         return py_handle_error();
     }

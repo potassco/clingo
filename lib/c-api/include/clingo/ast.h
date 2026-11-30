@@ -649,12 +649,6 @@ CLINGO_VISIBILITY_DEFAULT void clingo_ast_rewrite_context_set_project_mode(cling
 CLINGO_VISIBILITY_DEFAULT clingo_projection_mode_t
 clingo_ast_rewrite_context_get_project_mode(clingo_ast_rewrite_context_t *context);
 
-//! Get the library object used to create the context.
-//!
-//! @param[in] context the context object
-//! @return the library object
-CLINGO_VISIBILITY_DEFAULT clingo_lib_t *clingo_ast_rewrite_context_get_lib(clingo_ast_rewrite_context_t *context);
-
 //! Rewrite the given statement.
 //!
 //! @note The returned statements have to be freed using clingo_ast_array_free().

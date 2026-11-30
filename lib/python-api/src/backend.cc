@@ -34,6 +34,8 @@ using PyBackendManagerObject = struct {
     PyObject_HEAD
     clingo_control_t *ctl;
     clingo_backend_t *backend;
+    //! The serial number of the library the control belongs to (see py_library_check).
+    uint64_t serial;
     PyObject *owner;
     PyObject *backend_obj;
 };
@@ -1282,8 +1284,7 @@ auto py_backend_manager_enter(PyObject *self, [[maybe_unused]] PyObject *args) -
     if (!clingo_control_backend(mgr->ctl, &mgr->backend)) {
         return py_handle_error();
     }
-    auto obj = steal(py_backend_new(state->backend_type, clingo_lib_get_serial(clingo_control_get_lib(mgr->ctl)),
-                                    mgr->backend, self));
+    auto obj = steal(py_backend_new(state->backend_type, mgr->serial, mgr->backend, self));
     if (obj.get() == nullptr) {
         clingo_backend_close(mgr->backend);
         mgr->backend = nullptr;
@@ -1383,7 +1384,7 @@ PyModuleDef backend_def = {
 
 } // namespace
 
-auto py_backend_manager_new(PyObject *type, clingo_control_t *ctl, PyObject *owner) -> PyObject * {
+auto py_backend_manager_new(PyObject *type, clingo_control_t *ctl, uint64_t serial, PyObject *owner) -> PyObject * {
     auto *to = reinterpret_cast<PyTypeObject *>(type);
     auto *obj = PyType_GenericAlloc(to, 0);
     if (obj == nullptr) {
@@ -1391,6 +1392,7 @@ auto py_backend_manager_new(PyObject *type, clingo_control_t *ctl, PyObject *own
     }
     auto *mgr = py_backend_manager_cast(obj);
     mgr->ctl = ctl;
+    mgr->serial = serial;
     mgr->backend = nullptr;
     mgr->owner = Py_XNewRef(owner);
     mgr->backend_obj = nullptr;

@@ -761,8 +761,9 @@ auto py_control_solve(PyObject *self, PyObject *const *args, Py_ssize_t nargs, P
     if (!solve_assumptions(state, self, ass_obj, buf, &ctl)) {
         return nullptr;
     }
-    return py_solve(state->solve_handle_type, ctl, self, std::span<clingo_literal_t const>{buf.data(), buf.size()},
-                    model_obj, unsat_obj, stats_obj, finish_obj);
+    return py_solve(state->solve_handle_type, ctl, control_serial(self), self,
+                    std::span<clingo_literal_t const>{buf.data(), buf.size()}, model_obj, unsat_obj, stats_obj,
+                    finish_obj);
 }
 
 auto py_control_start_solve(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames) -> PyObject * {
@@ -792,7 +793,7 @@ auto py_control_start_solve(PyObject *self, PyObject *const *args, Py_ssize_t na
     if (!solve_assumptions(state, self, ass_obj, buf, &ctl)) {
         return nullptr;
     }
-    return py_solve_start(state->solve_handle_type, ctl, self,
+    return py_solve_start(state->solve_handle_type, ctl, control_serial(self), self,
                           std::span<clingo_literal_t const>{buf.data(), buf.size()}, model_obj, unsat_obj, stats_obj,
                           finish_obj, yield, async);
 }
@@ -940,7 +941,7 @@ auto py_control_backend(PyObject *self, [[maybe_unused]] void *closure) -> PyObj
     if (ctl == nullptr) {
         return nullptr;
     }
-    return py_backend_manager_new(state->backend_manager_type, ctl, self);
+    return py_backend_manager_new(state->backend_manager_type, ctl, control_serial(self), self);
 }
 
 auto py_control_config(PyObject *self, [[maybe_unused]] void *closure) -> PyObject * {

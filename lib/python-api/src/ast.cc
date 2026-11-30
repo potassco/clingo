@@ -1610,8 +1610,7 @@ auto py_rewrite_statement(PyObject *module, PyObject *const *args, Py_ssize_t na
     if (ctx == nullptr) {
         return nullptr;
     }
-    if (!py_library_check(clingo_lib_get_serial(clingo_ast_rewrite_context_get_lib(ctx)), ast_cast(statement)->serial,
-                          "AST")) {
+    if (!py_library_check(py_library_serial(context_cast(ctx_obj)->library), ast_cast(statement)->serial, "AST")) {
         return nullptr;
     }
     struct Array {
@@ -1634,8 +1633,8 @@ auto py_rewrite_statement(PyObject *module, PyObject *const *args, Py_ssize_t na
     }
     for (size_t i = 0; i < arr.size; ++i) {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-        auto *item = ast_new(state, clingo_lib_get_serial(clingo_ast_rewrite_context_get_lib(ctx)),
-                             std::exchange(arr.data[i], nullptr));
+        auto *item =
+            ast_new(state, py_library_serial(context_cast(ctx_obj)->library), std::exchange(arr.data[i], nullptr));
         if (item == nullptr) {
             return nullptr;
         }

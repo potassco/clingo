@@ -1539,10 +1539,6 @@ extern "C" void clingo_ast_rewrite_context_set_project_mode(clingo_ast_rewrite_c
     context->options.project_mode = static_cast<CppClingo::Input::ProjectionMode>(value);
 }
 
-extern "C" auto clingo_ast_rewrite_context_get_lib(clingo_ast_rewrite_context_t *context) -> clingo_lib_t * {
-    return context->lib;
-}
-
 extern "C" auto clingo_ast_rewrite(clingo_ast_rewrite_context_t *context, clingo_ast_t *statement,
                                    clingo_ast_t ***result, size_t *result_size) -> bool {
     using namespace CppClingo::Input;

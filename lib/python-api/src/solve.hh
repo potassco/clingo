@@ -37,8 +37,9 @@ void py_model_clear(PyObject *obj);
 //!
 //! The type must be the one returned by `py_solve_handle_type`. The callbacks
 //! can be nullptr or Py_None. The handle takes new references to the owner and
-//! the callbacks. Returns nullptr with a Python error set on failure.
-auto py_solve_start(PyObject *type, clingo_control_t *ctl, PyObject *owner,
+//! the callbacks. The serial number is the one of the control's library (see
+//! py_library_check). Returns nullptr with a Python error set on failure.
+auto py_solve_start(PyObject *type, clingo_control_t *ctl, uint64_t serial, PyObject *owner,
                     std::span<clingo_literal_t const> assumptions, PyObject *on_model, PyObject *on_unsat,
                     PyObject *on_stats, PyObject *on_finish, bool yield, bool async) -> PyObject *;
 
@@ -57,8 +58,9 @@ auto py_solve_async(PyObject *type, clingo_control_t *ctl, PyObject *owner,
 //! Equivalent to `with start_solve(...) as hnd: return hnd.get()`. The type
 //! must be the one returned by `py_solve_handle_type`. Returns nullptr with a
 //! Python error set on failure.
-auto py_solve(PyObject *type, clingo_control_t *ctl, PyObject *owner, std::span<clingo_literal_t const> assumptions,
-              PyObject *on_model, PyObject *on_unsat, PyObject *on_stats, PyObject *on_finish) -> PyObject *;
+auto py_solve(PyObject *type, clingo_control_t *ctl, uint64_t serial, PyObject *owner,
+              std::span<clingo_literal_t const> assumptions, PyObject *on_model, PyObject *on_unsat, PyObject *on_stats,
+              PyObject *on_finish) -> PyObject *;
 
 //! Create the clingo.solve module with its own types and functions (first registration phase).
 auto create_solve(PyObject *parent) -> PyObject *;

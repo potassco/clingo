@@ -1852,7 +1852,7 @@ void py_model_clear(PyObject *obj) {
     model_clear(obj);
 }
 
-auto py_solve_start(PyObject *type, clingo_control_t *ctl, PyObject *owner,
+auto py_solve_start(PyObject *type, clingo_control_t *ctl, uint64_t serial, PyObject *owner,
                     std::span<clingo_literal_t const> assumptions, PyObject *on_model, PyObject *on_unsat,
                     PyObject *on_stats, PyObject *on_finish, bool yield, bool async) -> PyObject * {
     if (!check_callback(on_model, "on_model") || !check_callback(on_unsat, "on_unsat") ||
@@ -1868,7 +1868,7 @@ auto py_solve_start(PyObject *type, clingo_control_t *ctl, PyObject *owner,
         return nullptr;
     }
     auto *h = handle_cast(obj.get());
-    h->serial = clingo_lib_get_serial(clingo_control_get_lib(ctl));
+    h->serial = serial;
 
     auto mode = clingo_solve_mode_bitset_t{0};
     if (yield) {
@@ -1896,10 +1896,11 @@ auto py_solve_start(PyObject *type, clingo_control_t *ctl, PyObject *owner,
     return obj.release();
 }
 
-auto py_solve(PyObject *type, clingo_control_t *ctl, PyObject *owner, std::span<clingo_literal_t const> assumptions,
-              PyObject *on_model, PyObject *on_unsat, PyObject *on_stats, PyObject *on_finish) -> PyObject * {
-    auto obj =
-        steal(py_solve_start(type, ctl, owner, assumptions, on_model, on_unsat, on_stats, on_finish, false, false));
+auto py_solve(PyObject *type, clingo_control_t *ctl, uint64_t serial, PyObject *owner,
+              std::span<clingo_literal_t const> assumptions, PyObject *on_model, PyObject *on_unsat, PyObject *on_stats,
+              PyObject *on_finish) -> PyObject * {
+    auto obj = steal(
+        py_solve_start(type, ctl, serial, owner, assumptions, on_model, on_unsat, on_stats, on_finish, false, false));
     if (obj.get() == nullptr) {
         return nullptr;
     }
