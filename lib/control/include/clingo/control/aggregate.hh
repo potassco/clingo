@@ -5,6 +5,8 @@
 #include <clingo/input/body_literal.hh>
 #include <clingo/input/head_literal.hh>
 
+#include <clingo/ground/profile.hh>
+
 namespace CppClingo::Control {
 
 //! @addtogroup control

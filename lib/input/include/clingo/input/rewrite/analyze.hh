@@ -1,8 +1,15 @@
 #pragma once
 
+#include <clingo/input/body_literal.hh>
+#include <clingo/input/head_literal.hh>
+#include <clingo/input/literal.hh>
 #include <clingo/input/statement.hh>
+#include <clingo/input/term.hh>
 
+#include <clingo/core/core.hh>
 #include <clingo/core/logger.hh>
+#include <clingo/core/number.hh>
+#include <clingo/core/symbol.hh>
 
 #include <cstring>
 

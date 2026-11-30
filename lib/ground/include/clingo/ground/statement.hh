@@ -1,10 +1,16 @@
 #pragma once
 
+#include <clingo/ground/base.hh>
 #include <clingo/ground/literal.hh>
+#include <clingo/ground/profile.hh>
+#include <clingo/ground/term.hh>
 
 #include <clingo/ground/instantiator.hh>
 
 #include <clingo/core/core.hh>
+#include <clingo/core/location.hh>
+#include <clingo/core/output.hh>
+#include <clingo/core/symbol.hh>
 
 #include <memory_resource>
 

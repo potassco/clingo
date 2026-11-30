@@ -1,6 +1,14 @@
 #pragma once
 
+#include <clingo/input/attributes.hh>
 #include <clingo/input/literal.hh>
+#include <clingo/input/term.hh>
+
+#include <clingo/core/core.hh>
+#include <clingo/core/location.hh>
+
+#include <clingo/util/immutable_array.hh>
+#include <clingo/util/record.hh>
 
 #include <optional>
 #include <utility>

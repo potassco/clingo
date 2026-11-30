@@ -1,6 +1,14 @@
 #pragma once
 
+#include <clingo/input/options.hh>
 #include <clingo/input/program.hh>
+#include <clingo/input/statement.hh>
+#include <clingo/input/term.hh>
+#include <clingo/input/theory.hh>
+
+#include <clingo/core/location.hh>
+#include <clingo/core/logger.hh>
+#include <clingo/core/symbol.hh>
 
 #include <clingo/util/ordered_set.hh>
 #include <clingo/util/unordered_map.hh>

@@ -1,6 +1,9 @@
 #pragma once
 
 #include <clingo/core/core.hh>
+#include <clingo/core/location.hh>
+#include <clingo/core/output.hh>
+#include <clingo/core/symbol.hh>
 
 #include <clingo/ground/base.hh>
 #include <clingo/ground/instantiator.hh>

@@ -2,6 +2,7 @@
 
 #include <clingo/core/backend.hh>
 #include <clingo/core/core.hh>
+#include <clingo/core/number.hh>
 #include <clingo/core/symbol.hh>
 
 #include <clingo/util/small_vector.hh>

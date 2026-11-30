@@ -3,14 +3,20 @@
 #include <clingo/control/fwd.hh>
 #include <clingo/control/options.hh>
 
+#include <clingo/input/options.hh>
 #include <clingo/input/program.hh>
+#include <clingo/input/statement.hh>
+#include <clingo/input/term.hh>
 
 #include <clingo/ground/fwd.hh>
 #include <clingo/ground/profile.hh>
 #include <clingo/ground/script.hh>
 
 #include <clingo/core/backend.hh>
+#include <clingo/core/core.hh>
+#include <clingo/core/logger.hh>
 #include <clingo/core/output.hh>
+#include <clingo/core/symbol.hh>
 
 #include <clingo/util/sync.hh>
 

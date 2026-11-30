@@ -1,6 +1,9 @@
 #pragma once
 
+#include <clingo/input/literal.hh>
 #include <clingo/input/rewrite.hh>
+#include <clingo/input/rewrite/rewrite_context.hh>
+#include <clingo/input/statement.hh>
 
 namespace CppClingo::Input {
 

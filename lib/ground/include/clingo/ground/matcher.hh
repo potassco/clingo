@@ -4,9 +4,11 @@
 #include <clingo/ground/instantiator.hh>
 #include <clingo/ground/term.hh>
 
+#include <clingo/util/hash.hh>
 #include <clingo/util/unordered_map.hh>
 
 #include <clingo/core/core.hh>
+#include <clingo/core/symbol.hh>
 
 #include <limits>
 #include <memory_resource>

@@ -4,6 +4,8 @@
 
 #include <clingo/input/theory.hh>
 
+#include <clingo/ground/profile.hh>
+
 namespace CppClingo::Control {
 
 //! @addtogroup control

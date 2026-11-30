@@ -11,6 +11,8 @@
 #include <clingo/util/immutable_value.hh>
 #include <clingo/util/optional.hh>
 #include <clingo/util/ordered_set.hh>
+#include <clingo/util/print.hh>
+#include <clingo/util/record.hh>
 
 #include <utility>
 #include <variant>

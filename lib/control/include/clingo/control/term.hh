@@ -6,6 +6,10 @@
 #include <clingo/input/term.hh>
 #include <clingo/input/theory.hh>
 
+#include <clingo/core/symbol.hh>
+
+#include <clingo/util/unordered_map.hh>
+
 namespace CppClingo::Control {
 
 //! @addtogroup control

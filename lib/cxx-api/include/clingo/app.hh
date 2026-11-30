@@ -1,6 +1,8 @@
 #pragma once
 
 #include <clingo/control.hh>
+#include <clingo/core.hh>
+#include <clingo/solve.hh>
 
 #include <clingo/app.h>
 

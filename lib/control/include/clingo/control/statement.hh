@@ -2,6 +2,8 @@
 
 #include <clingo/control/context.hh>
 
+#include <clingo/input/statement.hh>
+
 namespace CppClingo::Control {
 
 //! @addtogroup control

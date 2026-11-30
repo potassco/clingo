@@ -1,9 +1,20 @@
 #pragma once
 
+#include <clingo/ground/base.hh>
+#include <clingo/ground/instantiator.hh>
 #include <clingo/ground/literal.hh>
 #include <clingo/ground/matcher.hh>
+#include <clingo/ground/profile.hh>
 #include <clingo/ground/statement.hh>
+#include <clingo/ground/term.hh>
 
+#include <clingo/core/core.hh>
+#include <clingo/core/logger.hh>
+#include <clingo/core/output.hh>
+#include <clingo/core/symbol.hh>
+
+#include <clingo/util/hash.hh>
+#include <clingo/util/ordered_map.hh>
 #include <clingo/util/small_vector.hh>
 
 #include <memory_resource>

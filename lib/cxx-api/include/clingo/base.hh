@@ -1,5 +1,6 @@
 #pragma once
 
+#include <clingo/core.hh>
 #include <clingo/symbol.hh>
 
 #include <clingo/base.h>

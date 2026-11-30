@@ -1,12 +1,18 @@
 #pragma once
 
+#include <clingo/input/options.hh>
 #include <clingo/input/parser.hh>
 #include <clingo/input/print.hh>
 #include <clingo/input/program.hh>
+#include <clingo/input/statement.hh>
 
 #include <clingo/control/options.hh>
 
 #include <clingo/ground/script.hh>
+
+#include <clingo/core/backend.hh>
+#include <clingo/core/logger.hh>
+#include <clingo/core/symbol.hh>
 
 #include <clingo/util/enum.hh>
 #include <clingo/util/type_traits.hh>

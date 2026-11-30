@@ -2,6 +2,8 @@
 
 #include <clingo/core/output.hh>
 
+#include <clingo/util/print.hh>
+
 namespace CppClingo::Output {
 
 //! @addtogroup output

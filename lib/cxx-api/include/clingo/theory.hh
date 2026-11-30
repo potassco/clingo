@@ -2,6 +2,11 @@
 
 #include <clingo/app.hh>
 #include <clingo/ast.hh>
+#include <clingo/control.hh>
+#include <clingo/core.hh>
+#include <clingo/solve.hh>
+#include <clingo/stats.hh>
+#include <clingo/symbol.hh>
 
 #include <clingo/theory.h>
 

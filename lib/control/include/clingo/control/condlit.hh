@@ -2,7 +2,11 @@
 
 #include <clingo/control/context.hh>
 
+#include <clingo/input/body_literal.hh>
+#include <clingo/input/head_literal.hh>
 #include <clingo/input/literal.hh>
+
+#include <clingo/ground/profile.hh>
 
 namespace CppClingo::Control {
 

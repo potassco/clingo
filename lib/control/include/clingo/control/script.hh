@@ -2,6 +2,10 @@
 
 #include <clingo/ground/script.hh>
 
+#include <clingo/core/location.hh>
+#include <clingo/core/logger.hh>
+#include <clingo/core/symbol.hh>
+
 #include <memory>
 #include <string>
 #include <string_view>

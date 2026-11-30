@@ -2,6 +2,7 @@
 
 #include <clingo/ground/profile.hh>
 
+#include <clingo/core/core.hh>
 #include <clingo/core/logger.hh>
 #include <clingo/core/output.hh>
 #include <clingo/core/symbol.hh>

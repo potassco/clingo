@@ -9,11 +9,14 @@
 #include <clingo/input/options.hh>
 
 #include <clingo/ground/profile.hh>
+#include <clingo/ground/script.hh>
 
 #include <clingo/output/fwd.hh>
 
 #include <clingo/core/backend.hh>
 #include <clingo/core/core.hh>
+#include <clingo/core/logger.hh>
+#include <clingo/core/symbol.hh>
 
 #include <clingo/util/print.hh>
 #include <clingo/util/sync.hh>

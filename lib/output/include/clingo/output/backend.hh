@@ -3,13 +3,17 @@
 #include <clingo/output/fwd.hh>
 
 #include <clingo/core/backend.hh>
+#include <clingo/core/core.hh>
 #include <clingo/core/output.hh>
+#include <clingo/core/symbol.hh>
 
 #include <clingo/util/checked_math.hh>
 #include <clingo/util/enum.hh>
 #include <clingo/util/graph.hh>
 #include <clingo/util/interval_set.hh>
 #include <clingo/util/ordered_map.hh>
+#include <clingo/util/print.hh>
+#include <clingo/util/small_vector.hh>
 #include <clingo/util/unordered_map.hh>
 
 namespace CppClingo::Output {

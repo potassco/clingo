@@ -1,6 +1,7 @@
 #pragma once
 
 #include <clingo/input/program.hh>
+#include <clingo/input/statement.hh>
 
 #include <clingo/input/rewrite/rewrite_context.hh>
 

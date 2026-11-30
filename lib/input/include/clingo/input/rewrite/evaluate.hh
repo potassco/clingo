@@ -1,8 +1,11 @@
 #pragma once
 
 #include <clingo/input/program.hh>
+#include <clingo/input/statement.hh>
+#include <clingo/input/term.hh>
 
 #include <clingo/core/logger.hh>
+#include <clingo/core/symbol.hh>
 
 #include <clingo/util/unordered_map.hh>
 

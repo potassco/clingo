@@ -3,6 +3,7 @@
 #include <clingo/base.hh>
 #include <clingo/core.hh>
 #include <clingo/stats.hh>
+#include <clingo/symbol.hh>
 
 #include <clingo/solve.h>
 

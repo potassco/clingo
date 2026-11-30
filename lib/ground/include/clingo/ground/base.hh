@@ -4,6 +4,9 @@
 #include <clingo/ground/instantiator.hh>
 #include <clingo/ground/term.hh>
 
+#include <clingo/core/core.hh>
+#include <clingo/core/logger.hh>
+#include <clingo/core/output.hh>
 #include <clingo/core/symbol.hh>
 
 #include <clingo/util/index_sequence.hh>

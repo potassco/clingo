@@ -2,6 +2,9 @@
 
 #include <clingo/core/symbol.hh>
 
+#include <clingo/util/hash.hh>
+#include <clingo/util/print.hh>
+
 #include <cstdint>
 #include <vector>
 

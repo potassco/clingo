@@ -4,16 +4,26 @@
 
 #include <clingo/input/literal.hh>
 #include <clingo/input/program.hh>
+#include <clingo/input/statement.hh>
 #include <clingo/input/term.hh>
 
 #include <clingo/ground/base.hh>
+#include <clingo/ground/literal.hh>
+#include <clingo/ground/profile.hh>
 #include <clingo/ground/program.hh>
 #include <clingo/ground/script.hh>
+#include <clingo/ground/term.hh>
 
 #include <clingo/input/rewrite/analyze.hh>
 
+#include <clingo/core/core.hh>
+#include <clingo/core/logger.hh>
+#include <clingo/core/symbol.hh>
+
+#include <clingo/util/ordered_map.hh>
 #include <clingo/util/small_vector.hh>
 #include <clingo/util/type_traits.hh>
+#include <clingo/util/unordered_map.hh>
 
 #include <ostream>
 

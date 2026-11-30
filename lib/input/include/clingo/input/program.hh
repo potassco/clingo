@@ -2,12 +2,16 @@
 
 #include <clingo/input/options.hh>
 #include <clingo/input/statement.hh>
+#include <clingo/input/term.hh>
 
+#include <clingo/core/core.hh>
 #include <clingo/core/logger.hh>
+#include <clingo/core/symbol.hh>
 
 #include <clingo/util/enum.hh>
 #include <clingo/util/ordered_map.hh>
 #include <clingo/util/ordered_set.hh>
+#include <clingo/util/unordered_set.hh>
 
 #include <forward_list>
 

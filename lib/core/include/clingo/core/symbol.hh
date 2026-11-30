@@ -3,6 +3,7 @@
 #include <clingo/core/number.hh>
 
 #include <clingo/util/hash.hh>
+#include <clingo/util/immutable_array.hh>
 #include <clingo/util/print.hh>
 #include <clingo/util/unordered_set.hh>
 

@@ -10,6 +10,8 @@
 
 #include <clingo/input/rewrite/analyze.hh>
 
+#include <clingo/core/logger.hh>
+
 namespace CppClingo::Control {
 
 //! @addtogroup control

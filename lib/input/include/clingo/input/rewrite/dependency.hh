@@ -1,6 +1,11 @@
 #pragma once
 
 #include <clingo/input/program.hh>
+#include <clingo/input/statement.hh>
+#include <clingo/input/term.hh>
+
+#include <clingo/core/location.hh>
+#include <clingo/core/symbol.hh>
 
 #include <clingo/util/enum.hh>
 #include <clingo/util/ordered_map.hh>

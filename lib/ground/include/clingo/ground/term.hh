@@ -6,10 +6,12 @@
 #include <clingo/core/fstring.hh>
 #include <clingo/core/location.hh>
 #include <clingo/core/logger.hh>
+#include <clingo/core/number.hh>
 #include <clingo/core/symbol.hh>
 
 #include <clingo/util/enum.hh>
 #include <clingo/util/ordered_set.hh>
+#include <clingo/util/print.hh>
 #include <clingo/util/unordered_map.hh>
 
 namespace CppClingo::Ground {

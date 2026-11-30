@@ -2,6 +2,7 @@
 
 #include <clingo/core/location.hh>
 #include <clingo/core/logger.hh>
+#include <clingo/core/symbol.hh>
 
 namespace CppClingo::Ground {
 

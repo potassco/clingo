@@ -1,8 +1,10 @@
 #pragma once
 
+#include <clingo/core/number.hh>
 #include <clingo/core/symbol.hh>
 
 #include <clingo/util/algorithm.hh>
+#include <clingo/util/print.hh>
 
 #include <cstdint>
 #include <ostream>
