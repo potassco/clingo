@@ -15,8 +15,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
+#include <cstring>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace Clingo::Test {
 
@@ -454,6 +457,118 @@ TEST_CASE("c-api-extend") {
     }
     clingo_control_release(ctl);
     clingo_lib_release(lib);
+}
+
+TEST_CASE("c-api-import") {
+    auto to_string = [](auto const &print) {
+        clingo_string_builder_t *bld = nullptr;
+        REQUIRE(clingo_string_builder_new(&bld));
+        REQUIRE(print(bld));
+        auto str = clingo_string_t{};
+        REQUIRE(clingo_string_builder_string(bld, &str));
+        auto res = std::string{str.data, str.size};
+        clingo_string_builder_free(bld);
+        return res;
+    };
+    clingo_lib_t *lib_a = nullptr;
+    clingo_lib_t *lib_b = nullptr;
+    REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib_a));
+    REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib_b));
+
+    SECTION("symbol") {
+        auto make = [](clingo_lib_t *lib) {
+            auto args = std::vector<clingo_symbol_t>(4);
+            auto id = clingo_symbol_t{};
+            REQUIRE(clingo_symbol_create_string(lib, "x", 1, &args[0]));
+            REQUIRE(clingo_symbol_create_id(lib, "b", 1, true, &id));
+            auto tup = std::array<clingo_symbol_t, 2>{clingo_symbol_create_number(1), id};
+            REQUIRE(clingo_symbol_create_tuple(lib, tup.data(), tup.size(), &args[1]));
+            REQUIRE(clingo_symbol_create_number_str(lib, "100000000000", 12, &args[2]));
+            REQUIRE(clingo_symbol_create_function(lib, "g", 1, nullptr, 0, false, &args[3]));
+            auto res = clingo_symbol_t{};
+            REQUIRE(clingo_symbol_create_function(lib, "f", 1, args.data(), args.size(), true, &res));
+            clingo_symbol_release(id);
+            for (auto arg : args) {
+                clingo_symbol_release(arg);
+            }
+            return res;
+        };
+        auto sym_a = make(lib_a);
+        auto sym_i = clingo_symbol_t{};
+        REQUIRE(clingo_symbol_import(lib_b, sym_a, &sym_i));
+        clingo_symbol_release(sym_a);
+        clingo_lib_release(lib_a);
+        // the imported symbol is the same as the one constructed in the target library
+        auto sym_b = make(lib_b);
+        REQUIRE(sym_i == sym_b);
+        REQUIRE(to_string([&](auto *bld) { return clingo_symbol_to_string(sym_i, bld); }) ==
+                R"(f("x",(1,b),100000000000,-g))");
+        clingo_symbol_release(sym_i);
+        clingo_symbol_release(sym_b);
+    }
+    SECTION("ast") {
+        auto const *prg = "#const n = 2.\n"
+                          "#program step(k).\n"
+                          "p(1..n; \"s\"; f(x, (1, 2)); -q(k)).\n"
+                          "a(X) :- p(X), not q(X), X != 3, #count { Y : p(Y) } > 1.\n"
+                          "{ b(X) : p(X) } = 1 :- a(_).\n"
+                          "x(f\"{X:>5}!\") :- p(X).\n"
+                          "#show p/1.\n"
+                          "#show -q/1.\n"
+                          "#project a/1.\n"
+                          "#defined c/2.\n"
+                          "#external e(1). [true]\n"
+                          "#heuristic a(X) : p(X). [1@2, sign]\n"
+                          "#minimize { 1@2,X : a(X) }.\n"
+                          ":~ a(X). [X@1]\n"
+                          "#edge (1,2) : p(1).\n"
+                          "#theory t { term { + : 1, binary, left }; &a/0 : term, any }.\n"
+                          "&a { 1 + 2 : p(1) }.\n";
+        struct Data {
+            clingo_lib_t *lib;
+            std::vector<clingo_ast_t *> asts;
+        };
+        auto import = [](clingo_ast_t *ast, void *data) -> bool {
+            auto &dat = *static_cast<Data *>(data);
+            dat.asts.emplace_back(nullptr);
+            return clingo_ast_import(dat.lib, ast, &dat.asts.back());
+        };
+        auto copy = [](clingo_ast_t *ast, void *data) -> bool {
+            auto &dat = *static_cast<Data *>(data);
+            dat.asts.emplace_back(nullptr);
+            return clingo_ast_copy(ast, &dat.asts.back());
+        };
+        auto imported = Data{lib_b, {}};
+        REQUIRE(clingo_ast_parse_string(lib_a, prg, std::strlen(prg), nullptr, import, &imported));
+        clingo_lib_release(lib_a);
+        // the imported ASTs are equal to the ASTs parsed with the target library
+        auto parsed = Data{lib_b, {}};
+        REQUIRE(clingo_ast_parse_string(lib_b, prg, std::strlen(prg), nullptr, copy, &parsed));
+        REQUIRE(imported.asts.size() == parsed.asts.size());
+        for (size_t i = 0; i < parsed.asts.size(); ++i) {
+            REQUIRE(clingo_ast_equal(imported.asts[i], parsed.asts[i]));
+            auto str_i = to_string([&](auto *bld) { return clingo_ast_to_string(imported.asts[i], bld); });
+            auto str_p = to_string([&](auto *bld) { return clingo_ast_to_string(parsed.asts[i], bld); });
+            REQUIRE(str_i == str_p);
+        }
+        clingo_location_t const *loc = nullptr;
+        REQUIRE(clingo_ast_attribute_get_location(imported.asts.back(), clingo_ast_attribute_location, &loc));
+        auto file = clingo_string_t{};
+        clingo_position_file(clingo_location_begin(loc), &file);
+        REQUIRE(std::string_view{file.data, file.size} == "<string>");
+        for (auto *ast : imported.asts) {
+            clingo_ast_free(ast);
+        }
+        for (auto *ast : parsed.asts) {
+            clingo_ast_free(ast);
+        }
+        clingo_ast_t *none = nullptr;
+        REQUIRE(clingo_ast_import(lib_b, nullptr, &none));
+        REQUIRE(none == nullptr);
+    }
+
+    clingo_lib_release(lib_b);
+    clingo_lib_release(nullptr);
 }
 
 TEST_CASE("c-api-file-names") {

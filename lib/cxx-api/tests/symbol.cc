@@ -28,6 +28,18 @@ TEST_CASE("string symbols", "[cxx][symbol][string]") {
     REQUIRE(sym.to_string() == "\"sh2354n\\nshoeu\\\"insh\"");
 }
 
+TEST_CASE("import symbols", "[cxx][symbol][import]") {
+    auto const *term = R"(f("x",(1,b),100000000000,-g))";
+    auto lib_b = Library{};
+    auto sym = Symbol{};
+    {
+        auto lib_a = Library{};
+        sym = import_symbol(lib_b, parse_term(lib_a, term));
+    }
+    REQUIRE(sym == parse_term(lib_b, term));
+    REQUIRE(sym.to_string() == term);
+}
+
 TEST_CASE("tuple symbols", "[cxx][symbol][string]") {
     auto lib = Library{};
     auto a = Number(1);

@@ -209,6 +209,98 @@ template <class T, class... A> auto make_ast_owner(clingo_lib_t *lib, A &&...arg
     return {owner, &owner->value};
 }
 
+template <class T> constexpr bool is_array_v = false;
+template <class T> constexpr bool is_array_v<CppClingo::Util::immutable_array<T>> = true;
+template <class T> constexpr bool is_pair_v = false;
+template <class T, class U> constexpr bool is_pair_v<std::pair<T, U>> = true;
+template <class T> constexpr bool is_vector_v = false;
+template <class T> constexpr bool is_vector_v<std::vector<T>> = true;
+
+//! The type of an imported value (string spans are imported as string arrays).
+template <class T>
+using import_t = std::conditional_t<std::is_same_v<T, CppClingo::StringSpan>, CppClingo::SharedStringArray, T>;
+
+//! Import AST values into the symbol store of a library.
+//!
+//! Values are deep copied replacing all symbols, strings, and file names by
+//! equal ones stored in the target store. The imported symbols and strings are
+//! not referenced, so garbage collection has to be blocked until the imported
+//! value has been stored in an AST.
+class ASTImporter {
+  public:
+    //! Construct an importer for the given store.
+    explicit ASTImporter(CppClingo::SymbolStore &store) : store_{&store} {}
+
+    //! Import the given value.
+    //!
+    //! Returns a value of the same type except for string spans, which are
+    //! views of string arrays and imported as such.
+    template <class T> auto operator()(T const &x) const -> import_t<T> {
+        using namespace CppClingo;
+        using Input::StmDefined;
+        using Input::StmProjectSig;
+        using Input::StmShowSig;
+        if constexpr (std::is_same_v<T, StringSpan>) {
+            return SharedStringArray{x.begin(), x.end(), [this](String y) { return SharedString{(*this)(y)}; }};
+        } else if constexpr (std::is_same_v<T, Symbol>) {
+            return import_symbol_ref(*store_, x);
+        } else if constexpr (std::is_same_v<T, SharedSymbol>) {
+            return SharedSymbol{(*this)(*x)};
+        } else if constexpr (std::is_same_v<T, String>) {
+            return store_->string_ref(x.view());
+        } else if constexpr (std::is_same_v<T, SharedString>) {
+            return SharedString{(*this)(*x)};
+        } else if constexpr (std::is_same_v<T, Position>) {
+            return Position{store_->static_string(x.file().view()), x.line(), x.column()};
+        } else if constexpr (std::is_same_v<T, Location>) {
+            return Location{(*this)(x.begin()), (*this)(x.end())};
+        } else if constexpr (is_variant_v<T>) {
+            return std::visit([this]<class U>(U const &y) -> T { return T{std::in_place_type<U>, (*this)(y)}; }, x);
+        } else if constexpr (is_immutable_v<T>) {
+            return x.has_value() ? Util::make_immutable<typename T::element_type>((*this)(*x)) : T{};
+        } else if constexpr (is_optional_v<T>) {
+            return x.has_value() ? T{(*this)(*x)} : T{};
+        } else if constexpr (is_array_v<T>) {
+            return T{x.begin(), x.end(), [this](auto const &y) { return (*this)(y); }};
+        } else if constexpr (is_pair_v<T>) {
+            return T{(*this)(x.first), (*this)(x.second)};
+        } else if constexpr (is_vector_v<T>) {
+            auto ret = T{};
+            ret.reserve(x.size());
+            for (auto const &y : x) {
+                ret.emplace_back((*this)(y));
+            }
+            return ret;
+        } else if constexpr (std::is_same_v<T, FormatSpec>) {
+            auto ret = x;
+            ret.accessors = (*this)(x.accessors);
+            return ret;
+        } else if constexpr (Util::is_among_v<T, StmShowSig, StmProjectSig, StmDefined>) {
+            // NOTE: the order of attributes does not match the constructor
+            if constexpr (std::is_same_v<T, StmShowSig>) {
+                return T{(*this)(x.loc()), x.sign(), (*this)(x.name()), x.arity(), x.value()};
+            } else {
+                return T{(*this)(x.loc()), x.sign(), (*this)(x.name()), x.arity()};
+            }
+        } else if constexpr (std::is_same_v<T, Input::TheoryRGuardDefinition>) {
+            // NOTE: the attribute types do not match the constructor
+            return T{(*this)(x.ops()), (*this)(x.term())};
+        } else if constexpr (requires { T::attributes(); }) {
+            return [&]<class... A>(Util::Record::Attributes<A...> const &) {
+                return Util::Record::update_record(x, (Util::Record::AttributeName<A::tag, A::compare>{} =
+                                                           (*this)(x.template get_value<A::tag>()))...);
+            }(T::attributes());
+        } else {
+            // NOTE: everything else must not refer to the symbol store
+            static_assert(std::is_arithmetic_v<T> || std::is_enum_v<T>, "unexpected type in AST");
+            return x;
+        }
+    }
+
+  private:
+    CppClingo::SymbolStore *store_;
+};
+
 //! An attribute of a node of the given kind together with its accessor.
 template <Kind K, clingo_ast_attribute_e A, class F> struct Field {
     static constexpr Kind kind = K;
@@ -1055,6 +1147,20 @@ extern "C" auto clingo_ast_copy(clingo_ast_t *ast, clingo_ast_t **copy) -> bool 
     CLINGO_TRY {
         require(copy != nullptr);
         *copy = ast != nullptr ? ast->copy().release() : nullptr;
+    }
+    CLINGO_CATCH;
+}
+
+extern "C" auto clingo_ast_import(clingo_lib_t *lib, clingo_ast_t *ast, clingo_ast_t **result) -> bool {
+    CLINGO_TRY {
+        require(not_null(lib, result));
+        if (ast == nullptr) {
+            *result = nullptr;
+            return true;
+        }
+        auto lock = CppClingo::GCLock{*lib->store};
+        auto importer = ASTImporter{*lib->store};
+        *result = ast->visit([&](auto const &node) { return make_root_ast(lib, importer(node)); }).release();
     }
     CLINGO_CATCH;
 }

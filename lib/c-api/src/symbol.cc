@@ -7,6 +7,42 @@
 
 using namespace CppClingo::CAPI;
 
+auto CppClingo::CAPI::import_symbol_ref(SymbolStore &store, Symbol sym) -> Symbol {
+    auto import_args = [&store](SymbolSpan args) {
+        auto res = std::vector<Symbol>{};
+        res.reserve(args.size());
+        for (auto const &arg : args) {
+            res.emplace_back(import_symbol_ref(store, arg));
+        }
+        return res;
+    };
+    switch (sym.type()) {
+        case SymbolType::number: {
+            if (auto num = sym.small_num(); num.has_value()) {
+                return SymbolStore::num_ref(*num);
+            }
+            return store.num_ref(sym.num());
+        }
+        case SymbolType::inf: {
+            return SymbolStore::inf();
+        }
+        case SymbolType::sup: {
+            return SymbolStore::sup();
+        }
+        case SymbolType::string: {
+            return SymbolStore::str_ref(store.string_ref(sym.str().view()));
+        }
+        case SymbolType::tuple: {
+            return store.tup_ref(import_args(sym.args()));
+        }
+        case SymbolType::function: {
+            return store.fun_ref(store.string_ref(sym.name().view()), import_args(sym.args()),
+                                 sym.has_classical_sign());
+        }
+    }
+    return sym;
+}
+
 extern "C" void clingo_symbol_acquire(clingo_symbol_t symbol) {
     if (symbol != 0) {
         CppClingo::Symbol::from_rep(symbol).acquire();
@@ -68,6 +104,16 @@ extern "C" auto clingo_symbol_create_tuple(clingo_lib_t *lib, clingo_symbol_t co
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
         auto const *c_args = reinterpret_cast<CppClingo::Symbol const *>(arguments);
         *symbol = CppClingo::SharedSymbol::to_rep(lib->store->tup(CppClingo::SymbolSpan{c_args, arguments_size}));
+    }
+    CLINGO_CATCH;
+}
+
+extern "C" auto clingo_symbol_import(clingo_lib_t *lib, clingo_symbol_t symbol, clingo_symbol_t *result) -> bool {
+    CLINGO_TRY {
+        require(not_null(lib, result));
+        auto lock = CppClingo::GCLock{*lib->store};
+        auto sym = import_symbol_ref(*lib->store, CppClingo::Symbol::from_rep(symbol));
+        *result = CppClingo::SharedSymbol::to_rep(CppClingo::SharedSymbol{sym});
     }
     CLINGO_CATCH;
 }

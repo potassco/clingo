@@ -241,6 +241,19 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_ast_construct(clingo_lib_t *lib, clingo_as
 //! @return whether the call was successful
 CLINGO_VISIBILITY_DEFAULT bool clingo_ast_copy(clingo_ast_t *ast, clingo_ast_t **copy);
 
+//! Import an AST into the given library.
+//!
+//! ASTs created with different libraries must not be mixed. This function
+//! creates a deep copy of the AST storing all its symbols, strings, and
+//! locations in the given library.
+//!
+//! @param[in] lib the library object to store symbols
+//! @param[in] ast the AST to import (may be NULL)
+//! @param[out] result the resulting AST (NULL if ast is NULL)
+//! @return whether the call was successful; might set one of the following error codes:
+//! - ::clingo_result_bad_alloc
+CLINGO_VISIBILITY_DEFAULT bool clingo_ast_import(clingo_lib_t *lib, clingo_ast_t *ast, clingo_ast_t **result);
+
 //! Enumeration of expressions that can be parsed.
 enum clingo_ast_parse_type_e {
     clingo_ast_parse_type_term,         //!< a term

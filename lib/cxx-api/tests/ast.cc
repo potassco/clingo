@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <memory>
+#include <optional>
 #include <set>
 #include <string_view>
 #include <vector>
@@ -95,6 +96,18 @@ TEST_CASE("ast misc", "[cxx][ast][misc]") {
 }
 
 // NOTE: better in core
+TEST_CASE("ast import", "[cxx][ast][import]") {
+    auto const *stm = R"(p(X,"s",f(1)) :- q(X,-a); #count { Y: r(Y) } > 2.)";
+    auto lib_b = Library{};
+    auto node = std::optional<AST::Node>{};
+    {
+        auto lib_a = Library{};
+        node = AST::import_node(lib_b, AST::parse(lib_a, stm));
+    }
+    REQUIRE(*node == AST::parse(lib_b, stm));
+    REQUIRE(node->to_string() == AST::parse(lib_b, stm).to_string());
+}
+
 TEST_CASE_METHOD(Fixture, "ast location", "[cxx][ast][misc]") {
     REQUIRE(loc.begin().file() == "<a>");
     REQUIRE(loc.begin().line() == 1);

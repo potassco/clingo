@@ -355,6 +355,18 @@ inline auto Tuple(Library const &lib, SymbolList arguments) -> Symbol {
     return Tuple(lib, std::span{arguments.begin(), arguments.end()});
 }
 
+//! Import a symbol into the given library.
+//!
+//! Symbols created with different libraries must not be mixed. This function
+//! creates an equal symbol stored in the given library.
+//!
+//! @param lib the library for storing symbols
+//! @param sym the symbol to import
+//! @return the imported symbol
+inline auto import_symbol(Library const &lib, Symbol const &sym) -> Symbol {
+    return Symbol{Detail::call<clingo_symbol_import>(c_cast(lib), c_cast(sym)), false};
+}
+
 //! Parse the given string and evaluate it to a symbol.
 //!
 //! @param lib the library for storing symbols

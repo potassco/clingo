@@ -70,6 +70,13 @@ struct clingo_lib {
 
 namespace CppClingo::CAPI {
 
+//! Import a symbol into the given store.
+//!
+//! The resulting symbol is equal to the given one but stored in the given
+//! store. It is not referenced, so garbage collection has to be blocked until
+//! a reference is acquired.
+auto import_symbol_ref(SymbolStore &store, Symbol sym) -> Symbol;
+
 //! Helper to manage C handlers with userdata.
 //!
 //! The handlers are expected to have a `free` function pointer to cleanup the

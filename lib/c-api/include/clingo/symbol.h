@@ -135,6 +135,18 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_symbol_create_function(clingo_lib_t *lib, 
                                                              clingo_symbol_t const *arguments, size_t arguments_size,
                                                              bool is_positive, clingo_symbol_t *symbol);
 
+//! Import a symbol into the given library.
+//!
+//! Symbols created with different libraries must not be mixed. This function
+//! creates an equal symbol stored in the given library.
+//!
+//! @param[in] lib library object storing the symbol
+//! @param[in] symbol the symbol to import
+//! @param[out] result the resulting symbol
+//! @return whether the call was successful; might set one of the following error codes:
+//! - ::clingo_result_bad_alloc
+CLINGO_VISIBILITY_DEFAULT bool clingo_symbol_import(clingo_lib_t *lib, clingo_symbol_t symbol, clingo_symbol_t *result);
+
 //! Parse a term in string form.
 //!
 //! The result of this function is a symbol. The input term can contain

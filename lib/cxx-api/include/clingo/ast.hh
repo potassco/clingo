@@ -868,6 +868,19 @@ class Program {
     Detail::unique_handle<clingo_program_t, clingo_program_free> prg_;
 };
 
+//! Import a node into the given library.
+//!
+//! Nodes created with different libraries must not be mixed. This function
+//! creates a deep copy of the node storing all its symbols, strings, and
+//! locations in the given library.
+//!
+//! @param lib the library to store symbols in
+//! @param node the node to import
+//! @return the imported node
+inline auto import_node(Library const &lib, Node const &node) -> Node {
+    return Node{Detail::call<clingo_ast_import>(c_cast(lib), c_cast(node))};
+}
+
 //! Parse an expression of the given type.
 //!
 //! @param lib the library to store symbols in
