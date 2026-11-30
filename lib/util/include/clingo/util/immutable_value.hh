@@ -1,5 +1,6 @@
 #pragma once
 
+#include <compare>
 #include <cstddef>
 #include <utility>
 
@@ -144,24 +145,30 @@ template <typename U, typename... Args> auto make_immutable(Args &&...args) -> i
 
 //! Compare two immutable values.
 //!
+//! As for std::optional, two empty values are equal and an empty value is
+//! not equal to an engaged one.
+//!
 //! @related immutable_value
 template <class X, class Y>
 [[nodiscard]] auto operator==(const immutable_value<X> &lhs, const immutable_value<Y> &rhs) -> bool {
     if (lhs && rhs) {
         return *lhs == *rhs;
     }
-    return lhs.get() == rhs.get();
+    return lhs.has_value() == rhs.has_value();
 }
 
 //! Compare two immutable values.
 //!
+//! As for std::optional, an empty value is smaller than an engaged one.
+//!
 //! @related immutable_value
 template <class X, class Y>
-[[nodiscard]] auto operator<=>(const immutable_value<X> &lhs, const immutable_value<Y> &rhs) {
+[[nodiscard]] auto operator<=>(const immutable_value<X> &lhs, const immutable_value<Y> &rhs)
+    -> std::compare_three_way_result_t<X, Y> {
     if (lhs && rhs) {
         return *lhs <=> *rhs;
     }
-    return lhs.get() <=> rhs.get();
+    return lhs.has_value() <=> rhs.has_value();
 }
 
 //! @}
