@@ -1,5 +1,7 @@
 #include "clingo/stats.h"
 
+#include <clasp/clasp_facade.h>
+
 #include "control.hh" // IWYU pragma: keep
 #include "core.hh"
 #include "lib.hh"

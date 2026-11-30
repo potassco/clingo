@@ -1,9 +1,22 @@
 #include <clingo/control/config.hh>
 
+#include <clasp/cli/clasp_options.h>
+
 #include <algorithm>
+#include <type_traits>
 #include <utility>
 
 namespace CppClingo::Control {
+
+static_assert(std::is_same_v<ClingoConfig::KeyType, Clasp::Cli::ClaspCliConfig::KeyType>);
+
+auto ClingoConfig::key_root() -> KeyType {
+    return Clasp::Cli::ClaspCliConfig::key_root;
+}
+
+auto ClingoConfig::key_invalid() -> KeyType {
+    return Clasp::Cli::ClaspCliConfig::key_invalid;
+}
 
 void ClingoConfig::key_info(KeyType key, int *n_children, int *array_info, ValueFlags *value_info) const {
     init_(n_children, 0);

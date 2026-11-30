@@ -21,9 +21,10 @@
 
 #include <potassco/basic_types.h>
 #include <potassco/clingo.h>
+#include <potassco/theory_data.h>
 
-#include <clasp/clasp_facade.h>
-#include <clasp/cli/clasp_options.h>
+#include <clasp/claspfwd.h>
+#include <clasp/literal.h>
 #include <clasp/util/misc_types.h>
 
 #include <cstdio>
@@ -32,6 +33,11 @@
 #include <mutex>
 #include <optional>
 #include <span>
+
+// NOTE: forward declaration to avoid including the clasp facade in this header
+namespace Clasp {
+class ClaspFacade;
+} // namespace Clasp
 
 namespace CppClingo::Control {
 
@@ -219,7 +225,7 @@ class BaseView {
     //! Get a reference to the underlying facade.
     [[nodiscard]] auto clasp_program() const -> Clasp::Asp::LogicProgram const & { return do_clasp_program(); }
     //! Get a reference to the underlying facade.
-    [[nodiscard]] auto clasp_theory() const -> Potassco::TheoryData const & { return clasp_program().theoryData(); }
+    [[nodiscard]] auto clasp_theory() const -> Potassco::TheoryData const &;
 
   private:
     [[nodiscard]] virtual auto do_bases() const -> Ground::Bases const & = 0;

@@ -4,6 +4,8 @@
 
 #include "clingo/output/text.hh"
 
+#include <clasp/clasp_facade.h>
+#include <clasp/cli/clasp_options.h>
 #include <clasp/solver.h>
 
 #include <potassco/aspif.h>
@@ -1533,6 +1535,10 @@ void Solver::Impl::prepare_() {
         }
     }
     state_ = State::grounded;
+}
+
+auto BaseView::clasp_theory() const -> Potassco::TheoryData const & {
+    return clasp_program().theoryData();
 }
 
 auto Solver::buf() -> Util::OutputBuffer & {

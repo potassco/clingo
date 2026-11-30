@@ -5,6 +5,7 @@
 #include <clingo/control.h>
 #include <clingo/script.h>
 
+#include <clasp/clasp_facade.h>
 #include <clasp/cli/clasp_options.h>
 
 #include <potassco/program_opts/program_options.h>
@@ -16,6 +17,31 @@
 #include "opts.hh"
 
 using namespace CppClingo::CAPI;
+
+clingo_control::clingo_control(clingo_lib_t *lib, std::unique_ptr<CppClingo::Control::Solver> slv,
+                               std::unique_ptr<Clasp::ClaspConfig> cfg, std::unique_ptr<Clasp::ClaspFacade> clasp)
+    : lib{lib}, slv{slv.release()}, cfg{cfg.release()}, clasp{clasp.release()}, own{true} {
+    assert(lib != nullptr);
+    clingo_lib_acquire(lib);
+    // NOTE: we set the user data of the solver to this to allow for
+    // obtaining this control object when mapping callbacks where the
+    // solver is passed as an argument.
+    this->slv->user_data() = this;
+}
+
+clingo_control::~clingo_control() {
+    if (own) {
+        delete slv;
+        delete clasp;
+        delete cfg;
+    }
+    while (!finalizers.empty()) {
+        auto [finalizer, data] = finalizers.back();
+        finalizers.pop_back();
+        finalizer(data);
+    }
+    clingo_lib_release(lib);
+}
 
 namespace CppClingo::CAPI {
 namespace {

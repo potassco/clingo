@@ -6,6 +6,8 @@
 
 #include <potassco/theory_data.h>
 
+#include <clasp/logic_program.h>
+
 #include "control.hh" // IWYU pragma: keep
 #include "core.hh"
 #include "lib.hh"

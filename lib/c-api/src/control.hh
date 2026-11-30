@@ -50,6 +50,11 @@ class SymbolTable {
 
 } // namespace CppClingo::CAPI
 
+// NOTE: forward declaration to avoid including the clasp facade in this header
+namespace Clasp {
+class ClaspConfig;
+} // namespace Clasp
+
 struct clingo_control {
     //! Construct a control object that is bound later.
     //!
@@ -60,33 +65,13 @@ struct clingo_control {
     }
     //! Construct a control that owns the given clasp and clingo objects.
     clingo_control(clingo_lib_t *lib, std::unique_ptr<CppClingo::Control::Solver> slv,
-                   std::unique_ptr<Clasp::ClaspConfig> cfg, std::unique_ptr<Clasp::ClaspFacade> clasp)
-        : lib{lib}, slv{slv.release()}, cfg{cfg.release()}, clasp{clasp.release()}, own{true} {
-        assert(lib != nullptr);
-        clingo_lib_acquire(lib);
-        // NOTE: we set the user data of the solver to this to allow for
-        // obtaining this control object when mapping callbacks where the
-        // solver is passed as an argument.
-        this->slv->user_data() = this;
-    }
+                   std::unique_ptr<Clasp::ClaspConfig> cfg, std::unique_ptr<Clasp::ClaspFacade> clasp);
     clingo_control(clingo_control const &other) = delete;
     clingo_control(clingo_control &&other) noexcept = delete;
     auto operator=(clingo_control const &other) -> clingo_control & = delete;
     auto operator=(clingo_control &&other) noexcept -> clingo_control & = delete;
     //! Destroy the held clasp and clingo objects if the control is owning.
-    ~clingo_control() {
-        if (own) {
-            delete slv;
-            delete clasp;
-            delete cfg;
-        }
-        while (!finalizers.empty()) {
-            auto [finalizer, data] = finalizers.back();
-            finalizers.pop_back();
-            finalizer(data);
-        }
-        clingo_lib_release(lib);
-    }
+    ~clingo_control();
     //! Bind the control object to the clasp and clingo objects.
     //!
     //! The control will not own these objects and not delete them.

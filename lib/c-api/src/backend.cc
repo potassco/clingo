@@ -2,6 +2,8 @@
 
 #include <clingo/control/solver.hh>
 
+#include <clasp/logic_program.h>
+
 #include "control.hh" // IWYU pragma: keep
 #include "lib.hh"
 

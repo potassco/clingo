@@ -3,10 +3,19 @@
 #include <clingo/util/enum.hh>
 #include <clingo/util/print.hh>
 
-#include <clasp/cli/clasp_options.h>
-
+#include <cstdint>
 #include <map>
+#include <memory>
+#include <optional>
 #include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// NOTE: forward declaration to avoid including the clasp options in this header
+namespace Clasp::Cli {
+class ClaspCliConfig;
+} // namespace Clasp::Cli
 
 namespace CppClingo::Control {
 
@@ -25,8 +34,9 @@ class ClingoConfig {
   public:
     //! The type of configuration keys to refer to entries.
     //!
-    //! Each configuration key is represented as unsigned integer.
-    using KeyType = Clasp::Cli::ClaspCliConfig::KeyType;
+    //! Each configuration key is represented as unsigned integer. The type
+    //! agrees with the key type of clasp configurations.
+    using KeyType = uint32_t;
     //! Type used for array indexing of configuration entries.
     using IndexType = KeyType;
     //! The available value types of configuration entries.
@@ -96,7 +106,7 @@ class ClingoConfig {
     explicit ClingoConfig(Clasp::Cli::ClaspCliConfig &config) : config_{&config} {}
 
     //! The root key of the configuration.
-    static auto key_root() -> KeyType { return Clasp::Cli::ClaspCliConfig::key_root; }
+    static auto key_root() -> KeyType;
 
     //! Retrieves information about the specified key.
     //!
@@ -209,7 +219,7 @@ class ClingoConfig {
     //! An invalid key for configuration entries.
     //!
     //! This key is used internally for error handling.
-    static auto key_invalid() -> KeyType { return Clasp::Cli::ClaspCliConfig::key_invalid; }
+    static auto key_invalid() -> KeyType;
 
     struct FromRep {};
     [[maybe_unused]] static constexpr FromRep from_rep{};
