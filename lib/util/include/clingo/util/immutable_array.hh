@@ -15,7 +15,9 @@ namespace CppClingo::Util {
 
 //! An immutable array with efficient copying.
 //!
-//! Note that this can be implemented more efficiently avoiding the double indirection.
+//! The elements are stored in a vector held by an immutable value. This
+//! allows for taking over vectors without moving their elements, which is
+//! how most arrays are constructed.
 template <typename T> class immutable_array {
   private:
     using vector_type = std::vector<T>;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <compare>
 #include <concepts>
 #include <cstddef>
@@ -14,10 +15,11 @@ namespace CppClingo::Util {
 //! @addtogroup util_immutable
 //! @{
 
-//! An immutable value imlementation.
+//! An immutable value implementation.
 //!
-//! It is faster than the std::shared_ptr implementation.
-//! However, it cannot be used safely in multi-threaded applications.
+//! It is a lighter alternative to std::shared_ptr: the reference count is
+//! stored with the value and there are no weak references. The reference
+//! count is atomic, so values can be copied and released concurrently.
 template <typename T> class immutable_value {
   public:
     //! The type of the stored pointer.
@@ -114,20 +116,22 @@ template <typename T> class immutable_value {
 #else
     struct data_type {
         template <class... Args> data_type(Args &&...args) : value(std::forward<Args>(args)...) {}
-        size_t refs = 1;
+        std::atomic<size_t> refs = 1;
         element_type value;
     };
 
     void inc_() const noexcept {
         if (data_ != nullptr) {
-            ++data_->refs;
+            data_->refs.fetch_add(1, std::memory_order_relaxed);
         }
     }
 
     void dec_() noexcept {
         if (data_ != nullptr) {
-            --data_->refs;
-            if (data_->refs == 0) {
+            // NOTE: a sole owner can delete without an atomic decrement
+            // because no other thread can hold a reference to copy
+            if (data_->refs.load(std::memory_order_acquire) == 1 ||
+                data_->refs.fetch_sub(1, std::memory_order_acq_rel) == 1) {
                 delete data_;
             }
             data_ = nullptr;
