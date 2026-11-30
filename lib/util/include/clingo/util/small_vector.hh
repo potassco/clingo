@@ -5,9 +5,12 @@
 
 #include <algorithm>
 #include <cassert>
+#include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <memory>
+#include <new>
 #include <utility>
 
 namespace CppClingo::Util {

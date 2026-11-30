@@ -1,6 +1,7 @@
 #pragma once
 
 #include <concepts>
+#include <cstddef>
 #include <iterator>
 
 namespace CppClingo::Util {

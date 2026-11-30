@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <clingo/util/small_vector.hh>
+#include <cstddef>
 
 namespace CppClingo::Util {
 

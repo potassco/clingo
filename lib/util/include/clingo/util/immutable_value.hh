@@ -6,6 +6,7 @@
 #include <compare>
 #include <concepts>
 #include <cstddef>
+#include <type_traits>
 #include <utility>
 
 #ifdef __clang_analyzer__
