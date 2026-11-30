@@ -4,12 +4,51 @@
 
 #include <clingo/control/solver.hh>
 
+#include <clingo/core/symbol.hh>
+
 #include <clingo/util/algorithm.hh>
+#include <clingo/util/unordered_map.hh>
 
 #include <clingo/control.h>
 
+#include <ostream>
 #include <utility>
 #include <vector>
+
+namespace CppClingo::CAPI {
+
+//! Helper to output symbols in extended aspif format.
+//!
+//! The table remembers which symbols have already been output.
+class SymbolTable {
+  public:
+    //! Initialize the table before output.
+    void init(CppClingo::Control::BaseView &view, std::ostream &out);
+    //! Output ids of shown terms in extended aspif format.
+    void begin_step();
+    //! Output atoms in extended aspif format.
+    void end_step();
+    //! Get the underlying output stream.
+    auto out() -> std::ostream & { return *out_; }
+
+  private:
+    struct State {
+        State() = default;
+        size_t atom : 1 = 0;
+        size_t term : 1 = 0;
+        size_t index : (8 * sizeof(size_t)) - 2 = 0;
+    };
+
+    auto output(CppClingo::Symbol const &sym) -> State &;
+
+    CppClingo::Control::BaseView *view_ = nullptr;
+    std::ostream *out_ = nullptr;
+    size_t ids_ = 0;
+    std::vector<size_t> buf_;
+    CppClingo::Util::unordered_map<CppClingo::SharedSymbol, State> done_;
+};
+
+} // namespace CppClingo::CAPI
 
 struct clingo_control {
     //! Construct a control object that is bound later.
@@ -66,6 +105,8 @@ struct clingo_control {
     Clasp::ClaspFacade *clasp = nullptr;
     std::vector<std::pair<clingo_finalizer_t, void *>> finalizers;
     CppClingo::CAPI::Owners owners;
+    //! The symbol table used to write extended aspif.
+    CppClingo::CAPI::SymbolTable sym_tab;
     std::atomic<size_t> ref_count = 1;
     bool own = false;
 };

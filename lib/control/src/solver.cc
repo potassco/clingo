@@ -898,7 +898,6 @@ struct Solver::Impl : BaseView {
     SolverOptions opts_;
     UOutputStm out_;
     UModel mdl_;
-    USymbolTable sym_tab_;
     Grounder grd_;
     Scripts *scripts_;
     State state_ = State::initial;
@@ -1115,105 +1114,6 @@ void Scripts::do_call(Location const &loc, std::string_view name, SymbolSpan arg
             script.second->call(loc, name, args, out);
         }
     }
-}
-
-void SymbolTable::init(CppClingo::Control::BaseView &view, std::ostream &out) {
-    buf_.clear();
-    view_ = &view;
-    out_ = &out;
-}
-
-void SymbolTable::begin_step() {
-    for (auto const &[sym, id] : view_->term_base()) {
-        auto &state = output(*sym);
-        if (state.term == 0) {
-            state.term = 1;
-            *out_ << "4 1 " << state.index << " " << id << "\n";
-        }
-    }
-}
-
-void SymbolTable::end_step() {
-    for (auto const &[sig, base] : view_->bases().atoms()) {
-        // NOTE: at this point non-empty bases should be either shown or not.
-        if (base->num_shown() == 0) {
-            continue;
-        }
-        for (size_t i = 0, e = base->size(); i != e; ++i) {
-            auto it = base->nth(i);
-            auto &state = output(it.key());
-            if (state.atom == 0) {
-                state.atom = 1;
-                *out_ << "4 0 " << state.index << " " << it.value().id << "\n";
-            }
-        }
-    }
-}
-
-auto SymbolTable::output(CppClingo::Symbol const &sym) -> State & {
-    auto [it, ins] = done_.try_emplace(sym);
-    if (ins) {
-        switch (sym.type()) {
-            case CppClingo::SymbolType::inf: {
-                auto id = it.value().index = ids_++;
-                *out_ << "4 3 " << id << " 0\n";
-                break;
-            }
-            case CppClingo::SymbolType::sup: {
-                auto id = it.value().index = ids_++;
-                *out_ << "4 3 " << id << " 1" << "\n";
-                break;
-            }
-            case CppClingo::SymbolType::number: {
-                auto id = it.value().index = ids_++;
-                *out_ << "4 4 " << id << " " << sym.num() << "\n";
-                break;
-            }
-            case CppClingo::SymbolType::string: {
-                auto id = it.value().index = ids_++;
-                auto str = sym.str().view();
-                *out_ << "4 5 " << id << " " << str.size() << " " << str << "\n";
-                break;
-            }
-            case CppClingo::SymbolType::tuple: {
-                auto args = sym.args();
-                auto size = static_cast<std::ptrdiff_t>(buf_.size());
-                for (auto const &arg : args) {
-                    buf_.push_back(output(arg).index);
-                }
-                // NOTE: the iterator might have been invalidated above
-                it = done_.find(sym);
-                auto id = it.value().index = ids_++;
-                *out_ << "4 6 " << id << " " << args.size();
-                for (auto const &arg : std::span{buf_.begin() + size, buf_.end()}) {
-                    *out_ << " " << arg;
-                }
-                buf_.resize(size);
-                *out_ << "\n";
-                break;
-            }
-            case CppClingo::SymbolType::function: {
-                auto args = sym.args();
-                auto size = static_cast<std::ptrdiff_t>(buf_.size());
-                // NOTE: conversion from string to symbol is fast
-                size_t name = output(CppClingo::SymbolStore::str_ref(sym.name())).index;
-                for (auto const &arg : args) {
-                    buf_.push_back(output(arg).index);
-                }
-                // NOTE: the iterator might have been invalidated above
-                it = done_.find(sym);
-                auto id = it.value().index = ids_++;
-                *out_ << "4 7 " << id << " " << (sym.has_classical_sign() ? 1 : 0) << " " << name << " " << args.size();
-                for (auto const &arg : std::span{buf_.begin() + size, buf_.end()}) {
-                    *out_ << " " << arg;
-                }
-                buf_.resize(size);
-                *out_ << "\n";
-                break;
-            }
-        }
-    }
-    return it.value();
 }
 
 Solver::Solver(Clasp::ClaspFacade &clasp, Clasp::Cli::ClaspCliConfig &clasp_config, Logger &log, SymbolStore &store,
@@ -1674,13 +1574,6 @@ auto Solver::get_mode() const -> AppMode {
 
 auto Solver::user_data() -> void *& {
     return impl_->data_;
-}
-
-auto Solver::sym_tab() -> SymbolTable & {
-    if (!impl_->sym_tab_) {
-        impl_->sym_tab_ = std::make_unique<SymbolTable>();
-    }
-    return *impl_->sym_tab_;
 }
 
 void Solver::print_summary(bool final) {

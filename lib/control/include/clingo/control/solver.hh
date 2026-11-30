@@ -18,13 +18,13 @@
 #include <clingo/util/ordered_map.hh>
 #include <clingo/util/print.hh>
 #include <clingo/util/sync.hh>
-#include <clingo/util/unordered_map.hh>
 
 #include <potassco/basic_types.h>
 #include <potassco/clingo.h>
 
 #include <clasp/clasp_facade.h>
 #include <clasp/cli/clasp_options.h>
+#include <clasp/util/misc_types.h>
 
 #include <cstdio>
 #include <functional>
@@ -566,37 +566,6 @@ template <class M> class unlock_guard {
     M *mut_;
 };
 
-//! Helper to output symbols.
-class SymbolTable {
-  public:
-    //! Initialize the table before output.
-    void init(CppClingo::Control::BaseView &view, std::ostream &out);
-    //! Output ids of shown terms in extended aspif format.
-    void begin_step();
-    //! Output atoms in extended aspif format.
-    void end_step();
-    //! Get the underlying output stream.
-    auto out() -> std::ostream & { return *out_; }
-
-  private:
-    struct State {
-        State() = default;
-        size_t atom : 1 = 0;
-        size_t term : 1 = 0;
-        size_t index : (8 * sizeof(size_t)) - 2 = 0;
-    };
-
-    auto output(CppClingo::Symbol const &sym) -> State &;
-
-    CppClingo::Control::BaseView *view_ = nullptr;
-    std::ostream *out_ = nullptr;
-    size_t ids_ = 0;
-    std::vector<size_t> buf_;
-    CppClingo::Util::unordered_map<CppClingo::SharedSymbol, State> done_;
-};
-//! A unique pointer to a symbol table.
-using USymbolTable = std::unique_ptr<SymbolTable>;
-
 //! Event emitted by a solver after the program is grounded.
 // TODO: Simplify/Move on next output refactoring
 class Grounded : public Clasp::Event {
@@ -794,9 +763,6 @@ class Solver {
 
     //! Interrupt the running (or next search).
     void interrupt() noexcept;
-
-    //! Get the symbol table.
-    auto sym_tab() -> SymbolTable &;
 
     //! Print per step summaries.
     //!

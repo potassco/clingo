@@ -161,7 +161,7 @@ class Observer : public Potassco::AbstractProgram {
 
 class ExtendedAspifWriter : public Potassco::AspifOutput {
   public:
-    ExtendedAspifWriter(CppClingo::Control::SymbolTable &sym_tab, CppClingo::Control::BaseView &view, std::ostream &out)
+    ExtendedAspifWriter(SymbolTable &sym_tab, CppClingo::Control::BaseView &view, std::ostream &out)
         : Potassco::AspifOutput{out}, sym_tab_{&sym_tab} {
         sym_tab_->init(view, out);
     }
@@ -189,10 +189,110 @@ class ExtendedAspifWriter : public Potassco::AspifOutput {
     }
 
   private:
-    CppClingo::Control::SymbolTable *sym_tab_;
+    SymbolTable *sym_tab_;
 };
 
 } // namespace
+
+void SymbolTable::init(CppClingo::Control::BaseView &view, std::ostream &out) {
+    buf_.clear();
+    view_ = &view;
+    out_ = &out;
+}
+
+void SymbolTable::begin_step() {
+    for (auto const &[sym, id] : view_->term_base()) {
+        auto &state = output(*sym);
+        if (state.term == 0) {
+            state.term = 1;
+            *out_ << "4 1 " << state.index << " " << id << "\n";
+        }
+    }
+}
+
+void SymbolTable::end_step() {
+    for (auto const &[sig, base] : view_->bases().atoms()) {
+        // NOTE: at this point non-empty bases should be either shown or not.
+        if (base->num_shown() == 0) {
+            continue;
+        }
+        for (size_t i = 0, e = base->size(); i != e; ++i) {
+            auto it = base->nth(i);
+            auto &state = output(it.key());
+            if (state.atom == 0) {
+                state.atom = 1;
+                *out_ << "4 0 " << state.index << " " << it.value().id << "\n";
+            }
+        }
+    }
+}
+
+auto SymbolTable::output(CppClingo::Symbol const &sym) -> State & {
+    auto [it, ins] = done_.try_emplace(sym);
+    if (ins) {
+        switch (sym.type()) {
+            case CppClingo::SymbolType::inf: {
+                auto id = it.value().index = ids_++;
+                *out_ << "4 3 " << id << " 0\n";
+                break;
+            }
+            case CppClingo::SymbolType::sup: {
+                auto id = it.value().index = ids_++;
+                *out_ << "4 3 " << id << " 1" << "\n";
+                break;
+            }
+            case CppClingo::SymbolType::number: {
+                auto id = it.value().index = ids_++;
+                *out_ << "4 4 " << id << " " << sym.num() << "\n";
+                break;
+            }
+            case CppClingo::SymbolType::string: {
+                auto id = it.value().index = ids_++;
+                auto str = sym.str().view();
+                *out_ << "4 5 " << id << " " << str.size() << " " << str << "\n";
+                break;
+            }
+            case CppClingo::SymbolType::tuple: {
+                auto args = sym.args();
+                auto size = static_cast<std::ptrdiff_t>(buf_.size());
+                for (auto const &arg : args) {
+                    buf_.push_back(output(arg).index);
+                }
+                // NOTE: the iterator might have been invalidated above
+                it = done_.find(sym);
+                auto id = it.value().index = ids_++;
+                *out_ << "4 6 " << id << " " << args.size();
+                for (auto const &arg : std::span{buf_.begin() + size, buf_.end()}) {
+                    *out_ << " " << arg;
+                }
+                buf_.resize(size);
+                *out_ << "\n";
+                break;
+            }
+            case CppClingo::SymbolType::function: {
+                auto args = sym.args();
+                auto size = static_cast<std::ptrdiff_t>(buf_.size());
+                // NOTE: conversion from string to symbol is fast
+                size_t name = output(CppClingo::SymbolStore::str_ref(sym.name())).index;
+                for (auto const &arg : args) {
+                    buf_.push_back(output(arg).index);
+                }
+                // NOTE: the iterator might have been invalidated above
+                it = done_.find(sym);
+                auto id = it.value().index = ids_++;
+                *out_ << "4 7 " << id << " " << (sym.has_classical_sign() ? 1 : 0) << " " << name << " " << args.size();
+                for (auto const &arg : std::span{buf_.begin() + size, buf_.end()}) {
+                    *out_ << " " << arg;
+                }
+                buf_.resize(size);
+                *out_ << "\n";
+                break;
+            }
+        }
+    }
+    return it.value();
+}
+
 } // namespace CppClingo::CAPI
 
 extern "C" auto clingo_control_observe(clingo_control_t *control, clingo_observer_t const *observer, void *data,
@@ -238,7 +338,7 @@ extern "C" auto clingo_control_write_aspif(clingo_control_t *control, char const
         }
         auto output = [&](auto &out) {
             if ((mode & clingo_write_aspif_mode_symbols) != 0) {
-                auto obs = ExtendedAspifWriter{control->slv->sym_tab(), control->slv->base(), out};
+                auto obs = ExtendedAspifWriter{control->sym_tab, control->slv->base(), out};
                 prg.accept(obs, pre);
                 if (!pre) {
                     obs.endStep();
