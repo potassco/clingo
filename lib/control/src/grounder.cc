@@ -6,10 +6,8 @@
 
 #include <clingo/input/print.hh>
 
-#include <clingo/input/rewrite/evaluate.hh>
 #include <clingo/input/rewrite/visit_variables.hh>
 
-#include <clingo/util/print.hh>
 #include <clingo/util/type_traits.hh>
 #include <clingo/util/unordered_map.hh>
 

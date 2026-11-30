@@ -3,7 +3,6 @@
 #include <clingo/util/algorithm.hh>
 
 #include <clingo/control.h>
-#include <clingo/script.h>
 
 #include <clasp/clasp_facade.h>
 #include <clasp/cli/clasp_options.h>

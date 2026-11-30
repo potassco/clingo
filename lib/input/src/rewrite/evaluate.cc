@@ -5,7 +5,6 @@
 #include <clingo/core/logger.hh>
 
 #include <clingo/util/algorithm.hh>
-#include <clingo/util/checked_math.hh>
 #include <clingo/util/graph.hh>
 #include <clingo/util/type_traits.hh>
 

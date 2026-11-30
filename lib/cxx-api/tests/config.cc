@@ -1,4 +1,3 @@
-#include <clingo/base.hh>
 #include <clingo/control.hh>
 
 #include <catch2/catch_test_macros.hpp>

@@ -1,7 +1,5 @@
 #include "transform.hh"
 
-#include <clingo/input/print.hh>
-
 #include <clingo/input/rewrite/analyze.hh>
 #include <clingo/input/rewrite/rewrite_context.hh>
 

@@ -1,15 +1,12 @@
+#include <clingo/input/print.hh> // IWYU pragma: keep (output operators used in macros or templates)
 #include <clingo/input/program.hh>
 #include <clingo/input/rewrite.hh>
 
-#include <clingo/input/print.hh>
 #include <clingo/input/rewrite/analyze.hh>
 #include <clingo/input/rewrite/dependency.hh>
 #include <clingo/input/rewrite/evaluate.hh>
-#include <clingo/input/rewrite/rewrite_theory.hh>
 #include <clingo/input/rewrite/substitute.hh>
 
-#include <clingo/util/algorithm.hh>
-#include <clingo/util/checked_math.hh>
 #include <clingo/util/type_traits.hh>
 
 namespace CppClingo::Input {

@@ -1,7 +1,6 @@
 #include <clingo/ground/sort.hh>
 
 #include <clingo/util/print.hh>
-#include <clingo/util/type_traits.hh>
 
 // #define DEBUG_AGGR
 #ifdef DEBUG_AGGR

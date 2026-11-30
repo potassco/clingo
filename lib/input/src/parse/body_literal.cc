@@ -1,7 +1,5 @@
 #include <clingo/input/literal.hh>
 
-#include <clingo/input/rewrite/analyze.hh>
-
 #include "parser_state.hh"
 
 namespace CppClingo::Input::Parse {

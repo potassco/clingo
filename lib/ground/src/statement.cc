@@ -2,7 +2,6 @@
 #include <clingo/ground/statement.hh>
 
 #include <clingo/util/print.hh>
-#include <clingo/util/unordered_map.hh>
 
 #include <ranges>
 

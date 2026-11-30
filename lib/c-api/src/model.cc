@@ -1,5 +1,5 @@
 #include <clingo/control/base.hh>
-#include <clingo/control/solver.hh>
+#include <clingo/control/solve.hh>
 
 #include <clingo/model.h>
 

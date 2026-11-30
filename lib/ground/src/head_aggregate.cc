@@ -1,7 +1,6 @@
 #include <clingo/ground/head_aggregate.hh>
 
 #include <clingo/util/print.hh>
-#include <clingo/util/type_traits.hh>
 
 #include <functional>
 

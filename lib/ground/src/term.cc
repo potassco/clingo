@@ -1,7 +1,6 @@
 #include <clingo/ground/term.hh>
 
 #include <clingo/util/checked_math.hh>
-#include <clingo/util/optional.hh>
 #include <clingo/util/type_traits.hh>
 
 #include <algorithm>

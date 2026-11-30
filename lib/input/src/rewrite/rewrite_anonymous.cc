@@ -1,7 +1,6 @@
 #include "transform.hh"
 
 #include <clingo/input/rewrite/rewrite_anonymous.hh>
-#include <clingo/input/rewrite/visit_variables.hh>
 
 namespace CppClingo::Input {
 

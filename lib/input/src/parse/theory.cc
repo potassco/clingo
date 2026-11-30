@@ -1,4 +1,3 @@
-#include <clingo/util/string.hh>
 
 #include "parser_state.hh"
 

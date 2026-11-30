@@ -1,10 +1,7 @@
-#include <clingo/input/print.hh>
 
 #include <clingo/input/rewrite/check_syntax.hh>
 
-#include <clingo/util/algorithm.hh>
 #include <clingo/util/enum.hh>
-#include <clingo/util/macro.hh>
 #include <clingo/util/type_traits.hh>
 
 #include <algorithm>

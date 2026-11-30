@@ -1,12 +1,10 @@
 #include "transform.hh"
 
-#include <clingo/input/print.hh>
-
+#include <clingo/input/print.hh> // IWYU pragma: keep (output operators used in macros or templates)
 #include <clingo/input/rewrite/analyze.hh>
 #include <clingo/input/rewrite/dependency.hh>
 
 #include <clingo/util/graph.hh>
-#include <clingo/util/macro.hh>
 #include <clingo/util/ordered_set.hh>
 #include <clingo/util/type_traits.hh>
 #include <clingo/util/unordered_map.hh>

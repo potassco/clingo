@@ -7,10 +7,6 @@
 
 #include <clingo/control/solver.hh>
 
-#include <clingo/input/parser.hh>
-
-#include <clingo/output/text.hh>
-
 #include <clasp/cli/clasp_app.h>
 
 #include <utility>

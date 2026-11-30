@@ -1,6 +1,5 @@
 #include "transform.hh"
 
-#include <clingo/input/rewrite/analyze.hh>
 #include <clingo/input/rewrite/rewrite_theory.hh>
 
 namespace CppClingo::Input {

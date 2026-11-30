@@ -1,5 +1,4 @@
 #include <clingo/core/backend.hh>
-#include <clingo/util/string.hh>
 
 #include "parser_state.hh"
 

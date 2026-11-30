@@ -1,7 +1,5 @@
-#include <clingo/util/algorithm.hh>
 
 #include <clingo/control.h>
-#include <clingo/script.h>
 
 #include "control.hh"
 #include "lib.hh"

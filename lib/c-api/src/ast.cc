@@ -6,15 +6,11 @@
 #include <clingo/control/parse.hh>
 
 #include <clingo/input/parser.hh>
-#include <clingo/input/print.hh>
 #include <clingo/input/rewrite.hh>
 
-#include <clingo/input/rewrite/rewrite_theory.hh>
 #include <clingo/input/rewrite/substitute.hh>
 
 #include <clingo/util/algorithm.hh>
-#include <clingo/util/ordered_map.hh>
-#include <clingo/util/ordered_set.hh>
 #include <clingo/util/type_traits.hh>
 
 #include <algorithm>

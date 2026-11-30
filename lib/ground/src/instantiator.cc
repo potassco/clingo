@@ -1,6 +1,5 @@
 #include <clingo/ground/instantiator.hh>
 
-#include <clingo/util/checked_math.hh>
 #include <clingo/util/print.hh>
 
 #include <chrono>

@@ -11,7 +11,6 @@
 #include <clasp/solver.h>
 
 #include <potassco/aspif.h>
-#include <potassco/aspif_text.h>
 #include <potassco/convert.h>
 #include <potassco/reify.h>
 #include <potassco/smodels.h>

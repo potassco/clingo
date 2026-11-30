@@ -1,4 +1,4 @@
-#include <clingo/input/program.hh>
+#include <clingo/input/program.hh> // IWYU pragma: keep (used in macros)
 
 namespace CppClingo::Input {
 

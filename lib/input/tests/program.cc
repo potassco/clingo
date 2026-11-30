@@ -2,8 +2,6 @@
 
 #include <clingo/input/program.hh>
 
-#include <clingo/core/logger.hh>
-
 #include <catch2/catch_test_macros.hpp>
 
 namespace CppClingo::Input::Test {

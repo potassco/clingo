@@ -5,7 +5,6 @@
 #include <clingo/control/statement.hh>
 #include <clingo/control/theory.hh>
 
-#include <clingo/ground/condlit.hh>
 #include <clingo/ground/sort.hh>
 
 namespace CppClingo::Control {

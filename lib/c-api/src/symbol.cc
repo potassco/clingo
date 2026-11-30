@@ -3,8 +3,6 @@
 
 #include <clingo/input/parser.hh>
 
-#include <clingo/input/rewrite/evaluate.hh>
-
 using namespace CppClingo::CAPI;
 
 auto CppClingo::CAPI::import_symbol_ref(SymbolStore &store, Symbol sym) -> Symbol {

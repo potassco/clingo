@@ -1,7 +1,6 @@
 #include <clingo/ground/body_aggregate.hh>
 
 #include <clingo/util/print.hh>
-#include <clingo/util/type_traits.hh>
 
 // #define DEBUG_AGGR
 #ifdef DEBUG_AGGR

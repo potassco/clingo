@@ -1,7 +1,7 @@
 #include <algorithm>
 #include <clingo/control/context.hh>
 
-#include <clingo/input/print.hh>
+#include <clingo/input/print.hh> // IWYU pragma: keep (output operators used in macros or templates)
 
 namespace CppClingo::Control {
 

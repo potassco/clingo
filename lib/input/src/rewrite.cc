@@ -1,7 +1,6 @@
 #include <clingo/input/print.hh>
 #include <clingo/input/rewrite.hh>
 
-#include <clingo/input/rewrite/analyze.hh>
 #include <clingo/input/rewrite/compute_bounds.hh>
 #include <clingo/input/rewrite/project.hh>
 #include <clingo/input/rewrite/rewrite_anonymous.hh>

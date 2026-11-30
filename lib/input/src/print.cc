@@ -2,9 +2,7 @@
 
 #include <clingo/input/rewrite/analyze.hh>
 
-#include <clingo/util/algorithm.hh>
 #include <clingo/util/print.hh>
-#include <clingo/util/type_traits.hh>
 
 #include <cstring>
 #include <sstream>
