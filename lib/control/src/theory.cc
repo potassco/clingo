@@ -2,6 +2,8 @@
 #include <clingo/control/term.hh>
 #include <clingo/control/theory.hh>
 
+#include <clingo/input/print.hh> // IWYU pragma: keep (output operators used in macros or templates)
+
 #include <clingo/ground/theory_atom.hh>
 
 namespace CppClingo::Control {

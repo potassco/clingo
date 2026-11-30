@@ -4,12 +4,13 @@
 #include <clingo/control/term.hh>
 
 #include <clingo/input/literal.hh>
-#include <clingo/input/print.hh>
+#include <clingo/input/term.hh>
 
 #include <clingo/ground/literal.hh>
 
 #include <clingo/input/rewrite/analyze.hh>
 
+#include <clingo/core/core.hh>
 #include <clingo/core/logger.hh>
 
 namespace CppClingo::Control {

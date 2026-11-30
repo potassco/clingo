@@ -1,6 +1,8 @@
 #include <clingo/control/condlit.hh>
 #include <clingo/control/literal.hh>
 
+#include <clingo/input/print.hh> // IWYU pragma: keep (output operators used in macros or templates)
+
 #include <clingo/ground/condlit.hh>
 #include <clingo/ground/disjunction.hh>
 

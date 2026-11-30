@@ -2,8 +2,6 @@
 
 #include <clingo/ground/statement.hh>
 
-#include <clingo/util/enum.hh>
-
 namespace CppClingo::Ground {
 
 //! @addtogroup ground_stm
