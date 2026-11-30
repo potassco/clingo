@@ -1075,7 +1075,8 @@ auto import_ast(clingo_lib_t *lib, clingo_ast_t const &ast) -> std::unique_ptr<c
             }
             case clingo_ast_value_type_string_array: {
                 auto &vec = strs.emplace_back();
-                for (auto const &str : get_value(ast.get_string_vec(arg.attribute))) {
+                auto sub = get_value(ast.get_string_vec(arg.attribute));
+                for (auto const &str : sub) {
                     vec.push_back({str.view().data(), str.view().size()});
                 }
                 val.string_array = {vec.data(), vec.size()};
@@ -1083,7 +1084,8 @@ auto import_ast(clingo_lib_t *lib, clingo_ast_t const &ast) -> std::unique_ptr<c
             }
             case clingo_ast_value_type_symbol_array: {
                 auto &vec = syms.emplace_back();
-                for (auto const &sym : get_value(ast.get_symbol_vec(arg.attribute))) {
+                auto sub = get_value(ast.get_symbol_vec(arg.attribute));
+                for (auto const &sym : sub) {
                     vec.push_back(import_sym(static_cast<clingo_symbol_t>(Symbol::to_rep(sym))));
                 }
                 val.symbol_array = {vec.data(), vec.size()};
