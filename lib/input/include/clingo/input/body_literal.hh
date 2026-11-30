@@ -143,8 +143,43 @@ class BdLitSort : public Expression<BdLitSort> {
 };
 
 //! A body literal.
-using BdLit =
-    std::variant<BdLitSimple, BdLitConjunction, BdLitAggregate, BdLitSort, BdLitSetAggregate, BdLitTheoryAtom>;
+//!
+//! This class derives from std::variant so that it can be forward declared
+//! and its special member functions and comparisons are instantiated only
+//! once in variant.cc. It can be used like a std::variant with std::visit,
+//! std::get, std::get_if, and std::holds_alternative.
+class BdLit : public std::variant<BdLitSimple, BdLitConjunction, BdLitAggregate, BdLitSort, BdLitSetAggregate,
+                                  BdLitTheoryAtom> {
+  public:
+    //! The underlying variant type.
+    using Base =
+        std::variant<BdLitSimple, BdLitConjunction, BdLitAggregate, BdLitSort, BdLitSetAggregate, BdLitTheoryAtom>;
+
+    using Base::Base;
+    using Base::operator=;
+
+    //! Copy construct.
+    BdLit(BdLit const &other);
+    //! Move construct.
+    BdLit(BdLit &&other) noexcept;
+    //! Copy assign.
+    auto operator=(BdLit const &other) -> BdLit &;
+    //! Move assign.
+    auto operator=(BdLit &&other) noexcept -> BdLit &;
+    //! Destroy.
+    ~BdLit();
+
+    //! Get the underlying variant.
+    [[nodiscard]] auto base() const -> Base const & { return *this; }
+
+    //! Compute a hash.
+    [[nodiscard]] auto hash() const -> size_t;
+
+    //! Compare for equality.
+    friend auto operator==(BdLit const &a, BdLit const &b) -> bool;
+    //! Compare.
+    friend auto operator<=>(BdLit const &a, BdLit const &b) -> std::strong_ordering;
+};
 //! A vector of body literals.
 using BdLitArray = Util::immutable_array<BdLit>;
 

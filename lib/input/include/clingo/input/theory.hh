@@ -18,8 +18,9 @@ class TheoryTermUnparsed;
 class UnparsedElement;
 
 //! A variant for the different theory terms.
-using TheoryTerm =
-    std::variant<TheoryTermSymbol, TheoryTermVariable, TheoryTermTuple, TheoryTermFunction, TheoryTermUnparsed>;
+//!
+//! See the definition below.
+class TheoryTerm;
 //! A vector of theory terms.
 using TheoryTermArray = Util::immutable_array<TheoryTerm>;
 
@@ -160,6 +161,45 @@ class TheoryTermUnparsed : public RecursiveExpression<TheoryTermUnparsed> {
   private:
     Location loc_;
     UnparsedElementArray elems_;
+};
+
+//! A variant for the different theory terms.
+//!
+//! This class derives from std::variant so that it can be forward declared
+//! and its special member functions and comparisons are instantiated only
+//! once in variant.cc. It can be used like a std::variant with std::visit,
+//! std::get, std::get_if, and std::holds_alternative.
+class TheoryTerm : public std::variant<TheoryTermSymbol, TheoryTermVariable, TheoryTermTuple, TheoryTermFunction,
+                                       TheoryTermUnparsed> {
+  public:
+    //! The underlying variant type.
+    using Base =
+        std::variant<TheoryTermSymbol, TheoryTermVariable, TheoryTermTuple, TheoryTermFunction, TheoryTermUnparsed>;
+
+    using Base::Base;
+    using Base::operator=;
+
+    //! Copy construct.
+    TheoryTerm(TheoryTerm const &other);
+    //! Move construct.
+    TheoryTerm(TheoryTerm &&other) noexcept;
+    //! Copy assign.
+    auto operator=(TheoryTerm const &other) -> TheoryTerm &;
+    //! Move assign.
+    auto operator=(TheoryTerm &&other) noexcept -> TheoryTerm &;
+    //! Destroy.
+    ~TheoryTerm();
+
+    //! Get the underlying variant.
+    [[nodiscard]] auto base() const -> Base const & { return *this; }
+
+    //! Compute a hash.
+    [[nodiscard]] auto hash() const -> size_t;
+
+    //! Compare for equality.
+    friend auto operator==(TheoryTerm const &a, TheoryTerm const &b) -> bool;
+    //! Compare.
+    friend auto operator<=>(TheoryTerm const &a, TheoryTerm const &b) -> std::strong_ordering;
 };
 
 //! An element having the form of a right guard.

@@ -129,7 +129,41 @@ class HdLitAggregate : public Expression<HdLitAggregate> {
 };
 
 //! A head literal.
-using HdLit = std::variant<HdLitSimple, HdLitDisjunction, HdLitAggregate, HdLitSetAggregate, HdLitTheoryAtom>;
+//!
+//! This class derives from std::variant so that it can be forward declared
+//! and its special member functions and comparisons are instantiated only
+//! once in variant.cc. It can be used like a std::variant with std::visit,
+//! std::get, std::get_if, and std::holds_alternative.
+class HdLit : public std::variant<HdLitSimple, HdLitDisjunction, HdLitAggregate, HdLitSetAggregate, HdLitTheoryAtom> {
+  public:
+    //! The underlying variant type.
+    using Base = std::variant<HdLitSimple, HdLitDisjunction, HdLitAggregate, HdLitSetAggregate, HdLitTheoryAtom>;
+
+    using Base::Base;
+    using Base::operator=;
+
+    //! Copy construct.
+    HdLit(HdLit const &other);
+    //! Move construct.
+    HdLit(HdLit &&other) noexcept;
+    //! Copy assign.
+    auto operator=(HdLit const &other) -> HdLit &;
+    //! Move assign.
+    auto operator=(HdLit &&other) noexcept -> HdLit &;
+    //! Destroy.
+    ~HdLit();
+
+    //! Get the underlying variant.
+    [[nodiscard]] auto base() const -> Base const & { return *this; }
+
+    //! Compute a hash.
+    [[nodiscard]] auto hash() const -> size_t;
+
+    //! Compare for equality.
+    friend auto operator==(HdLit const &a, HdLit const &b) -> bool;
+    //! Compare.
+    friend auto operator<=>(HdLit const &a, HdLit const &b) -> std::strong_ordering;
+};
 //! A vector of head literals.
 using HdLitArray = Util::immutable_array<HdLit>;
 

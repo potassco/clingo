@@ -127,7 +127,41 @@ class LitSymbolic : public Expression<LitSymbolic> {
 };
 
 //! Variant holding the different literal types.
-using Lit = std::variant<LitBool, LitComparison, LitSymbolic>;
+//!
+//! This class derives from std::variant so that it can be forward declared
+//! and its special member functions and comparisons are instantiated only
+//! once in variant.cc. It can be used like a std::variant with std::visit,
+//! std::get, std::get_if, and std::holds_alternative.
+class Lit : public std::variant<LitBool, LitComparison, LitSymbolic> {
+  public:
+    //! The underlying variant type.
+    using Base = std::variant<LitBool, LitComparison, LitSymbolic>;
+
+    using Base::Base;
+    using Base::operator=;
+
+    //! Copy construct.
+    Lit(Lit const &other);
+    //! Move construct.
+    Lit(Lit &&other) noexcept;
+    //! Copy assign.
+    auto operator=(Lit const &other) -> Lit &;
+    //! Move assign.
+    auto operator=(Lit &&other) noexcept -> Lit &;
+    //! Destroy.
+    ~Lit();
+
+    //! Get the underlying variant.
+    [[nodiscard]] auto base() const -> Base const & { return *this; }
+
+    //! Compute a hash.
+    [[nodiscard]] auto hash() const -> size_t;
+
+    //! Compare for equality.
+    friend auto operator==(Lit const &a, Lit const &b) -> bool;
+    //! Compare.
+    friend auto operator<=>(Lit const &a, Lit const &b) -> std::strong_ordering;
+};
 
 //! A vector of literals.
 using LitArray = Util::immutable_array<Lit>;

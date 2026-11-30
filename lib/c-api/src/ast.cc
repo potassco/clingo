@@ -166,8 +166,11 @@ template <class T> constexpr bool is_optional_v = false;
 template <class T> constexpr bool is_optional_v<std::optional<T>> = true;
 template <class T> constexpr bool is_immutable_v = false;
 template <class T> constexpr bool is_immutable_v<CppClingo::Util::immutable_value<T>> = true;
-template <class T> constexpr bool is_variant_v = false;
-template <class... T> constexpr bool is_variant_v<std::variant<T...>> = true;
+template <class... T> auto as_variant_(std::variant<T...> const &x) -> std::variant<T...>;
+//! Whether T is a std::variant or derives from one.
+template <class T> constexpr bool is_variant_v = requires(T const &x) { as_variant_(x); };
+//! The std::variant type T is or derives from.
+template <class T> using variant_of_t = decltype(as_variant_(std::declval<T const &>()));
 
 //! An attribute of a node of the given kind together with its accessor.
 template <Kind K, clingo_ast_attribute_e A, class F> struct Field {
@@ -526,7 +529,7 @@ template <class T> constexpr auto accepts(int tag) -> bool {
     } else {
         return []<class... A>(std::type_identity<std::variant<A...>>, int tag) {
             return (accepts<A>(tag) || ...);
-        }(std::type_identity<T>{}, tag);
+        }(std::type_identity<variant_of_t<T>>{}, tag);
     }
 }
 
@@ -539,7 +542,7 @@ template <class T> auto convert_accepted(clingo_ast_t const *ast) -> T {
     } else {
         return []<class... A>(clingo_ast_t const *ast, std::type_identity<std::variant<A...>>) {
             return convert_accepted<T, A...>(ast);
-        }(ast, std::type_identity<T>{});
+        }(ast, std::type_identity<variant_of_t<T>>{});
     }
 }
 

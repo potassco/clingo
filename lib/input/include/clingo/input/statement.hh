@@ -834,9 +834,45 @@ class StmComment : public Expression<StmComment> {
 };
 
 //! Variant of available statements.
-using Stm = std::variant<StmRule, StmTheory, StmOptimize, StmWeakConstraint, StmShow, StmShowNothing, StmShowSig,
-                         StmProject, StmProjectSig, StmDefined, StmExternal, StmEdge, StmHeuristic, StmScript,
-                         StmInclude, StmProgram, StmConst, StmParts, StmComment>;
+//!
+//! This class derives from std::variant so that it can be forward declared
+//! and its special member functions and comparisons are instantiated only
+//! once in variant.cc. It can be used like a std::variant with std::visit,
+//! std::get, std::get_if, and std::holds_alternative.
+class Stm : public std::variant<StmRule, StmTheory, StmOptimize, StmWeakConstraint, StmShow, StmShowNothing, StmShowSig,
+                                StmProject, StmProjectSig, StmDefined, StmExternal, StmEdge, StmHeuristic, StmScript,
+                                StmInclude, StmProgram, StmConst, StmParts, StmComment> {
+  public:
+    //! The underlying variant type.
+    using Base = std::variant<StmRule, StmTheory, StmOptimize, StmWeakConstraint, StmShow, StmShowNothing, StmShowSig,
+                              StmProject, StmProjectSig, StmDefined, StmExternal, StmEdge, StmHeuristic, StmScript,
+                              StmInclude, StmProgram, StmConst, StmParts, StmComment>;
+
+    using Base::Base;
+    using Base::operator=;
+
+    //! Copy construct.
+    Stm(Stm const &other);
+    //! Move construct.
+    Stm(Stm &&other) noexcept;
+    //! Copy assign.
+    auto operator=(Stm const &other) -> Stm &;
+    //! Move assign.
+    auto operator=(Stm &&other) noexcept -> Stm &;
+    //! Destroy.
+    ~Stm();
+
+    //! Get the underlying variant.
+    [[nodiscard]] auto base() const -> Base const & { return *this; }
+
+    //! Compute a hash.
+    [[nodiscard]] auto hash() const -> size_t;
+
+    //! Compare for equality.
+    friend auto operator==(Stm const &a, Stm const &b) -> bool;
+    //! Compare.
+    friend auto operator<=>(Stm const &a, Stm const &b) -> std::strong_ordering;
+};
 //! A vector of statements.
 using StmVec = std::vector<Stm>;
 

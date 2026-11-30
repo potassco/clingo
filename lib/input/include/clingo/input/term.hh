@@ -44,8 +44,9 @@ using SharedSig = std::tuple<SharedString, size_t, bool>;
 using SharedSigSet = Util::ordered_set<SharedSig>;
 
 //! Variant holding the different term types.
-using Term =
-    std::variant<TermVariable, TermSymbol, TermTuple, TermFunction, TermAbs, TermUnary, TermBinary, TermFormatString>;
+//!
+//! See the definition below.
+class Term;
 
 //! A vector of terms.
 using TermArray = Util::immutable_array<Term>;
@@ -388,6 +389,45 @@ class TermBinary : public RecursiveExpression<TermBinary> {
     Util::immutable_value<Term> lhs_;
     Util::immutable_value<Term> rhs_;
     BinaryOperator op_;
+};
+
+//! Variant holding the different term types.
+//!
+//! This class derives from std::variant so that it can be forward declared
+//! and its special member functions and comparisons are instantiated only
+//! once in variant.cc. It can be used like a std::variant with std::visit,
+//! std::get, std::get_if, and std::holds_alternative.
+class Term : public std::variant<TermVariable, TermSymbol, TermTuple, TermFunction, TermAbs, TermUnary, TermBinary,
+                                 TermFormatString> {
+  public:
+    //! The underlying variant type.
+    using Base = std::variant<TermVariable, TermSymbol, TermTuple, TermFunction, TermAbs, TermUnary, TermBinary,
+                              TermFormatString>;
+
+    using Base::Base;
+    using Base::operator=;
+
+    //! Copy construct.
+    Term(Term const &other);
+    //! Move construct.
+    Term(Term &&other) noexcept;
+    //! Copy assign.
+    auto operator=(Term const &other) -> Term &;
+    //! Move assign.
+    auto operator=(Term &&other) noexcept -> Term &;
+    //! Destroy.
+    ~Term();
+
+    //! Get the underlying variant.
+    [[nodiscard]] auto base() const -> Base const & { return *this; }
+
+    //! Compute a hash.
+    [[nodiscard]] auto hash() const -> size_t;
+
+    //! Compare for equality.
+    friend auto operator==(Term const &a, Term const &b) -> bool;
+    //! Compare.
+    friend auto operator<=>(Term const &a, Term const &b) -> std::strong_ordering;
 };
 
 //! @}
