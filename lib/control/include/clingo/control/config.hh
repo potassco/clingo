@@ -1,5 +1,7 @@
 #pragma once
 
+#include <clingo/control/fwd.hh>
+
 #include <clingo/util/enum.hh>
 #include <clingo/util/print.hh>
 
@@ -11,11 +13,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-// NOTE: forward declaration to avoid including the clasp options in this header
-namespace Clasp::Cli {
-class ClaspCliConfig;
-} // namespace Clasp::Cli
 
 namespace CppClingo::Control {
 

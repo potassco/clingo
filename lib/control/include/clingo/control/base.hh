@@ -1,5 +1,7 @@
 #pragma once
 
+#include <clingo/control/fwd.hh>
+
 #include <clingo/ground/base.hh>
 
 #include <clingo/core/backend.hh>

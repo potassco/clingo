@@ -1,9 +1,11 @@
 #pragma once
 
+#include <clingo/control/fwd.hh>
 #include <clingo/control/options.hh>
 
 #include <clingo/input/program.hh>
 
+#include <clingo/ground/fwd.hh>
 #include <clingo/ground/profile.hh>
 #include <clingo/ground/script.hh>
 
@@ -17,11 +19,6 @@
 #include <ostream>
 #include <span>
 #include <string_view>
-
-// NOTE: forward declaration to avoid including the atom bases in this header
-namespace CppClingo::Ground {
-class Bases;
-} // namespace CppClingo::Ground
 
 namespace CppClingo::Control {
 

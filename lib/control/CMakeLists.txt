@@ -6,6 +6,7 @@ set(header-group-clingo-control
     "include/clingo/control/condlit.hh"
     "include/clingo/control/config.hh"
     "include/clingo/control/context.hh"
+    "include/clingo/control/fwd.hh"
     "include/clingo/control/grounder.hh"
     "include/clingo/control/literal.hh"
     "include/clingo/control/options.hh"

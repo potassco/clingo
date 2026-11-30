@@ -2,6 +2,7 @@
 set(ide_header_group "Header Files")
 set(header-group-clingo-output
     "include/clingo/output/backend.hh"
+    "include/clingo/output/fwd.hh"
     "include/clingo/output/text.hh")
 source_group("${ide_header_group}\\clingo\\output" FILES ${header-group-clingo-output})
 set(header

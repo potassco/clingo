@@ -1,3 +1,7 @@
+#pragma once
+
+#include <clingo/output/fwd.hh>
+
 #include <clingo/core/backend.hh>
 #include <clingo/core/output.hh>
 

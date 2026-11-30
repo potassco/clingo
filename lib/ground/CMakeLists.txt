@@ -6,6 +6,7 @@ set(header-group-clingo-ground
     "include/clingo/ground/body_aggregate.hh"
     "include/clingo/ground/condlit.hh"
     "include/clingo/ground/disjunction.hh"
+    "include/clingo/ground/fwd.hh"
     "include/clingo/ground/head_aggregate.hh"
     "include/clingo/ground/instantiator.hh"
     "include/clingo/ground/literal.hh"

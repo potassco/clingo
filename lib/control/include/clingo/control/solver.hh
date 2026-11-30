@@ -1,6 +1,7 @@
 #pragma once
 
 #include <clingo/control/config.hh>
+#include <clingo/control/fwd.hh>
 #include <clingo/control/options.hh>
 #include <clingo/control/script.hh>
 #include <clingo/control/solve.hh>
@@ -8,6 +9,8 @@
 #include <clingo/input/options.hh>
 
 #include <clingo/ground/profile.hh>
+
+#include <clingo/output/fwd.hh>
 
 #include <clingo/core/backend.hh>
 #include <clingo/core/core.hh>
@@ -25,23 +28,10 @@
 #include <memory>
 #include <span>
 
-// NOTE: forward declaration to avoid including the clasp facade in this header
-namespace Clasp {
-class ClaspFacade;
-} // namespace Clasp
-
-// NOTE: forward declaration to avoid including the output backend in this header
-namespace CppClingo::Output {
-class TheoryData;
-} // namespace CppClingo::Output
-
 namespace CppClingo::Control {
 
 //! @addtogroup control
 //! @{
-
-// NOTE: forward declaration to avoid including the atom bases in this header
-class BaseView;
 
 //! Object to provide access to the backend.
 //!
@@ -104,8 +94,6 @@ class Grounded : public Clasp::Event {
     //! The program parts that have been grounded.
     std::span<Input::ProgramParamVec::value_type const> params;
 };
-
-class Grounder;
 
 //! This callback interface provides grounding events.
 //!

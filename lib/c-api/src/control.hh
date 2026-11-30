@@ -2,6 +2,7 @@
 
 #include "lib.hh"
 
+#include <clingo/control/fwd.hh>
 #include <clingo/control/solver.hh>
 
 #include <clingo/core/symbol.hh>
@@ -49,11 +50,6 @@ class SymbolTable {
 };
 
 } // namespace CppClingo::CAPI
-
-// NOTE: forward declaration to avoid including the clasp facade in this header
-namespace Clasp {
-class ClaspConfig;
-} // namespace Clasp
 
 struct clingo_control {
     //! Construct a control object that is bound later.

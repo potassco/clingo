@@ -1,5 +1,6 @@
 #pragma once
 
+#include <clingo/ground/fwd.hh>
 #include <clingo/ground/instantiator.hh>
 #include <clingo/ground/term.hh>
 
