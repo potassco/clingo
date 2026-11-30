@@ -35,7 +35,7 @@ auto cont_disjunction(ParserState &state, HdLitDisjunctionElement elem) -> std::
             if (!cond->empty()) {
                 loc += location(cond->back()).end();
             }
-            elems.emplace_back(CondLit{std::move(loc), *std::move(lit), *std::move(cond)});
+            elems.emplace_back(CondLit{loc, *std::move(lit), *std::move(cond)});
         } else {
             // append a plain literal
             elems.emplace_back(*std::move(lit));
@@ -43,7 +43,7 @@ auto cont_disjunction(ParserState &state, HdLitDisjunctionElement elem) -> std::
     }
     // assemble the disjunction from the elements
     auto loc = location(elems.front()) + location(elems.back());
-    return HdLitDisjunction{std::move(loc), std::move(elems)};
+    return HdLitDisjunction{loc, std::move(elems)};
 }
 
 //! Continue parsing a disjunction.
@@ -56,7 +56,7 @@ auto cont_disjunction(ParserState &state, Lit lit) -> std::optional<HdLit> {
                                               TokenType::bar, TokenType::end, TokenType::if_)) {
             auto loc = location(lit).begin() + (cond->empty() ? end : location(cond->back()).end());
             // continue parsing with the just parsed disjunction element
-            return cont_disjunction(state, CondLit{std::move(loc), std::move(lit), *std::move(cond)});
+            return cont_disjunction(state, CondLit{loc, std::move(lit), *std::move(cond)});
         }
         return std::nullopt;
     }
@@ -80,7 +80,7 @@ auto parse_hd_aggr_elem(ParserState &state) -> std::optional<HdLitAggregateEleme
             // handle the empty condition
             if (state.token() != TokenType::colon) {
                 loc += location(*lit);
-                return HdLitAggregateElement{std::move(loc), *std::move(tuple), *std::move(lit), {}};
+                return HdLitAggregateElement{loc, *std::move(tuple), *std::move(lit), {}};
             }
             loc += state.cursor_pos();
             // consume the colon
@@ -90,7 +90,7 @@ auto parse_hd_aggr_elem(ParserState &state) -> std::optional<HdLitAggregateEleme
                 if (!cond->empty()) {
                     loc += location(cond->back());
                 }
-                return HdLitAggregateElement{std::move(loc), *std::move(tuple), *std::move(lit), *std::move(cond)};
+                return HdLitAggregateElement{loc, *std::move(tuple), *std::move(lit), *std::move(cond)};
             }
         }
     }
@@ -110,8 +110,7 @@ auto cont_hd_aggregate(ParserState &state, Position pos, LGuard lguard, Aggregat
                 end = location((*rguard)->second).end();
             }
             // assemble the aggregate
-            return HdLitAggregate{std::move(pos) + std::move(end), std::move(lguard), fun, *std::move(elems),
-                                  *std::move(rguard)};
+            return HdLitAggregate{pos + end, std::move(lguard), fun, *std::move(elems), *std::move(rguard)};
         }
     }
     return std::nullopt;
@@ -121,7 +120,7 @@ auto cont_hd_aggregate(ParserState &state, Position pos, LGuard lguard, Aggregat
 auto cont_hd_set_aggregate(ParserState &state, Position pos, LGuard lguard) -> std::optional<HdLit> {
     // parse the elements
     if (auto elems = state.delimited(TokenType::lbrace, parse_set_aggr_elem, TokenType::sem, TokenType::rbrace)) {
-        auto loc = std::move(pos) + state.cursor_pos();
+        auto loc = pos + state.cursor_pos();
         // consume the closing brace
         state.consume();
         // parse the optional guard
@@ -129,7 +128,7 @@ auto cont_hd_set_aggregate(ParserState &state, Position pos, LGuard lguard) -> s
             if (*rguard) {
                 loc += location((*rguard)->second);
             }
-            return HdLitSetAggregate{std::move(loc), std::move(lguard), *std::move(elems), *std::move(rguard)};
+            return HdLitSetAggregate{loc, std::move(lguard), *std::move(elems), *std::move(rguard)};
         }
     }
     return std::nullopt;
@@ -144,7 +143,7 @@ auto parse_head_literal(ParserState &state) -> std::optional<HdLit> {
     // only literals in disjunction can have signs
     if (sign != Sign::none) {
         if (auto term = parse_term(state)) {
-            if (auto lit = cont_literal(state, std::move(pos), sign, *std::move(term))) {
+            if (auto lit = cont_literal(state, pos, sign, *std::move(term))) {
                 return cont_disjunction(state, *std::move(lit));
             }
         }
@@ -178,13 +177,13 @@ auto parse_head_literal(ParserState &state) -> std::optional<HdLit> {
                 return cont_hd_set_aggregate(state, pos, LGuard{std::in_place, *std::move(term), *rel});
             }
             // handle comparison literals
-            if (auto lit = cont_literal(state, std::move(pos), Sign::none, *std::move(term), *rel)) {
+            if (auto lit = cont_literal(state, pos, Sign::none, *std::move(term), *rel)) {
                 return cont_disjunction(state, *std::move(lit));
             }
             return std::nullopt;
         }
         // handle symbolic literals/conjunctions
-        if (auto lit = cont_literal(state, std::move(pos), Sign::none, *std::move(term))) {
+        if (auto lit = cont_literal(state, pos, Sign::none, *std::move(term))) {
             return cont_disjunction(state, *std::move(lit));
         }
         return std::nullopt;
@@ -192,7 +191,7 @@ auto parse_head_literal(ParserState &state) -> std::optional<HdLit> {
 
     // handle Boolean literals
     if (state.token() == TokenType::true_ || state.token() == TokenType::false_) {
-        if (auto lit = cont_literal(state, std::move(pos), Sign::none)) {
+        if (auto lit = cont_literal(state, pos, Sign::none)) {
             return cont_disjunction(state, *std::move(lit));
         }
         return std::nullopt;

@@ -233,8 +233,7 @@ auto cont_fstr_field(ParserState &state) -> bool {
     auto start =
         !str.fields.empty() ? location(str.fields.back()).end() : Position{state.file(), str.line, str.column + 2};
     if (state.token() == TokenType::rbrace) {
-        str.fields.emplace_back(
-            FormatFieldExpression{std::move(start) + state.cursor_pos(), std::move(term), FormatSpec{}});
+        str.fields.emplace_back(FormatFieldExpression{start + state.cursor_pos(), std::move(term), FormatSpec{}});
         state.consume(Condition::fstring);
     } else {
         // NOTE: We unconsume the last token here to lex it differently.
@@ -250,7 +249,7 @@ auto cont_fstr_field(ParserState &state) -> bool {
                 return state.expected(TokenType::rbrace);
             }
             str.fields.emplace_back(
-                FormatFieldExpression{std::move(start) + state.cursor_pos(), std::move(term), *std::move(spec)});
+                FormatFieldExpression{start + state.cursor_pos(), std::move(term), *std::move(spec)});
             state.consume(Condition::fstring);
         } else {
             return state.expected(TokenType::fstring_spec);
@@ -276,7 +275,7 @@ auto cont_abs_args(ParserState &state) -> bool {
         auto loc = Location{Position{state.file(), abs.line, abs.column},
                             Position{state.file(), state.cursor_line(), state.cursor_column()}};
         auto args = std::move(abs.args);
-        state.replace_value<Term>(std::in_place_type<TermAbs>, std::move(loc), std::move(args));
+        state.replace_value<Term>(std::in_place_type<TermAbs>, loc, std::move(args));
         state.consume();
         cont_expr(state);
         return true;
@@ -483,11 +482,10 @@ auto cont_fun(ParserState &state) -> bool {
         auto loc = Location{Position{state.file(), line, column},
                             Position{state.file(), state.cursor_line(), state.cursor_column()}};
         if (ext) {
-            state.push_value<Term>(std::in_place_type<TermFunction>, std::move(loc), name,
+            state.push_value<Term>(std::in_place_type<TermFunction>, loc, name,
                                    Util::make_immutable_array<ArgumentTuple>(ArgumentTuple{{}}), true);
         } else {
-            state.push_value<Term>(std::in_place_type<TermSymbol>, std::move(loc),
-                                   state.store().fun_ref(name, {}, false));
+            state.push_value<Term>(std::in_place_type<TermSymbol>, loc, state.store().fun_ref(name, {}, false));
         }
         cont_expr(state);
     }

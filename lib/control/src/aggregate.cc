@@ -143,7 +143,7 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::P
             }
         };
         // append element
-        elems.emplace_back(std::move(tuple), std::move(head), std::move(loc), std::move(cond));
+        elems.emplace_back(std::move(tuple), std::move(head), loc, std::move(cond));
     }
     auto fun = pos ? AggregateFunction::sump : lit.fun();
     // Note that this slightly increases the required storage for count
@@ -187,8 +187,8 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::P
                     &node->add_child(std::make_unique<Ground::ProfileNodeExpression<Input::HdLitAggregate>>(lit));
             }
             cond.emplace_back(std::make_unique<Ground::LitHdAggr>(state));
-            ctx.gcomp().add(std::make_unique<Ground::StmHdAggrElem>(state, std::move(head), std::move(loc),
-                                                                    std::move(tuple), std::move(cond), node_lit));
+            ctx.gcomp().add(std::make_unique<Ground::StmHdAggrElem>(state, std::move(head), loc, std::move(tuple),
+                                                                    std::move(cond), node_lit));
         }
     };
 
@@ -258,7 +258,7 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
             }
         };
         has_cond = has_cond || !cond.empty();
-        elems.emplace_back(std::move(loc), std::move(tuple), std::move(cond));
+        elems.emplace_back(loc, std::move(tuple), std::move(cond));
     }
     auto fun = pos ? AggregateFunction::sump : lit.fun();
     // Note that this slightly increases the required storage for count

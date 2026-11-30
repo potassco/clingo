@@ -108,7 +108,7 @@ void cont_fun(ParserState &state, StringVec ops) {
     // handle identifier
     if (state.token() != TokenType::lpar) {
         auto &val = state.top_value<TyTerm>();
-        val.elems.emplace_back(ops, TheoryTermSymbol{std::move(loc), state.store().fun_ref(name, {}, false)});
+        val.elems.emplace_back(ops, TheoryTermSymbol{loc, state.store().fun_ref(name, {}, false)});
         cont_expr(state);
         return;
     }
@@ -165,14 +165,14 @@ auto parse_theory_element(ParserState &state) -> std::optional<TheoryElement> {
         auto sc = set_condition{state, Condition::normal, Condition::theory};
         auto loc = tuple->empty() ? state.loc() : location(tuple->front()) + location(tuple->back());
         if (state.token() != TokenType::colon) {
-            return TheoryElement{std::move(loc), *std::move(tuple), {}};
+            return TheoryElement{loc, *std::move(tuple), {}};
         }
         state.consume();
         if (auto cond = state.separated_until(parse_literal, TokenType::comma, TokenType::sem, TokenType::rbrace)) {
             if (!cond->empty()) {
                 loc += location(cond->back());
             }
-            return TheoryElement{std::move(loc), *std::move(tuple), *std::move(cond)};
+            return TheoryElement{loc, *std::move(tuple), *std::move(cond)};
         }
     }
     return std::nullopt;
@@ -340,7 +340,7 @@ auto parse_theory_atom(ParserState &state)
         }
     }
 
-    return std::make_tuple(std::move(name), std::move(elems), std::move(rguard), std::move(end));
+    return std::make_tuple(std::move(name), std::move(elems), std::move(rguard), end);
 }
 
 } // namespace CppClingo::Input::Parse

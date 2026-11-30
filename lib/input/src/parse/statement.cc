@@ -136,7 +136,7 @@ auto parse_show(ParserState &state) -> std::optional<Stm> {
     auto loc = state.loc();
     state.consume();
     if (state.branch(TokenType::dot)) {
-        return StmShowNothing{std::move(loc)};
+        return StmShowNothing{loc};
     }
     if (auto term = parse_term(state)) {
         if (state.token() == TokenType::dot) {
@@ -164,7 +164,7 @@ auto parse_show(ParserState &state) -> std::optional<Stm> {
                     state.mark_stms();
                     state.consume();
                 }
-                return StmShowSig{std::move(loc), sign, name, arity, value};
+                return StmShowSig{loc, sign, name, arity, value};
             }
             return StmShow{state.loc(), *std::move(term), {}};
         }
@@ -173,7 +173,7 @@ auto parse_show(ParserState &state) -> std::optional<Stm> {
             if (auto body = parse_body(state)) {
                 loc += state.cursor_pos();
                 state.consume();
-                return StmShow{std::move(loc), *std::move(term), *std::move(body)};
+                return StmShow{loc, *std::move(term), *std::move(body)};
             }
         } else {
             return state.expected<std::nullopt>(TokenType::dot, TokenType::colon);
@@ -198,7 +198,7 @@ auto parse_optimize(ParserState &state) -> std::optional<Stm> {
         // consume dot
         state.mark_stms();
         state.consume();
-        return StmOptimize{std::move(loc), min ? OptimizeType::minimize : OptimizeType::maximize, *std::move(elems)};
+        return StmOptimize{loc, min ? OptimizeType::minimize : OptimizeType::maximize, *std::move(elems)};
     }
     return std::nullopt;
 }
@@ -224,7 +224,7 @@ auto parse_weak(ParserState &state) -> std::optional<Stm> {
                     // consume rbrack
                     state.mark_stms();
                     state.consume();
-                    return StmWeakConstraint{std::move(loc), *std::move(body),
+                    return StmWeakConstraint{loc, *std::move(body),
                                              OptimizeTuple{*std::move(weight), *std::move(prio), *std::move(terms)}};
                 }
             }
@@ -242,7 +242,7 @@ auto parse_constraint(ParserState &state) -> std::optional<Stm> {
         loc += state.cursor_pos();
         // consume dot
         state.consume();
-        return StmRule{std::move(loc), HdLit{std::in_place_type<HdLitSimple>, LitBool{state.loc(), Sign::none, false}},
+        return StmRule{loc, HdLit{std::in_place_type<HdLitSimple>, LitBool{state.loc(), Sign::none, false}},
                        *std::move(body)};
     }
     return std::nullopt;
@@ -257,7 +257,7 @@ auto parse_rule(ParserState &state) -> std::optional<Stm> {
             // consume dot
             state.mark_stms();
             state.consume();
-            return StmRule{std::move(loc), *std::move(hd), *std::move(body)};
+            return StmRule{loc, *std::move(hd), *std::move(body)};
         }
     }
     return std::nullopt;
@@ -290,7 +290,7 @@ auto parse_defined(ParserState &state) -> std::optional<Stm> {
         // consume dot
         state.mark_stms();
         state.consume();
-        return StmDefined{std::move(loc), sign, name, *arity};
+        return StmDefined{loc, sign, name, *arity};
     }
     return std::nullopt;
 }
@@ -346,9 +346,9 @@ auto parse_project(ParserState &state) -> std::optional<Stm> {
         loc_sign += state.cursor_pos();
         loc_atom += loc_sign;
         state.consume();
-        atom.emplace(std::in_place_type<TermFunction>, std::move(loc_atom), name, *std::move(args), false);
+        atom.emplace(std::in_place_type<TermFunction>, loc_atom, name, *std::move(args), false);
         if (sign) {
-            atom = Term{std::in_place_type<TermUnary>, std::move(loc_sign), UnaryOperator::minus, *std::move(atom)};
+            atom = Term{std::in_place_type<TermUnary>, loc_sign, UnaryOperator::minus, *std::move(atom)};
         }
     } else {
         atom.emplace(std::in_place_type<TermSymbol>, loc_sign, state.store().fun_ref(name, {}, sign));
@@ -389,7 +389,7 @@ auto parse_edge(ParserState &state) -> std::optional<Stm> {
             // consume dot
             state.mark_stms();
             state.consume();
-            return StmEdge{std::move(loc), *std::move(edges), *std::move(body)};
+            return StmEdge{loc, *std::move(edges), *std::move(body)};
         }
     }
     return std::nullopt;
@@ -419,9 +419,9 @@ auto parse_atom(ParserState &state) -> std::optional<Term> {
             // consume closing paren
             state.consume();
             auto atom = std::optional<Term>{};
-            atom.emplace(std::in_place_type<TermFunction>, std::move(loc_atom), name, *std::move(args), false);
+            atom.emplace(std::in_place_type<TermFunction>, loc_atom, name, *std::move(args), false);
             if (sign) {
-                atom = Term{std::in_place_type<TermUnary>, std::move(loc_sign), UnaryOperator::minus, *std::move(atom)};
+                atom = Term{std::in_place_type<TermUnary>, loc_sign, UnaryOperator::minus, *std::move(atom)};
             }
             return atom;
         }
@@ -452,8 +452,12 @@ auto parse_heuristic(ParserState &state) -> std::optional<Stm> {
                                     loc += location(*type);
                                     state.mark_stms();
                                     state.consume();
-                                    return StmHeuristic{std::move(loc),     *std::move(atom), *std::move(body),
-                                                        *std::move(weight), *std::move(prio), *std::move(type)};
+                                    return StmHeuristic{loc,
+                                                        *std::move(atom),
+                                                        *std::move(body),
+                                                        *std::move(weight),
+                                                        *std::move(prio),
+                                                        *std::move(type)};
                                 }
                             }
                         }
@@ -483,11 +487,11 @@ auto parse_external(ParserState &state) -> std::optional<Stm> {
                         loc += location(*type);
                         state.mark_stms();
                         state.consume();
-                        return StmExternal{std::move(loc), *std::move(atom), *std::move(body), std::move(type)};
+                        return StmExternal{loc, *std::move(atom), *std::move(body), std::move(type)};
                     }
                 }
             } else {
-                return StmExternal{std::move(loc), *std::move(atom), *std::move(body)};
+                return StmExternal{loc, *std::move(atom), *std::move(body)};
             }
         }
     }
@@ -521,7 +525,7 @@ auto parse_script(ParserState &state) -> std::optional<Stm> {
                             // consume dot
                             state.mark_stms();
                             state.consume();
-                            return StmScript{std::move(loc), type, value};
+                            return StmScript{loc, type, value};
                         }
                     }
                 }
@@ -544,7 +548,7 @@ auto parse_include(ParserState &state) -> std::optional<Stm> {
             loc += state.cursor_pos();
             state.mark_stms();
             state.consume();
-            return StmInclude{std::move(loc), sys ? IncludeType::system : IncludeType::inbuild, value};
+            return StmInclude{loc, sys ? IncludeType::system : IncludeType::inbuild, value};
         }
     }
     return std::nullopt;
@@ -584,7 +588,7 @@ auto parse_program(ParserState &state) -> std::optional<Stm> {
                 loc += state.cursor_pos();
                 state.mark_stms();
                 state.consume();
-                return StmProgram{std::move(loc), name, *args};
+                return StmProgram{loc, name, *args};
             }
         }
     }
@@ -630,7 +634,7 @@ auto parse_const(ParserState &state) -> std::optional<Stm> {
                     state.mark_stms();
                     state.consume();
                     if (auto type = parse_option_value_type(state, loc)) {
-                        return StmConst{std::move(loc), *type, name, *std::move(term)};
+                        return StmConst{loc, *type, name, *std::move(term)};
                     }
                 }
             }
@@ -732,7 +736,7 @@ auto parse_term_def(ParserState &state) -> std::optional<TheoryTermDefinition> {
     if (auto op_defs = state.delimited(TokenType::lbrace, parse_op_def, TokenType::sem, TokenType::rbrace)) {
         loc += state.cursor_pos();
         state.consume();
-        return TheoryTermDefinition{std::move(loc), name, *std::move(op_defs)};
+        return TheoryTermDefinition{loc, name, *std::move(op_defs)};
     }
     return std::nullopt;
 }
@@ -854,7 +858,7 @@ auto parse_theory(ParserState &state) -> std::optional<Stm> {
                         loc += state.cursor_pos();
                         state.mark_stms();
                         state.consume();
-                        return StmTheory{std::move(loc), name, *std::move(term_defs), *std::move(atom_defs)};
+                        return StmTheory{loc, name, *std::move(term_defs), *std::move(atom_defs)};
                     }
                 }
             }

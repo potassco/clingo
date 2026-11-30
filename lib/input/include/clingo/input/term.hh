@@ -58,7 +58,7 @@ class Projection : public Expression<Projection> {
     static constexpr auto attributes() { return Util::Record::Attributes{a_loc = &Projection::loc_}; }
 
     //! Construct a projection indicator.
-    explicit Projection(Location loc) : loc_{std::move(loc)} {}
+    explicit Projection(Location loc) : loc_{loc} {}
     //! The location of the projected position.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
 
@@ -103,7 +103,7 @@ class TermVariable : public Expression<TermVariable> {
 
     //! Construct a variable.
     explicit TermVariable(Location loc, String name, bool is_anonymous = false)
-        : loc_{std::move(loc)}, name_{name}, anonymous_{is_anonymous} {}
+        : loc_{loc}, name_{name}, anonymous_{is_anonymous} {}
 
     //! The location of the variable.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
@@ -129,7 +129,7 @@ class TermSymbol : public Expression<TermSymbol> {
     }
 
     //! Construct term with the given symbol.
-    explicit TermSymbol(Location loc, Symbol value) : loc_{std::move(loc)}, value_{value} {}
+    explicit TermSymbol(Location loc, Symbol value) : loc_{loc}, value_{value} {}
 
     //! The location of the symbol.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
@@ -174,7 +174,7 @@ class FormatFieldExpression : public RecursiveExpression<FormatFieldExpression> 
 class FormatFieldLiteral : public Expression<FormatFieldLiteral> {
   public:
     //! Construct a format field with a string value.
-    explicit FormatFieldLiteral(Location loc, SharedString value) : loc_{std::move(loc)}, value_{std::move(value)} {}
+    explicit FormatFieldLiteral(Location loc, SharedString value) : loc_{loc}, value_{std::move(value)} {}
 
     //! The record attributes.
     static constexpr auto attributes() {
@@ -206,7 +206,7 @@ class TermFormatString : public Expression<TermFormatString> {
     }
 
     //! Construct a projection indicator.
-    explicit TermFormatString(Location loc, FormatFieldArray elems) : loc_{std::move(loc)}, elems_{std::move(elems)} {}
+    explicit TermFormatString(Location loc, FormatFieldArray elems) : loc_{loc}, elems_{std::move(elems)} {}
     //! The location of the projected position.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
     //! The associated fields.
@@ -429,7 +429,7 @@ class Term : public std::variant<TermVariable, TermSymbol, TermTuple, TermFuncti
 // FormatField
 
 inline FormatFieldExpression::FormatFieldExpression(Location loc, Util::immutable_value<Term> lhs, FormatSpec rhs)
-    : loc_{std::move(loc)}, lhs_{std::move(lhs)}, rhs_{std::move(rhs)} {
+    : loc_{loc}, lhs_{std::move(lhs)}, rhs_{std::move(rhs)} {
     Util::OutputBuffer out;
     out << rhs_;
     rhs_str_ = out.str();
@@ -458,7 +458,7 @@ inline auto operator<=>(ArgumentTuple const &a, ArgumentTuple const &b) -> std::
 
 // TermTuple
 
-inline TermTuple::TermTuple(Location loc, TupleElementArray pool) : loc_{std::move(loc)}, pool_{std::move(pool)} {
+inline TermTuple::TermTuple(Location loc, TupleElementArray pool) : loc_{loc}, pool_{std::move(pool)} {
 }
 
 inline auto operator==(TermTuple const &a, TermTuple const &b) -> bool {
@@ -472,7 +472,7 @@ inline auto operator<=>(TermTuple const &a, TermTuple const &b) -> std::strong_o
 // TermFunction
 
 inline TermFunction::TermFunction(Location loc, String name, PoolArray pool, bool external)
-    : loc_{std::move(loc)}, name_(name), pool_{std::move(pool)}, external_{external} {
+    : loc_{loc}, name_(name), pool_{std::move(pool)}, external_{external} {
 }
 
 inline auto operator==(TermFunction const &a, TermFunction const &b) -> bool {
@@ -485,7 +485,7 @@ inline auto operator<=>(TermFunction const &a, TermFunction const &b) -> std::st
 
 // TermAbs
 
-inline TermAbs::TermAbs(Location loc, TermArray pool) : loc_{std::move(loc)}, pool_{std::move(pool)} {
+inline TermAbs::TermAbs(Location loc, TermArray pool) : loc_{loc}, pool_{std::move(pool)} {
 }
 
 inline auto operator==(TermAbs const &a, TermAbs const &b) -> bool {
@@ -499,7 +499,7 @@ inline auto operator<=>(TermAbs const &a, TermAbs const &b) -> std::strong_order
 // TermUnary
 
 inline TermUnary::TermUnary(Location loc, UnaryOperator op, Util::immutable_value<Term> rhs)
-    : loc_{std::move(loc)}, op_{op}, rhs_{std::move(rhs)} {
+    : loc_{loc}, op_{op}, rhs_{std::move(rhs)} {
 }
 
 inline auto operator==(TermUnary const &a, TermUnary const &b) -> bool {
@@ -514,7 +514,7 @@ inline auto operator<=>(TermUnary const &a, TermUnary const &b) -> std::strong_o
 
 inline TermBinary::TermBinary(Location loc, Util::immutable_value<Term> lhs, BinaryOperator op,
                               Util::immutable_value<Term> rhs)
-    : loc_{std::move(loc)}, lhs_{std::move(lhs)}, rhs_{std::move(rhs)}, op_{op} {
+    : loc_{loc}, lhs_{std::move(lhs)}, rhs_{std::move(rhs)}, op_{op} {
 }
 
 inline auto operator==(TermBinary const &a, TermBinary const &b) -> bool {

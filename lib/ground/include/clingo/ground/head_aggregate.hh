@@ -284,7 +284,7 @@ class StmHdAggrElem : public Stm {
     //! Construct the statement.
     StmHdAggrElem(StateHdAggr &state, std::optional<std::pair<UTerm, AtomBase *>> head, Location loc_weight,
                   UTermVec tuple, ULitVec body, ProfileNodeInternal *profile)
-        : loc_weight_{std::move(loc_weight)}, state_{&state}, head_{head ? std::move(head->first) : nullptr},
+        : loc_weight_{loc_weight}, state_{&state}, head_{head ? std::move(head->first) : nullptr},
           base_{head ? head->second : nullptr}, tuple_{std::move(tuple)}, body_{std::move(body)}, profile_{profile} {}
 
   private:

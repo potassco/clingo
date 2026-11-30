@@ -276,7 +276,7 @@ class TermLinear : public Term {
   public:
     //! Construct the term.
     TermLinear(Location loc, Number m, size_t var, Number n)
-        : loc_{std::move(loc)}, m_{std::move(m)}, n_{std::move(n)}, var_{var} {
+        : loc_{loc}, m_{std::move(m)}, n_{std::move(n)}, var_{var} {
         if (auto sm = m_.as_int(), sn = n_.as_int(); sm.has_value() && sn.has_value() && *sm != 0) {
             small_m_ = *sm;
             small_n_ = *sn;
@@ -324,8 +324,7 @@ enum class UnaryOperator : uint8_t {
 class TermUnary : public Term {
   public:
     //! Construct the term.
-    TermUnary(UnaryOperator op, Location loc_rhs, UTerm rhs)
-        : loc_rhs_{std::move(loc_rhs)}, rhs_{std::move(rhs)}, op_{op} {}
+    TermUnary(UnaryOperator op, Location loc_rhs, UTerm rhs) : loc_rhs_{loc_rhs}, rhs_{std::move(rhs)}, op_{op} {}
 
   private:
     [[nodiscard]] auto do_score(double size, std::vector<bool> const &bound) const -> double override;
@@ -365,8 +364,7 @@ class TermBinary : public Term {
   public:
     //! Construct the term.
     TermBinary(Location loc_lhs, UTerm lhs, BinaryOperator op, Location loc_rhs, UTerm rhs)
-        : loc_lhs_{std::move(loc_lhs)}, loc_rhs_{std::move(loc_rhs)}, lhs_{std::move(lhs)}, rhs_{std::move(rhs)},
-          op_{op} {}
+        : loc_lhs_{loc_lhs}, loc_rhs_{loc_rhs}, lhs_{std::move(lhs)}, rhs_{std::move(rhs)}, op_{op} {}
 
   private:
     [[nodiscard]] auto do_score(double size, std::vector<bool> const &bound) const -> double override;

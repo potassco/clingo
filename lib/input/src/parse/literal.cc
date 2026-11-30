@@ -47,25 +47,24 @@ auto cont_literal(ParserState &state, Position pos, Sign sign, Term term, Relati
             return std::nullopt;
         }
     }
-    return Lit{std::in_place_type<LitComparison>, Location{std::move(pos), state.cursor_pos()}, sign, std::move(term),
+    return Lit{std::in_place_type<LitComparison>, Location{pos, state.cursor_pos()}, sign, std::move(term),
                std::move(guards)};
 }
 
 auto cont_literal(ParserState &state, Position pos, Sign sign, Term term) -> std::optional<Lit> {
     if (auto rel = check_relation(state.token())) {
         state.consume();
-        return cont_literal(state, std::move(pos), sign, std::move(term), *rel);
+        return cont_literal(state, pos, sign, std::move(term), *rel);
     }
     if (is_atom(term)) {
-        return Lit{std::in_place_type<LitSymbolic>, Location{std::move(pos), state.cursor_pos()}, sign,
-                   std::move(term)};
+        return Lit{std::in_place_type<LitSymbolic>, Location{pos, state.cursor_pos()}, sign, std::move(term)};
     }
     return state.expected<std::nullopt>("<relation>");
 }
 
 auto cont_literal(ParserState &state, Position pos, Sign sign) -> std::optional<Lit> {
     if (bool val = state.token() == TokenType::true_; val || state.token() == TokenType::false_) {
-        auto ret = Lit{std::in_place_type<LitBool>, Location{std::move(pos), state.cursor_pos()}, sign, val};
+        auto ret = Lit{std::in_place_type<LitBool>, Location{pos, state.cursor_pos()}, sign, val};
         state.consume();
         return ret;
     }
@@ -74,7 +73,7 @@ auto cont_literal(ParserState &state, Position pos, Sign sign) -> std::optional<
         return state.expected<std::nullopt>(TokenType::true_, TokenType::false_, "<term>");
     }
     if (auto term = parse_term(state); term) {
-        return cont_literal(state, std::move(pos), sign, *std::move(term));
+        return cont_literal(state, pos, sign, *std::move(term));
     }
 
     return std::nullopt;
@@ -95,7 +94,7 @@ auto parse_literal(ParserState &state) -> std::optional<Lit> {
     auto pos = state.token_pos();
     auto sign = parse_sign(state);
 
-    return cont_literal(state, std::move(pos), sign);
+    return cont_literal(state, pos, sign);
 }
 
 } // namespace CppClingo::Input::Parse

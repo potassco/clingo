@@ -175,9 +175,9 @@ class StmWeakConstraint : public Stm {
     //! Construct the statement.
     StmWeakConstraint(Location loc_weight, UTerm weight, std::optional<std::pair<Location, UTerm>> prio, UTermVec terms,
                       ULitVec body, ProfileNodeInternal *node)
-        : loc_weight_{std::move(loc_weight)}, loc_prio_{prio ? std::move(prio->first) : loc_weight_},
-          weight_{std::move(weight)}, prio_{prio ? std::move(prio->second) : nullptr}, terms_{std::move(terms)},
-          body_{std::move(body)}, node_{node} {
+        : loc_weight_{loc_weight}, loc_prio_{prio ? prio->first : loc_weight_}, weight_{std::move(weight)},
+          prio_{prio ? std::move(prio->second) : nullptr}, terms_{std::move(terms)}, body_{std::move(body)},
+          node_{node} {
         init_();
     }
 
@@ -215,8 +215,8 @@ class StmHeuristic : public Stm {
     StmHeuristic(UTerm atom, AtomBase &base, ULitVec body, Location loc_weight, UTerm weight,
                  std::optional<std::pair<Location, UTerm>> prio, Location loc_type, UTerm type,
                  ProfileNodeInternal *node)
-        : loc_weight_{std::move(loc_weight)}, loc_prio_{prio ? std::move(prio->first) : loc_weight_},
-          loc_type_{std::move(loc_type)}, atom_{std::move(atom)}, base_{&base}, weight_{std::move(weight)},
+        : loc_weight_{loc_weight}, loc_prio_{prio ? prio->first : loc_weight_}, loc_type_{loc_type},
+          atom_{std::move(atom)}, base_{&base}, weight_{std::move(weight)},
           prio_{prio ? std::move(prio->second) : nullptr}, type_{std::move(type)}, body_{std::move(body)}, node_{node} {
         init_();
     }

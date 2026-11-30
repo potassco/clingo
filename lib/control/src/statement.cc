@@ -52,7 +52,7 @@ void build_sort(BuildContext &ctx, Input::BdLitSort const &lit, Ground::ProfileN
                 vars_global.emplace(var);
             }
         };
-        elems.emplace_back(std::move(loc), std::move(tuple), std::move(cond));
+        elems.emplace_back(loc, std::move(tuple), std::move(cond));
     }
 
     auto elem_priority = ctx.inc_priority();

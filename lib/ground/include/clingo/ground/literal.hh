@@ -142,7 +142,7 @@ class LitExternal : public Lit {
   public:
     //! Construct the literal.
     LitExternal(ScriptCallback &ctx, Location loc, String name, UTerm lhs, UTermVec args)
-        : ctx_{&ctx}, loc_{std::move(loc)}, name_{name}, lhs_{std::move(lhs)}, args_{std::move(args)} {}
+        : ctx_{&ctx}, loc_{loc}, name_{name}, lhs_{std::move(lhs)}, args_{std::move(args)} {}
 
   private:
     void do_vars(VariableSet &vars, VarSelectMode mode) const override;

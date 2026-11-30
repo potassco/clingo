@@ -48,7 +48,7 @@ class Position {
 class Location {
   public:
     //! Construct a location.
-    Location(Position begin, Position end) : begin_{std::move(begin)}, end_{std::move(end)} {}
+    Location(Position begin, Position end) : begin_{begin}, end_{end} {}
 
     //! The position where the expression starts.
     [[nodiscard]] auto begin() const -> Position const & { return begin_; }
@@ -58,7 +58,7 @@ class Location {
     //! Create a new location from the beginning and end of the given two locations.
     friend auto operator+(Location const &a, Location const &b) -> Location { return {a.begin_, b.end_}; }
     //! Create a new location from the beginning of the location and the position.
-    friend auto operator+(Location const &a, Position b) -> Location { return {a.begin_, std::move(b)}; }
+    friend auto operator+(Location const &a, Position b) -> Location { return {a.begin_, b}; }
     //! Create a new location from the given one optionally adjusting its end position.
     friend auto operator+(Location const &a, std::optional<Position> b) -> Location {
         if (b.has_value()) {
@@ -67,7 +67,7 @@ class Location {
         return a;
     }
     //! Create a new location from the position of the end of the location.
-    friend auto operator+(Position a, Location const &b) -> Location { return {std::move(a), b.end_}; }
+    friend auto operator+(Position a, Location const &b) -> Location { return {a, b.end_}; }
     //! Create a new location from the given one optionally adjusting its start position.
     friend auto operator+(std::optional<Position> a, Location const &b) -> Location {
         if (a) {
@@ -82,7 +82,7 @@ class Location {
     }
     //! See the corresponding + operator.
     friend auto operator+=(Location &a, Position b) -> Location & {
-        a.end_ = std::move(b);
+        a.end_ = b;
         return a;
     }
     //! See the corresponding + operator.
@@ -121,7 +121,7 @@ static_assert(std::is_trivially_copyable_v<Position> && std::is_trivially_copyab
 
 //! Create a location from the given two positions.
 inline auto operator+(Position a, Position b) -> Location {
-    return {std::move(a), std::move(b)};
+    return {a, b};
 }
 
 //! Get the location of an expression.

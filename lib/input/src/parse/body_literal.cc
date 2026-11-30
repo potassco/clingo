@@ -19,7 +19,7 @@ auto cont_conjunction(ParserState &state, Lit lit) -> std::optional<BdLit> {
             if (!cond->empty()) {
                 loc += location(cond->back());
             }
-            return BdLitConjunction{CondLit{std::move(loc), std::move(lit), *std::move(cond)}};
+            return BdLitConjunction{CondLit{loc, std::move(lit), *std::move(cond)}};
         }
         return std::nullopt;
     }
@@ -41,7 +41,7 @@ auto parse_bd_aggr_elem(ParserState &state) -> std::optional<BdLitAggregateEleme
             if (!tuple->empty()) {
                 loc += location(tuple->back());
             }
-            return BdLitAggregateElement{std::move(loc), *std::move(tuple), {}};
+            return BdLitAggregateElement{loc, *std::move(tuple), {}};
         }
         loc += state.cursor_pos();
         // consume the colon
@@ -51,7 +51,7 @@ auto parse_bd_aggr_elem(ParserState &state) -> std::optional<BdLitAggregateEleme
             if (!cond->empty()) {
                 loc += location(cond->back()).end();
             }
-            return BdLitAggregateElement{std::move(loc), *std::move(tuple), *std::move(cond)};
+            return BdLitAggregateElement{loc, *std::move(tuple), *std::move(cond)};
         }
     }
     return std::nullopt;
@@ -60,9 +60,9 @@ auto parse_bd_aggr_elem(ParserState &state) -> std::optional<BdLitAggregateEleme
 //! Continue parsing a sort literal.
 auto cont_bd_sort(ParserState &state, Position pos, Term lhs) -> std::optional<BdLit> {
     if (auto elems = state.delimited(TokenType::lbrace, parse_bd_aggr_elem, TokenType::sem, TokenType::rbrace)) {
-        auto loc = std::move(pos) + state.cursor_pos();
+        auto loc = pos + state.cursor_pos();
         state.consume();
-        return BdLitSort{std::move(loc), std::move(lhs), *std::move(elems)};
+        return BdLitSort{loc, std::move(lhs), *std::move(elems)};
     }
     return std::nullopt;
 }
@@ -72,7 +72,7 @@ auto cont_bd_aggregate(ParserState &state, Position pos, Sign sign, LGuard lguar
     -> std::optional<BdLit> {
     // parse elements
     if (auto elems = state.delimited(TokenType::lbrace, parse_bd_aggr_elem, TokenType::sem, TokenType::rbrace)) {
-        auto loc = std::move(pos) + state.cursor_pos();
+        auto loc = pos + state.cursor_pos();
         // consume rbrace
         state.consume();
         // parse optional right guard
@@ -80,7 +80,7 @@ auto cont_bd_aggregate(ParserState &state, Position pos, Sign sign, LGuard lguar
             if (*rguard) {
                 loc += location((*rguard)->second);
             }
-            return BdLitAggregate{std::move(loc), sign, std::move(lguard), fun, *std::move(elems), *std::move(rguard)};
+            return BdLitAggregate{loc, sign, std::move(lguard), fun, *std::move(elems), *std::move(rguard)};
         }
     }
     return std::nullopt;
@@ -98,8 +98,7 @@ auto cont_bd_set_aggregate(ParserState &state, Position pos, Sign sign, LGuard l
             if (*rguard) {
                 end = location((*rguard)->second).end();
             }
-            return BdLitSetAggregate{std::move(pos) + std::move(end), sign, std::move(lguard), *std::move(elems),
-                                     *std::move(rguard)};
+            return BdLitSetAggregate{pos + end, sign, std::move(lguard), *std::move(elems), *std::move(rguard)};
         }
     }
     return std::nullopt;
@@ -136,7 +135,7 @@ auto parse_set_aggr_elem(ParserState &state) -> std::optional<SetAggregateElemen
         // empty condition
         if (state.token() != TokenType::colon) {
             auto loc = location(*lit);
-            return SetAggregateElement{std::move(loc), *std::move(lit), {}};
+            return SetAggregateElement{loc, *std::move(lit), {}};
         }
         auto loc = location(*lit) + state.cursor_pos();
         // consume colon
@@ -146,7 +145,7 @@ auto parse_set_aggr_elem(ParserState &state) -> std::optional<SetAggregateElemen
             if (!cond->empty()) {
                 loc += location(cond->back());
             }
-            return SetAggregateElement{std::move(loc), *std::move(lit), *std::move(cond)};
+            return SetAggregateElement{loc, *std::move(lit), *std::move(cond)};
         }
     }
     return std::nullopt;
@@ -210,13 +209,13 @@ auto parse_body_literal(ParserState &state) -> std::optional<BdLit> {
                 return cont_bd_set_aggregate(state, pos, sign, LGuard{std::in_place, *std::move(term), *rel});
             }
             // handle comparison literals
-            if (auto lit = cont_literal(state, std::move(pos), sign, *std::move(term), *rel)) {
+            if (auto lit = cont_literal(state, pos, sign, *std::move(term), *rel)) {
                 return cont_conjunction(state, *std::move(lit));
             }
             return std::nullopt;
         }
         // handle symbolic literals/conjunctions
-        if (auto lit = cont_literal(state, std::move(pos), sign, *std::move(term))) {
+        if (auto lit = cont_literal(state, pos, sign, *std::move(term))) {
             return cont_conjunction(state, *std::move(lit));
         }
         return std::nullopt;
@@ -224,7 +223,7 @@ auto parse_body_literal(ParserState &state) -> std::optional<BdLit> {
 
     // handle Boolean literals
     if (state.token() == TokenType::true_ || state.token() == TokenType::false_) {
-        if (auto lit = cont_literal(state, std::move(pos), sign)) {
+        if (auto lit = cont_literal(state, pos, sign)) {
             return cont_conjunction(state, *std::move(lit));
         }
         return std::nullopt;

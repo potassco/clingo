@@ -314,8 +314,8 @@ class StmAssignAggrElem : public Stm {
     //! binding global variables of the aggregate and ensuring safety.
     StmAssignAggrElem(StateAssignAggr &state, Location loc_weight, UTermVec tuple, ULitVec body, size_t num_cond,
                       size_t priority, ProfileNodeInternal *node)
-        : state_{&state}, loc_weight_{std::move(loc_weight)}, tuple_{std::move(tuple)}, body_{std::move(body)},
-          node_{node}, num_cond_{num_cond}, priority_{priority} {}
+        : state_{&state}, loc_weight_{loc_weight}, tuple_{std::move(tuple)}, body_{std::move(body)}, node_{node},
+          num_cond_{num_cond}, priority_{priority} {}
 
     //! Copy constructor.
     StmAssignAggrElem(StmAssignAggrElem const &other)
