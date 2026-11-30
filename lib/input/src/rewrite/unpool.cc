@@ -7,6 +7,7 @@
 #include <clingo/input/rewrite/visit_variables.hh>
 
 #include <clingo/util/optional.hh>
+#include <clingo/util/result.hh>
 #include <clingo/util/type_traits.hh>
 
 #include <algorithm>

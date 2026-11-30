@@ -7,6 +7,8 @@
 #include <clingo/ground/body_aggregate.hh>
 #include <clingo/ground/head_aggregate.hh>
 
+#include <clingo/util/algorithm.hh>
+
 namespace CppClingo::Control {
 
 namespace {

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <utility>
+
 #if __clang__
 #define CLINGO_IGNORE_UNUSED_FUNCTION_B
 #define CLINGO_IGNORE_UNUSED_FUNCTION_E
@@ -40,3 +42,20 @@
 #define CLINGO_IGNORE_UNION_B
 #define CLINGO_IGNORE_UNION_E
 #endif
+
+namespace CppClingo::Util {
+
+#if __cpp_lib_unreachable
+using std::unreachable;
+#else
+//! C++23's std::unreachable.
+[[noreturn]] inline void unreachable() {
+#if defined(_MSC_VER) && !defined(__clang__) // MSVC
+    __assume(false);
+#else                                        // GCC, Clang
+    __builtin_unreachable();
+#endif
+}
+#endif
+
+} // namespace CppClingo::Util

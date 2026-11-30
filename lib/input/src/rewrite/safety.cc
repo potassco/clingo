@@ -5,6 +5,7 @@
 
 #include <clingo/util/algorithm.hh>
 #include <clingo/util/print.hh>
+#include <clingo/util/result.hh>
 #include <clingo/util/type_traits.hh>
 
 namespace CppClingo::Input {

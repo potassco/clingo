@@ -1,5 +1,7 @@
 #pragma once
 
+#include <clingo/util/hash.hh>
+
 #include <atomic>
 #include <compare>
 #include <concepts>
@@ -174,6 +176,16 @@ template <class X, class Y>
         return *lhs <=> *rhs;
     }
     return lhs.has_value() <=> rhs.has_value();
+}
+
+//! Compute the hash of an immutable value.
+//!
+//! @related immutable_value
+template <class T> auto value_hash(immutable_value<T> const &x) -> size_t {
+    if (x) {
+        return value_hash(*x);
+    }
+    return 0;
 }
 
 //! @}

@@ -10,7 +10,7 @@
 #include <clingo/core/core.hh>
 
 #include <clingo/util/enum.hh>
-#include <clingo/util/optional.hh>
+#include <clingo/util/result.hh>
 
 namespace CppClingo::Input {
 

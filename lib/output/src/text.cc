@@ -1,5 +1,6 @@
 #include <clingo/output/text.hh>
 
+#include <clingo/util/macro.hh>
 #include <clingo/util/ordered_set.hh>
 #include <clingo/util/print.hh>
 #include <clingo/util/type_traits.hh>

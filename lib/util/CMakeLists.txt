@@ -3,7 +3,6 @@ set(ide_header_group "Header Files")
 set(header-group-clingo-util
     "include/clingo/util/algorithm.hh"
     "include/clingo/util/checked_math.hh"
-    "include/clingo/util/debug.hh"
     "include/clingo/util/enum.hh"
     "include/clingo/util/enumerate.hh"
     "include/clingo/util/graph.hh"
@@ -18,6 +17,7 @@ set(header-group-clingo-util
     "include/clingo/util/ordered_set.hh"
     "include/clingo/util/print.hh"
     "include/clingo/util/record.hh"
+    "include/clingo/util/result.hh"
     "include/clingo/util/small_vector.hh"
     "include/clingo/util/string.hh"
     "include/clingo/util/sync.hh"

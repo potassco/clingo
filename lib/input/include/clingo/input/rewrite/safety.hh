@@ -5,7 +5,7 @@
 
 #include <clingo/core/logger.hh>
 
-#include <clingo/util/optional.hh>
+#include <clingo/util/result.hh>
 
 namespace CppClingo::Input {
 

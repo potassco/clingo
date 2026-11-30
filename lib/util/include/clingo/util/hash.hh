@@ -1,9 +1,5 @@
 #pragma once
 
-#include <clingo/util/immutable_array.hh>
-#include <clingo/util/immutable_value.hh>
-#include <clingo/util/small_vector.hh>
-
 #include <bit>
 #include <cstring>
 #include <functional>
@@ -42,9 +38,6 @@ template <class T> auto value_hash(std::reference_wrapper<T> const &x) -> size_t
 //! Compute hash for unique_ptr.
 template <class T, class D> auto value_hash(std::unique_ptr<T, D> const &x) -> size_t;
 
-//! Compute hash for immutable_value.
-template <class T> auto value_hash(immutable_value<T> const &x) -> size_t;
-
 //! Compute the hash of a pair.
 template <class T, class U> auto value_hash(std::pair<T, U> const &x) -> size_t;
 
@@ -59,12 +52,6 @@ template <class T, size_t E> auto value_hash(std::span<T, E> const &x) -> size_t
 
 //! Compute the hash of a vector.
 template <class T, class A> auto value_hash(std::vector<T, A> const &x) -> size_t;
-
-//! Compute the hash of an immutable array.
-template <class T> auto value_hash(Util::immutable_array<T> const &x) -> size_t;
-
-//! Compute the hash of an immutable array.
-template <class T, size_t N> auto value_hash(Util::small_vector<T, N> const &x) -> size_t;
 
 //! Compute the hash of a string.
 auto value_hash(char const *x) -> size_t;
@@ -245,7 +232,7 @@ template <class T> auto value_hash_range(T const &x) -> size_t {
     // note: we unroll the loop for small sizes, this compiles very well and leads to noticable speedups
     // length 8 should cover typical sizes for argument tuples etc. in clingo
     auto small = []<std::size_t... n>(std::index_sequence<n...>, auto const &x) {
-        return Util::hash_combine(Util::value_hash(x[n])...);
+        return Util::hash_combine(value_hash(x[n])...);
     };
     switch (x.size()) {
         case 0:
@@ -267,9 +254,9 @@ template <class T> auto value_hash_range(T const &x) -> size_t {
         case 8:
             return small(std::make_index_sequence<8>(), x);
         default:
-            return std::accumulate(
-                x.begin() + 1, x.end(), Util::value_hash(*x.begin()),
-                [](auto const &seed, auto const &x) { return Util::hash_combine(seed, Util::value_hash(x)); });
+            return std::accumulate(x.begin() + 1, x.end(), value_hash(*x.begin()), [](auto const &seed, auto const &x) {
+                return Util::hash_combine(seed, value_hash(x));
+            });
     }
     // NOLINTEND(readability-magic-numbers)
 }
@@ -309,13 +296,6 @@ template <class T, class D> auto value_hash(std::unique_ptr<T, D> const &x) -> s
     return 0;
 }
 
-template <class T> auto value_hash(immutable_value<T> const &x) -> size_t {
-    if (x) {
-        return value_hash(*x);
-    }
-    return 0;
-}
-
 template <class T, class U> auto value_hash(std::pair<T, U> const &x) -> size_t {
     return hash_combine(value_hash(x.first), value_hash(x.second));
 }
@@ -336,14 +316,6 @@ template <class T, size_t E> auto value_hash(std::span<T, E> const &x) -> size_t
 }
 
 template <class T, class A> auto value_hash(std::vector<T, A> const &x) -> size_t {
-    return value_hash_range(x);
-}
-
-template <class T> auto value_hash(Util::immutable_array<T> const &x) -> size_t {
-    return value_hash_range(x);
-}
-
-template <class T, size_t N> auto value_hash(Util::small_vector<T, N> const &x) -> size_t {
     return value_hash_range(x);
 }
 

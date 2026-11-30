@@ -3,6 +3,7 @@
 #include <clingo/input/rewrite/analyze.hh>
 #include <clingo/input/rewrite/compute_bounds.hh>
 
+#include <clingo/util/result.hh>
 #include <clingo/util/type_traits.hh>
 #include <utility>
 

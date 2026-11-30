@@ -306,6 +306,11 @@
 //! @{
 //! @}
 
+//! @defgroup util_result Transformation Results
+//! Helpers to track whether and how a transformation changed an expression.
+//! @{
+//! @}
+
 //! @defgroup util_immutable Immutable Values
 //! Immutable values and arrays with reference counting.
 //! @{
@@ -318,11 +323,6 @@
 
 //! @defgroup util_record Records
 //! Helpers to declare records with keyword arguments.
-//! @{
-//! @}
-
-//! @defgroup util_debug Debugging Functions
-//! Helper functions for debugging.
 //! @{
 //! @}
 

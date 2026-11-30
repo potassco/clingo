@@ -21,6 +21,7 @@
 
 // #define DEBUG_BACKEND
 #ifdef DEBUG_BACKEND
+#include <clingo/util/macro.hh>
 #include <clingo/util/print.hh>
 #include <iostream>
 #endif

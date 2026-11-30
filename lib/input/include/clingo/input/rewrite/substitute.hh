@@ -12,7 +12,7 @@
 #include <clingo/core/location.hh>
 #include <clingo/core/symbol.hh>
 
-#include <clingo/util/optional.hh>
+#include <clingo/util/result.hh>
 
 namespace CppClingo::Input {
 

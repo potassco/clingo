@@ -5,7 +5,7 @@
 
 #include <clingo/input/rewrite/rewrite_context.hh>
 
-#include <clingo/util/optional.hh>
+#include <clingo/util/result.hh>
 
 namespace CppClingo::Input {
 

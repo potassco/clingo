@@ -6,6 +6,8 @@
 #include <clingo/input/rewrite/substitute.hh>
 #include <clingo/input/rewrite/visit_variables.hh>
 
+#include <clingo/util/result.hh>
+
 namespace CppClingo::Input {
 
 namespace {

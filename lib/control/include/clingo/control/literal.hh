@@ -13,6 +13,8 @@
 #include <clingo/core/core.hh>
 #include <clingo/core/logger.hh>
 
+#include <clingo/util/algorithm.hh>
+
 namespace CppClingo::Control {
 
 //! @addtogroup control

@@ -1,5 +1,7 @@
 #include <clingo/output/backend.hh>
 
+#include <clingo/util/algorithm.hh>
+#include <clingo/util/macro.hh>
 #include <clingo/util/optional.hh>
 #include <clingo/util/ordered_map.hh>
 #include <clingo/util/print.hh>
