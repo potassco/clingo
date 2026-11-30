@@ -150,7 +150,8 @@ extern "C" auto clingo_solve_control_base(clingo_solve_control_t const *control,
     CLINGO_TRY {
         require(not_null(control, base));
         // NOLINTBEGIN
-        *base = reinterpret_cast<clingo_base_t const *>(cpp_cast(control));
+        *base = reinterpret_cast<clingo_base_t const *>(
+            static_cast<CppClingo::Control::BaseView const *>(cpp_cast(control)));
         // NOLINTEND
     }
     CLINGO_CATCH;

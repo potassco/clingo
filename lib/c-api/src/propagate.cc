@@ -314,7 +314,7 @@ extern "C" auto clingo_propagate_init_base(clingo_propagate_init_t const *init, 
     CLINGO_TRY {
         require(not_null(init, base));
         // NOLINTNEXTLINE
-        *base = reinterpret_cast<clingo_base_t const *>(init->ctl->slv);
+        *base = reinterpret_cast<clingo_base_t const *>(&init->ctl->slv->base());
     }
     CLINGO_CATCH;
 }

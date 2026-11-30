@@ -200,13 +200,13 @@ extern "C" auto clingo_control_observe(clingo_control_t *control, clingo_observe
     CLINGO_TRY {
         require(not_null(control, observer));
         // NOLINTNEXTLINE
-        auto &prg = const_cast<Clasp::Asp::LogicProgram &>(control->slv->clasp_program());
+        auto &prg = const_cast<Clasp::Asp::LogicProgram &>(control->slv->base().clasp_program());
         if (preprocess) {
             prg.endProgram();
         }
 
         // NOLINTNEXTLINE
-        auto const &base = reinterpret_cast<clingo_base_t const &>(*control->slv);
+        auto const &base = reinterpret_cast<clingo_base_t const &>(control->slv->base());
         Observer obs{base, *observer, data};
         prg.accept(obs, true);
     }
@@ -221,7 +221,7 @@ extern "C" auto clingo_control_write_aspif(clingo_control_t *control, char const
             clingo_write_aspif_mode_preprocess | clingo_write_aspif_mode_symbols;
         require(control != nullptr && valid_span(path, size) && (mode & ~modes) == 0);
         // NOLINTNEXTLINE
-        auto &prg = const_cast<Clasp::Asp::LogicProgram &>(control->slv->clasp_program());
+        auto &prg = const_cast<Clasp::Asp::LogicProgram &>(control->slv->base().clasp_program());
         if ((mode & clingo_write_aspif_mode_preprocess) != 0) {
             prg.endProgram();
         }
@@ -238,7 +238,7 @@ extern "C" auto clingo_control_write_aspif(clingo_control_t *control, char const
         }
         auto output = [&](auto &out) {
             if ((mode & clingo_write_aspif_mode_symbols) != 0) {
-                auto obs = ExtendedAspifWriter{control->slv->sym_tab(), *control->slv, out};
+                auto obs = ExtendedAspifWriter{control->slv->sym_tab(), control->slv->base(), out};
                 prg.accept(obs, pre);
                 if (!pre) {
                     obs.endStep();

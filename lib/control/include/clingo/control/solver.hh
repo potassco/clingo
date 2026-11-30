@@ -686,7 +686,7 @@ class GroundHandle {
 //! A grounder and solver for logic programs.
 //!
 //! Takes care of parsing, grounding, and solving.
-class Solver : public BaseView {
+class Solver {
   public:
     Solver(Solver const &) = delete;
     Solver(Solver &&) = delete;
@@ -697,7 +697,7 @@ class Solver : public BaseView {
     Solver(Clasp::ClaspFacade &clasp, Clasp::Cli::ClaspCliConfig &config, Logger &log, SymbolStore &store,
            Scripts &scripts, SolverOptions opts, FILE *out = stdout);
     //! Destroy the solver.
-    ~Solver() override;
+    ~Solver();
 
     //! Parse, ground, and solve a program.
     void main(std::span<std::string_view const> const &files);
@@ -806,6 +806,11 @@ class Solver : public BaseView {
     //! Accept a visitor for the profile nodes.
     void accept(Ground::ProfileNode::Visitor const &visit) const;
 
+    //! Get a view of the atom, term, and theory bases.
+    [[nodiscard]] auto base() -> BaseView &;
+    //! Get a view of the atom, term, and theory bases.
+    [[nodiscard]] auto base() const -> BaseView const &;
+
     //! Get the grounder.
     //!
     //! The grounder provides access to the non-ground program, for example, to
@@ -815,36 +820,7 @@ class Solver : public BaseView {
     [[nodiscard]] auto grounder() const -> Grounder const &;
 
   private:
-    class AspifBackend;
     struct Impl;
-
-    //! States for step transitions.
-    //!
-    //! The initial state is special and is only entered initially. The prepared
-    //! state is entered after some API functions. For example, when
-    //! information about literals is requested that needs help of the solver.
-    //! The grounded and solved states are entered after grounding and
-    //! solving, respectively.
-    enum class State : uint8_t {
-        initial,  //< initial step
-        grounded, //< step has been grounded
-        prepared, //< step is prepared for solving
-        solved,   //< step has been solved
-    };
-
-    //! Prepare the solver for grounding.
-    void prepare_();
-
-    //! Simplify the grounder's domain with the solvers assignment.
-    void simplify_();
-
-    [[nodiscard]] auto do_bases() const -> Ground::Bases const & override;
-
-    [[nodiscard]] auto do_term_base() const -> TermBaseMap const & override;
-
-    [[nodiscard]] auto do_clasp_program() const -> Clasp::Asp::LogicProgram const & override;
-
-    void incmode_();
 
     std::unique_ptr<Impl> impl_;
 };
