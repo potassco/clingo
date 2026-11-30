@@ -402,13 +402,15 @@ struct Fun {
 
 //! Capture a partial tuple term.
 struct Tup {
-    Tup(size_t line, size_t column) : line{line}, column{column} {}
+    Tup(size_t line, size_t column, std::vector<TupleElement> args, std::vector<Argument> tup)
+        : args{std::move(args)}, tup{std::move(tup)}, line{line}, column{column} {}
 
     void finish_pool() {
         if (term && tup.size() == 1) {
             args.emplace_back(std::move(std::get<Term>(tup.front())));
         } else {
-            args.emplace_back(ArgumentTuple{std::move(tup)});
+            args.emplace_back(
+                ArgumentTuple{ArgumentArray(std::make_move_iterator(tup.begin()), std::make_move_iterator(tup.end()))});
         }
         term = true;
         tup.clear();
@@ -685,6 +687,12 @@ class ParserState {
         return std::get<T>(values_[j]);
     }
 
+    //! Whether to fold function and tuple terms into symbols.
+    //!
+    //! Folding has to be disabled when parsing terms that might be signatures
+    //! because it makes terms like `a()` or `(a)` indistinguishable from `a`.
+    auto fold() -> bool & { return fold_; }
+
     //! Scratch vectors for function arguments.
     auto scratch_args() -> ScratchPool<Argument> & { return scratch_args_; }
 
@@ -693,6 +701,9 @@ class ParserState {
 
     //! Scratch vectors for symbols.
     auto scratch_syms() -> ScratchPool<Symbol> & { return scratch_syms_; }
+
+    //! Scratch vectors for tuple elements.
+    auto scratch_elems() -> ScratchPool<TupleElement> & { return scratch_elems_; }
 
     //! Push an element on the value stack.
     template <class T, class... U> void push_value(U &&...args) {
@@ -871,8 +882,10 @@ class ParserState {
     std::vector<Prod> stack_;
     std::vector<Value> values_;
     ScratchPool<Argument> scratch_args_;
+    bool fold_ = true;
     ScratchPool<ArgumentTuple> scratch_pools_;
     ScratchPool<Symbol> scratch_syms_;
+    ScratchPool<TupleElement> scratch_elems_;
     std::deque<Stm> stms_;
     std::string buf_;
     size_t mark_ = 0;

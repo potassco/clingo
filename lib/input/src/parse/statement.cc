@@ -134,7 +134,11 @@ auto parse_show(ParserState &state) -> std::optional<Stm> {
     if (state.branch(TokenType::dot)) {
         return StmShowNothing{loc};
     }
-    if (auto term = parse_term(state)) {
+    // NOTE: the term might be a signature, which folding could make ambiguous
+    auto fold = std::exchange(state.fold(), false);
+    auto term = parse_term(state);
+    state.fold() = fold;
+    if (term) {
         if (state.token() == TokenType::dot) {
             state.mark_stms();
             loc += state.cursor_pos();

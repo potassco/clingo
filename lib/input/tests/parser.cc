@@ -58,6 +58,27 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("p(1)") == "[(p, [1])]");
         REQUIRE(parse("p(1),p(2),q(3)") == "[(p, [1]), (p, [2]), (q, [3])]");
     }
+    SECTION("fold") {
+        // functions and tuples whose arguments are symbols are folded into symbols
+        auto symbolic = [&](char const *str) -> bool {
+            parser.init(str, store->string_ref("<input>"));
+            auto term = parser.parse_term();
+            REQUIRE(term.has_value());
+            return std::holds_alternative<TermSymbol>(*term);
+        };
+        REQUIRE(symbolic("f(a,1,\"s\")"));
+        REQUIRE(symbolic("f(g(a),(1,2))"));
+        REQUIRE(symbolic("(1,2)"));
+        REQUIRE(symbolic("(1,)"));
+        REQUIRE(symbolic("f()"));
+        REQUIRE(symbolic("(,)"));
+        REQUIRE(symbolic("(a)"));
+        REQUIRE(!symbolic("f(X)"));
+        REQUIRE(!symbolic("(a,X)"));
+        REQUIRE(!symbolic("f(a;b)"));
+        REQUIRE(!symbolic("(1,2;3)"));
+        REQUIRE(!symbolic("@f(a)"));
+    }
     SECTION("term") {
         auto parse = [&](char const *str) -> std::string {
             log.reset();
@@ -383,6 +404,7 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("#show -a/2. [false]") == "#show -a/2. [false]");
         // Note: the print function could be refined to omit the parenthesis
         REQUIRE(parse("#show a()/2.") == "#show (a/2): .");
+        REQUIRE(parse("#show (a)/2.") == "#show a/2: .");
         REQUIRE(parse("#show -a()/2.") == "#show (-a/2): .");
         REQUIRE(parse("#show (-a/2).") == "#show -a/2: .");
         REQUIRE(parse("#show (-a()/2).") == "#show -a/2: .");

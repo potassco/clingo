@@ -288,15 +288,70 @@ auto cont_abs_args(ParserState &state) -> bool {
     return state.expected(TokenType::bar, TokenType::sem);
 }
 
+//! Fold the given arguments into a symbol.
+//!
+//! The arguments are folded if they are all symbols. Function and tuple
+//! symbols are created with the given callback taking the argument symbols.
+template <class F>
+auto fold_args(ParserState &state, std::vector<Argument> const &args, F make) -> std::optional<Symbol> {
+    auto syms = state.scratch_syms().take();
+    for (auto const &arg : args) {
+        auto const *term = std::get_if<Term>(&arg);
+        auto const *sym = term != nullptr ? std::get_if<TermSymbol>(term) : nullptr;
+        if (sym == nullptr) {
+            break;
+        }
+        syms.emplace_back(sym->value());
+    }
+    auto res = syms.size() == args.size() ? std::optional{make(syms)} : std::nullopt;
+    state.scratch_syms().give(std::move(syms));
+    return res;
+}
+
+//! Fold a function term into a symbol.
+//!
+//! This is possible if folding is enabled and the function is not external,
+//! has no pools, and all its arguments are symbols.
+auto fold_fun(ParserState &state, Fun const &fun) -> std::optional<Symbol> {
+    if (!state.fold() || fun.external || !fun.args.empty()) {
+        return std::nullopt;
+    }
+    return fold_args(state, fun.tup, [&](SymbolSpan syms) { return state.store().fun_ref(fun.name, syms, false); });
+}
+
+//! Fold a tuple term into a symbol.
+//!
+//! This is possible if folding is enabled, the tuple has no pools, and all
+//! its elements are symbols. A parenthesized term like `(a)` is folded into
+//! the symbol it contains.
+auto fold_tup(ParserState &state, Tup const &tup) -> std::optional<Symbol> {
+    if (!state.fold() || !tup.args.empty()) {
+        return std::nullopt;
+    }
+    if (tup.term && tup.tup.size() == 1) {
+        auto const *term = std::get_if<Term>(&tup.tup.front());
+        auto const *sym = term != nullptr ? std::get_if<TermSymbol>(term) : nullptr;
+        return sym != nullptr ? std::optional{sym->value()} : std::nullopt;
+    }
+    return fold_args(state, tup.tup, [&](SymbolSpan syms) { return state.store().tup_ref(syms); });
+}
+
 //! Finish a tuple after reading a ')' token.
 void finish_tup(ParserState &state) {
     assert(state.token() == TokenType::rpar);
     auto tup = state.pop_value<Tup>();
-    tup.finish_pool();
-    state.push_value<Term>(std::in_place_type<TermTuple>,
-                           Location{Position{state.file(), tup.line, tup.column},
-                                    Position{state.file(), state.cursor_line(), state.cursor_column()}},
-                           TupleElementArray{std::move(tup.args)});
+    auto loc = Location{Position{state.file(), tup.line, tup.column},
+                        Position{state.file(), state.cursor_line(), state.cursor_column()}};
+    if (auto sym = fold_tup(state, tup)) {
+        state.push_value<Term>(std::in_place_type<TermSymbol>, loc, *sym);
+    } else {
+        tup.finish_pool();
+        state.push_value<Term>(
+            std::in_place_type<TermTuple>, loc,
+            TupleElementArray(std::make_move_iterator(tup.args.begin()), std::make_move_iterator(tup.args.end())));
+    }
+    state.scratch_elems().give(std::move(tup.args));
+    state.scratch_args().give(std::move(tup.tup));
     state.consume();
     cont_expr(state);
 }
@@ -385,33 +440,9 @@ auto cont_tup_args(ParserState &state, bool arg) -> bool {
 //! Continue parsing a tuple after a '(' token.
 auto cont_tup(ParserState &state) -> bool {
     assert(state.token() == TokenType::lpar);
-    state.push_value<Tup>(state.token_line(), state.token_column());
+    state.push_value<Tup>(state.token_line(), state.token_column(), state.scratch_elems().take(),
+                          state.scratch_args().take());
     return cont_tup_args(state, false);
-}
-
-//! Fold a function term into a symbol.
-//!
-//! This is possible if the function is not external, has no pools, and all
-//! its arguments are symbols. Functions without arguments are not folded
-//! because they would become indistinguishable from constants, which have to
-//! be told apart from them in signatures like `#show a()/2`.
-auto fold_fun(ParserState &state, Fun const &fun) -> std::optional<Symbol> {
-    if (fun.external || !fun.args.empty() || fun.tup.empty()) {
-        return std::nullopt;
-    }
-    auto syms = state.scratch_syms().take();
-    for (auto const &arg : fun.tup) {
-        auto const *term = std::get_if<Term>(&arg);
-        auto const *sym = term != nullptr ? std::get_if<TermSymbol>(term) : nullptr;
-        if (sym == nullptr) {
-            break;
-        }
-        syms.emplace_back(sym->value());
-    }
-    auto res =
-        syms.size() == fun.tup.size() ? std::optional{state.store().fun_ref(fun.name, syms, false)} : std::nullopt;
-    state.scratch_syms().give(std::move(syms));
-    return res;
 }
 
 //! Finish a function after reading a ')' token.
