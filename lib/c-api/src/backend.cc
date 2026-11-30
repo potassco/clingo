@@ -2,6 +2,8 @@
 
 #include <clingo/control/solver.hh>
 
+#include <clingo/output/backend.hh>
+
 #include <clasp/logic_program.h>
 
 #include "control.hh" // IWYU pragma: keep

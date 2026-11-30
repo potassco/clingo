@@ -1,7 +1,9 @@
 #include "clingo/control/solver.hh"
 
+#include "clingo/control/base.hh"
 #include "clingo/control/grounder.hh"
 
+#include "clingo/output/backend.hh"
 #include "clingo/output/text.hh"
 
 #include <clasp/clasp_facade.h>

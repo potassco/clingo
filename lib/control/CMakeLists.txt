@@ -2,6 +2,7 @@
 set(ide_header_group "Header Files")
 set(header-group-clingo-control
     "include/clingo/control/aggregate.hh"
+    "include/clingo/control/base.hh"
     "include/clingo/control/condlit.hh"
     "include/clingo/control/config.hh"
     "include/clingo/control/context.hh"
@@ -10,6 +11,7 @@ set(header-group-clingo-control
     "include/clingo/control/options.hh"
     "include/clingo/control/parse.hh"
     "include/clingo/control/script.hh"
+    "include/clingo/control/solve.hh"
     "include/clingo/control/solver.hh"
     "include/clingo/control/statement.hh"
     "include/clingo/control/term.hh"

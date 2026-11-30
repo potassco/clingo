@@ -1,6 +1,7 @@
 #include <clingo/backend.h>
 #include <clingo/observe.h>
 
+#include <clingo/control/base.hh>
 #include <clingo/control/solver.hh>
 
 #include <potassco/aspif.h>

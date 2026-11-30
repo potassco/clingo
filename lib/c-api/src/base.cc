@@ -1,5 +1,7 @@
 #include <clingo/base.h> // IWYU pragma: export
 
+#include <clingo/control/base.hh>
+
 #include <clingo/ground/base.hh>
 
 #include <clingo/input/rewrite/analyze.hh>

@@ -1,3 +1,4 @@
+#include <clingo/control/base.hh>
 #include <clingo/control/solver.hh>
 
 #include <clingo/model.h>
