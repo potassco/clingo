@@ -60,6 +60,7 @@ set(test
 list(FILTER test EXCLUDE REGEX "/(app|app_error)\\.cc$")
 
 add_library(clingo-cxx-api INTERFACE)
+clingo_check_headers(TARGET clingo-cxx-api HEADERS ${header})
 target_sources(clingo-cxx-api PRIVATE ${header})
 clingo_target_properties(TARGETS clingo-cxx-api FOLDER lib TYPE default)
 target_include_directories(clingo-cxx-api INTERFACE

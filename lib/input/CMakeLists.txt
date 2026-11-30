@@ -117,6 +117,7 @@ set(test
 # ]]]
 
 add_library(clingo-input OBJECT)
+clingo_check_headers(TARGET clingo-input HEADERS ${header})
 target_sources(clingo-input PRIVATE ${header} ${source})
 clingo_target_properties(TARGETS clingo-input FOLDER lib TYPE extra)
 target_include_directories(clingo-input

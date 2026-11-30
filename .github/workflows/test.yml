@@ -58,6 +58,10 @@ jobs:
         run: |
           cmake --build build --config Release
 
+      - name: Check headers
+        run: |
+          cmake --build build --config Release --target check-headers
+
       - name: Test
         run: |
           ctest --test-dir build -C Release --output-on-failure

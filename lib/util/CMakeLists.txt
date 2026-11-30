@@ -42,6 +42,7 @@ set(test
 # ]]]
 
 add_library(clingo-util INTERFACE)
+clingo_check_headers(TARGET clingo-util HEADERS ${header})
 target_sources(clingo-util PRIVATE ${header})
 clingo_target_properties(TARGETS clingo-util FOLDER lib TYPE extra)
 target_include_directories(clingo-util

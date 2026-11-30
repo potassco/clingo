@@ -19,6 +19,7 @@ set(source
 # ]]]
 
 add_library(clingo-output OBJECT)
+clingo_check_headers(TARGET clingo-output HEADERS ${header})
 target_sources(clingo-output PRIVATE ${header} ${source})
 clingo_target_properties(TARGETS clingo-output FOLDER lib TYPE extra)
 target_include_directories(clingo-output

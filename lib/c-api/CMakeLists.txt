@@ -72,6 +72,7 @@ if(CLINGO_BUILD_SHARED)
 endif()
 
 add_library(clingo ${libtype})
+clingo_check_headers(TARGET clingo HEADERS ${header})
 target_sources(clingo PRIVATE ${header} ${source})
 clingo_target_properties(TARGETS clingo FOLDER lib TYPE default)
 if(WIN32 AND CLINGO_BUILD_SHARED)

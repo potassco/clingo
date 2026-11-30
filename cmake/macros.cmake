@@ -131,3 +131,36 @@ function(clingo_git_hash target)
     )
     target_include_directories("${target}" PRIVATE "${header_directory}")
 endfunction()
+
+# Check that the given public headers compile on their own.
+#
+# For each header (relative to the include directory of the target), a
+# source file including only that header is generated and compiled in an
+# object library linking the target. C headers are compiled as C. The checks
+# are not part of the default build; they run with the check-headers target.
+function(clingo_check_headers)
+    set(options)
+    set(single_values TARGET)
+    set(multi_values HEADERS)
+    cmake_parse_arguments(clingo "${options}" "${single_values}" "${multi_values}" ${ARGV})
+
+    set(sources)
+    foreach(header IN LISTS clingo_HEADERS)
+        string(REGEX REPLACE "^include/" "" include "${header}")
+        if(include MATCHES "\\.h$")
+            set(extension "c")
+        else()
+            set(extension "cc")
+        endif()
+        string(MAKE_C_IDENTIFIER "${include}" name)
+        set(source "${CMAKE_CURRENT_BINARY_DIR}/check-headers/${name}.${extension}")
+        file(CONFIGURE OUTPUT "${source}" CONTENT "#include <${include}>\n")
+        list(APPEND sources "${source}")
+    endforeach()
+
+    set(check "check-headers-${clingo_TARGET}")
+    add_library(${check} OBJECT EXCLUDE_FROM_ALL ${sources})
+    target_link_libraries(${check} PRIVATE ${clingo_TARGET})
+    set_target_properties(${check} PROPERTIES FOLDER check)
+    add_dependencies(check-headers ${check})
+endfunction()

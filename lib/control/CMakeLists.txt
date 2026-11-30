@@ -48,6 +48,7 @@ set(test
 # ]]]
 
 add_library(clingo-control OBJECT)
+clingo_check_headers(TARGET clingo-control HEADERS ${header})
 target_sources(clingo-control PRIVATE ${header} ${source})
 clingo_target_properties(TARGETS clingo-control FOLDER lib TYPE extra)
 target_include_directories(clingo-control PUBLIC

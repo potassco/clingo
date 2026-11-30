@@ -124,6 +124,8 @@ endif()
 find_package(RE2C "3.0" REQUIRED)
 
 add_subdirectory(third_party)
+# NOTE: the libraries add their header checks to this target
+add_custom_target(check-headers)
 add_subdirectory(lib libclingo)
 if(CLINGO_BUILD_EXAMPLES)
     add_subdirectory(examples/c-api)

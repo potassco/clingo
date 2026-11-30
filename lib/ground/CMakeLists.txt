@@ -55,6 +55,7 @@ set(test
 # ]]]
 
 add_library(clingo-ground OBJECT)
+clingo_check_headers(TARGET clingo-ground HEADERS ${header})
 target_sources(clingo-ground PRIVATE ${header} ${source})
 clingo_target_properties(TARGETS clingo-ground FOLDER lib TYPE extra)
 target_include_directories(clingo-ground
