@@ -8,6 +8,7 @@
 #include "control.hh" // IWYU pragma: keep
 #include "lib.hh"
 
+#include <filesystem>
 #include <fstream>
 
 using namespace CppClingo::CAPI;

@@ -2,6 +2,7 @@
 
 #include <clingo/input/body_literal.hh>
 #include <clingo/input/head_literal.hh>
+#include <clingo/input/program_param.hh>
 
 #include <utility>
 
@@ -761,13 +762,6 @@ class StmConst : public Expression<StmConst> {
     SharedString name_;
     Term value_;
 };
-
-//! Concrete symbols for a program statement.
-//!
-//! @see StmProgram
-using ProgramParam = std::pair<SharedString, std::vector<SharedSymbol>>;
-//! A list of program params.
-using ProgramParamVec = std::vector<ProgramParam>;
 
 //! A parts statement.
 //!

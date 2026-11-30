@@ -2,6 +2,8 @@
 
 #include <clingo/ground/base.hh>
 
+#include <clingo/input/rewrite/analyze.hh>
+
 #include <potassco/theory_data.h>
 
 #include "control.hh" // IWYU pragma: keep

@@ -3,6 +3,8 @@
 #include "core.hh"
 #include "lib.hh"
 
+#include <clingo/control/parse.hh>
+
 #include <clingo/input/parser.hh>
 #include <clingo/input/print.hh>
 #include <clingo/input/rewrite.hh>

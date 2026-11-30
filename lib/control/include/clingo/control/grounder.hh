@@ -12,14 +12,6 @@ namespace CppClingo::Control {
 //! @addtogroup control
 //! @{
 
-//! Options to fine-tune the grounding process.
-struct GroundOptions {
-    //! Function to combine estimates for recursive domains.
-    EstimateFunction fun = EstimateFunction::average;
-    //! Selector to choose what kind of literals to use for recursive domains.
-    EstimateSelector sel = EstimateSelector::pred;
-};
-
 //! A grounder for logic programs.
 //!
 //! Takes care of parsing, grounding, and output.
@@ -71,6 +63,10 @@ class Grounder {
     [[nodiscard]] auto get_parts() -> std::optional<Input::StmParts> const &;
     //! Set the program parts to ground.
     void set_parts(std::optional<Input::StmParts> parts);
+    //! Set the program parts to ground.
+    //!
+    //! The parts are associated with location <cmd>.
+    void set_parts(Input::ProgramParamVec parts);
     //! Get the associated base.
     [[nodiscard]] auto base() -> Ground::Bases &;
     //! Get the associated base.

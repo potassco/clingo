@@ -1,5 +1,6 @@
 #pragma once
 
+#include <clingo/control/grounder.hh>
 #include <clingo/control/solver.hh>
 
 #include <potassco/program_opts/errors.h>
@@ -300,12 +301,12 @@ class ClingoOptions {
             slv.add_const(*name, *value);
         }
         for (auto const &sig : show_) {
-            slv.show(sig);
+            slv.grounder().show(sig);
         }
         if (parts_) {
-            slv.set_parts(*parts_);
+            slv.grounder().set_parts(*parts_);
         } else {
-            slv.set_parts(std::nullopt);
+            slv.grounder().set_parts(std::nullopt);
         }
     }
 

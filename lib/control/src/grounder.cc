@@ -473,6 +473,12 @@ void Grounder::set_parts(std::optional<Input::StmParts> parts) {
     impl_->prg.default_parts() = std::move(parts);
 }
 
+void Grounder::set_parts(Input::ProgramParamVec parts) {
+    auto pos = Position{store().static_string("<cmd>"), 1, 1};
+    auto loc = Location{pos, pos};
+    set_parts(std::make_optional<Input::StmParts>(loc, Input::Precedence::override_, std::move(parts)));
+}
+
 auto Grounder::base() -> Ground::Bases & {
     prepare_();
     return impl_->bases;

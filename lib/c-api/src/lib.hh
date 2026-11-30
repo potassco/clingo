@@ -3,9 +3,11 @@
 #include <clingo/core.h>
 #include <clingo/symbol.h>
 
-#include <clingo/control/solver.hh>
+#include <clingo/control/script.hh>
 #include <clingo/core/logger.hh>
 #include <clingo/core/symbol.hh>
+
+#include <potassco/basic_types.h>
 
 #include <algorithm>
 #include <atomic>

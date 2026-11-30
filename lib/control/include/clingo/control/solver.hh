@@ -1,74 +1,42 @@
 #pragma once
 
 #include <clingo/control/config.hh>
-#include <clingo/control/grounder.hh>
+#include <clingo/control/options.hh>
+#include <clingo/control/script.hh>
 
 #include <clingo/output/backend.hh>
 
+#include <clingo/input/options.hh>
+#include <clingo/input/program_param.hh>
+
+#include <clingo/ground/base.hh>
+#include <clingo/ground/profile.hh>
+
+#include <clingo/core/backend.hh>
+#include <clingo/core/core.hh>
+
+#include <clingo/util/ordered_map.hh>
+#include <clingo/util/print.hh>
+#include <clingo/util/sync.hh>
+#include <clingo/util/unordered_map.hh>
+
 #include <potassco/basic_types.h>
+#include <potassco/clingo.h>
 
 #include <clasp/clasp_facade.h>
 #include <clasp/cli/clasp_options.h>
+
+#include <cstdio>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <span>
 
 namespace CppClingo::Control {
 
 //! @addtogroup control
 //! @{
-
-class Solver;
-
-//! Script providing code execution, main, and callbacks.
-//!
-//! This interface should be implemented by custom scripts.
-class Script : public Ground::ScriptCallback {
-  public:
-    //! Run the main function.
-    void main(Solver &slv) { do_main(slv); }
-    //! Execute the given code.
-    void exec(std::string_view code) { do_exec(code); }
-    //! Get the script version.
-    [[nodiscard]] auto version() -> std::string_view { return do_version(); }
-
-  private:
-    virtual void do_exec(std::string_view code) = 0;
-    virtual void do_main(Solver &slv) = 0;
-    [[nodiscard]] virtual auto do_version() -> std::string_view = 0;
-};
-//! A unique pointer to a script.
-using UScript = std::unique_ptr<Script>;
-
-//! Helper to run specific code and callbacks.
-//!
-//! Named scripts can be registered. Code, main, and callback execution and is
-//! dispatched to registered scripts.
-class Scripts : public Ground::ScriptCallback, public Ground::ScriptExec {
-  public:
-    //! Register the given script.
-    void register_script(std::string_view name, UScript script);
-    //! Run the main function.
-    void main(Solver &slv);
-    //! Get the version of the registered scripts.
-    auto extend_version(std::string &str, bool leading_comma = false) -> size_t {
-        size_t count = 0;
-        for (auto const &[name, script] : scripts_) {
-            if (leading_comma) {
-                str.append(", ");
-            } else {
-                leading_comma = true;
-            }
-            str.append(name).append(" version ").append(script->version());
-            ++count;
-        }
-        return count;
-    }
-
-  private:
-    void do_exec(Location const &loc, Logger &log, std::string_view name, std::string_view code) override;
-    auto do_callable(std::string_view name, size_t args) -> bool override;
-    void do_call(Location const &loc, std::string_view name, SymbolSpan args, SymbolVec &out) override;
-
-    std::vector<std::pair<std::string, UScript>> scripts_;
-};
 
 //! Stop condition for incremental mode.
 enum class IStop : uint8_t {
@@ -728,6 +696,8 @@ class Solver : public BaseView {
     //! Create a solver object.
     Solver(Clasp::ClaspFacade &clasp, Clasp::Cli::ClaspCliConfig &config, Logger &log, SymbolStore &store,
            Scripts &scripts, SolverOptions opts, FILE *out = stdout);
+    //! Destroy the solver.
+    ~Solver() override;
 
     //! Parse, ground, and solve a program.
     void main(std::span<std::string_view const> const &files);
@@ -744,8 +714,6 @@ class Solver : public BaseView {
     //! Unprocessed programs do not store info about inbuilt includes. This
     //! function allows for enabling them manually.
     void join_includes(BuiltinIncludes includes);
-    //! Join with the given program.
-    void join(Input::UnprocessedProgram const &prg);
     //! Parse a program from the given string.
     void parse(std::string_view str);
     //! Parse the given files.
@@ -755,12 +723,10 @@ class Solver : public BaseView {
 
     //! Define a constant.
     void add_const(String name, Symbol value);
-    //! Get the const map.
-    [[nodiscard]] auto const_map() -> Input::ConstMap const &;
     //! Ground the program asynchronously.
-    [[nodiscard]] auto start_ground(ProgramParamVec params, UGroundEventHandler handler) -> GroundHandle;
+    [[nodiscard]] auto start_ground(Input::ProgramParamVec params, UGroundEventHandler handler) -> GroundHandle;
     //! Ground the program.
-    auto ground(ProgramParamVec const &params, Ground::ScriptCallback *ctx, Util::StopFlag *stop = nullptr)
+    auto ground(Input::ProgramParamVec const &params, Ground::ScriptCallback *ctx, Util::StopFlag *stop = nullptr)
         -> GroundResult;
     //! Solve the program.
     //!
@@ -784,12 +750,12 @@ class Solver : public BaseView {
     //!
     //! If the control object has been constructed without an output FILE, this
     //! buffer contains the output of the textoutput.
-    [[nodiscard]] auto buf() -> Util::OutputBuffer & { return stream_.buffer(); }
+    [[nodiscard]] auto buf() -> Util::OutputBuffer &;
 
     //! Get the output stream.
     //!
     //! This stream simply forwards to the underlying output buffer.
-    [[nodiscard]] auto stream() -> Util::OutputStream & { return stream_; }
+    [[nodiscard]] auto stream() -> Util::OutputStream &;
 
     //! Get a handle that provides access to the backend to add atoms and rules.
     //!
@@ -798,19 +764,16 @@ class Solver : public BaseView {
     [[nodiscard]] auto backend() -> UBackendHandle;
 
     //! Get a pointer to the underlying clasp facade.
-    [[nodiscard]] auto clasp_facade() -> Clasp::ClaspFacade & { return *clasp_; }
+    [[nodiscard]] auto clasp_facade() -> Clasp::ClaspFacade &;
 
     //! Get a pointer to the underlying clasp facade.
-    [[nodiscard]] auto clasp_facade() const -> Clasp::ClaspFacade const & { return *clasp_; }
+    [[nodiscard]] auto clasp_facade() const -> Clasp::ClaspFacade const &;
 
     //! Only non-null in solving mode.
-    [[nodiscard]] auto config() -> ClingoConfig & { return config_; }
+    [[nodiscard]] auto config() -> ClingoConfig &;
 
     //! Get the statistics.
-    [[nodiscard]] auto clasp_stats() -> Potassco::AbstractStatistics const & {
-        auto const *stats = clasp_->getStats();
-        return stats != nullptr ? *stats : throw std::runtime_error("not in solving mode");
-    }
+    [[nodiscard]] auto clasp_stats() -> Potassco::AbstractStatistics const &;
 
     //! Register the given propagator with the control object.
     //!
@@ -818,53 +781,42 @@ class Solver : public BaseView {
     void register_propagator(UPropagator propagator);
 
     //! Get the solvers callback lock.
-    auto get_lock() -> CallbackLock & { return lock_; }
+    auto get_lock() -> CallbackLock &;
 
     //! Block execution of the main function in scripts.
-    void block_main(bool block) { block_main_ = block; }
+    void block_main(bool block);
 
     //! Get the application mode.
-    [[nodiscard]] auto get_mode() const -> AppMode { return opts_.mode; }
+    [[nodiscard]] auto get_mode() const -> AppMode;
 
     //! Get user data for C integration.
-    auto user_data() -> void *& { return data_; }
+    auto user_data() -> void *&;
 
     //! Interrupt the running (or next search).
     void interrupt() noexcept;
 
-    //! Get the program parts to ground.
-    [[nodiscard]] auto get_parts() -> std::optional<Input::StmParts> const & { return grd_.get_parts(); }
-
-    //! Set the program parts to ground.
-    void set_parts(std::optional<Input::StmParts> parts) { grd_.set_parts(std::move(parts)); }
-    //! Set the program parts to ground.
-    void set_parts(Input::ProgramParamVec parts) {
-        auto pos = Position{grd_.store().static_string("<cmd>"), 1, 1};
-        auto loc = Location{pos, pos};
-        grd_.set_parts(std::make_optional<Input::StmParts>(loc, Input::Precedence::override_, std::move(parts)));
-    }
-
-    //! Show the given signature.
-    void show(Input::SharedSig const &sig) { grd_.show(sig); }
-
     //! Get the symbol table.
-    auto sym_tab() -> SymbolTable & {
-        if (!sym_tab_) {
-            sym_tab_ = std::make_unique<SymbolTable>();
-        }
-        return *sym_tab_;
-    }
+    auto sym_tab() -> SymbolTable &;
 
     //! Print per step summaries.
     //!
     //! Currently, outputs profiling data if enabled.
-    auto print_summary(bool final) { grd_.print_summary(final); }
+    void print_summary(bool final);
 
     //! Accept a visitor for the profile nodes.
-    void accept(Ground::ProfileNode::Visitor const &visit) const { grd_.accept(visit); }
+    void accept(Ground::ProfileNode::Visitor const &visit) const;
+
+    //! Get the grounder.
+    //!
+    //! The grounder provides access to the non-ground program, for example, to
+    //! join programs, define constants, or select the parts to ground.
+    [[nodiscard]] auto grounder() -> Grounder &;
+    //! Get the grounder.
+    [[nodiscard]] auto grounder() const -> Grounder const &;
 
   private:
     class AspifBackend;
+    struct Impl;
 
     //! States for step transitions.
     //!
@@ -880,53 +832,21 @@ class Solver : public BaseView {
         solved,   //< step has been solved
     };
 
-    //! Create output according to mode.
-    //!
-    //! This function additionally initializes required members, for example,
-    //! the backend for the clasp output.
-    //!
-    //! @param mode the configured output mode
-    //! @param backend_type the configured backend type to use when in solving mode
-    //! @param reify_flags the flag defining options for the reification backend
-    //! @return the resulting output
-    auto make_output_(SymbolStore &store, AppMode mode, BackendType backend_type, ReifyFlags reify_flags) -> UOutputStm;
-
     //! Prepare the solver for grounding.
     void prepare_();
 
     //! Simplify the grounder's domain with the solvers assignment.
     void simplify_();
 
-    [[nodiscard]] auto do_bases() const -> Ground::Bases const & override { return grd_.base(); }
+    [[nodiscard]] auto do_bases() const -> Ground::Bases const & override;
 
-    [[nodiscard]] auto do_term_base() const -> TermBaseMap const & override { return terms_; }
+    [[nodiscard]] auto do_term_base() const -> TermBaseMap const & override;
 
-    [[nodiscard]] auto do_clasp_program() const -> Clasp::Asp::LogicProgram const & override {
-        return clasp_->asp() != nullptr ? *clasp_->asp() : throw std::runtime_error("not in solving mode");
-    }
+    [[nodiscard]] auto do_clasp_program() const -> Clasp::Asp::LogicProgram const & override;
 
     void incmode_();
 
-    CallbackLock lock_;
-    std::vector<UPropagator> propagators_;
-    TermBaseMap terms_;
-    Clasp::ClaspFacade *clasp_;
-    ClingoConfig config_;
-    Util::OutputStream stream_;
-    UProgramBackend backend_;
-    std::unique_ptr<Output::TheoryData> theory_;
-    std::unique_ptr<Potassco::AbstractProgram> output_program_;
-    std::unique_ptr<Potassco::AbstractProgram> program_;
-    SolverOptions opts_;
-    UOutputStm out_;
-    UModel mdl_;
-    USymbolTable sym_tab_;
-    Grounder grd_;
-    Scripts *scripts_;
-    State state_ = State::initial;
-    BuiltinIncludes includes_ = BuiltinIncludes::empty;
-    void *data_ = nullptr;
-    bool block_main_ = false;
+    std::unique_ptr<Impl> impl_;
 };
 
 //! @}

@@ -1,3 +1,5 @@
+#include <clingo/control/grounder.hh>
+
 #include <clingo/util/algorithm.hh>
 
 #include <clingo/control.h>
@@ -152,7 +154,7 @@ extern "C" auto clingo_control_parse_string(clingo_control_t *control, char cons
 extern "C" auto clingo_control_join(clingo_control_t *control, clingo_program_t const *program) -> bool {
     CLINGO_TRY {
         require(not_null(control, program));
-        control->slv->join(program->program);
+        control->slv->grounder().join(program->program);
     }
     CLINGO_CATCH;
 }
@@ -193,7 +195,7 @@ extern "C" auto clingo_control_get_parts(clingo_control_t *control, clingo_part_
                                          bool *has_value) -> bool {
     CLINGO_TRY {
         require(control != nullptr);
-        auto const &x = control->slv->get_parts();
+        auto const &x = control->slv->grounder().get_parts();
         if (has_value != nullptr) {
             *has_value = x.has_value();
         }
@@ -220,9 +222,9 @@ extern "C" auto clingo_control_set_parts(clingo_control_t *control, clingo_part_
     CLINGO_TRY {
         require(control != nullptr);
         if (has_value) {
-            control->slv->set_parts(convert(control, parts, size));
+            control->slv->grounder().set_parts(convert(control, parts, size));
         } else {
-            control->slv->set_parts(std::nullopt);
+            control->slv->grounder().set_parts(std::nullopt);
         }
     }
     CLINGO_CATCH;
@@ -231,7 +233,7 @@ extern "C" auto clingo_control_set_parts(clingo_control_t *control, clingo_part_
 extern "C" auto clingo_control_const_map(clingo_control_t *control, clingo_const_map_t const **map) -> bool {
     CLINGO_TRY {
         require(not_null(control, map));
-        *map = c_cast(&control->slv->const_map());
+        *map = c_cast(&control->slv->grounder().const_map());
     }
     CLINGO_CATCH;
 }
