@@ -3,6 +3,8 @@
 #include <clingo/control/grounder.hh>
 #include <clingo/control/solver.hh>
 
+#include <clingo/input/parser.hh>
+
 #include <potassco/program_opts/errors.h>
 #include <potassco/program_opts/program_options.h>
 #include <potassco/program_opts/typed_value.h>
@@ -350,7 +352,7 @@ class ClingoOptions {
     Input::Parser parser_;
     Control::SolverOptions solver_opts_;
     std::vector<CppClingo::Input::SharedSig> show_;
-    std::optional<Control::ProgramParamVec> parts_;
+    std::optional<Input::ProgramParamVec> parts_;
     std::vector<std::pair<SharedString, SharedSymbol>> const_defs_;
     bool ground_mode_ = false;
 };

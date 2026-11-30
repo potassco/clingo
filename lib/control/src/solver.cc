@@ -1265,7 +1265,7 @@ void Solver::main() {
             impl_->incmode_(*this);
         } else {
             auto const &parts = impl_->grd_.get_parts();
-            ground(parts ? parts->elems() : ProgramParamVec{{impl_->grd_.store().string("base"), {}}}, nullptr);
+            ground(parts ? parts->elems() : Input::ProgramParamVec{{impl_->grd_.store().string("base"), {}}}, nullptr);
             if (impl_->opts_.mode == AppMode::solve) {
                 solve(nullptr);
             }

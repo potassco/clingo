@@ -1,11 +1,27 @@
 #pragma once
 
-#include <clingo/control/context.hh>
-#include <clingo/control/parse.hh>
+#include <clingo/control/options.hh>
 
 #include <clingo/input/program.hh>
 
+#include <clingo/ground/profile.hh>
+#include <clingo/ground/script.hh>
+
+#include <clingo/core/backend.hh>
 #include <clingo/core/output.hh>
+
+#include <clingo/util/sync.hh>
+
+#include <memory>
+#include <optional>
+#include <ostream>
+#include <span>
+#include <string_view>
+
+// NOTE: forward declaration to avoid including the atom bases in this header
+namespace CppClingo::Ground {
+class Bases;
+} // namespace CppClingo::Ground
 
 namespace CppClingo::Control {
 
@@ -43,7 +59,7 @@ class Grounder {
     //! Mark the current program as unsatisfiable.
     void mark_unsat();
     //! Ground the program.
-    [[nodiscard]] auto ground(ProgramParamVec const &params, Ground::ScriptCallback *context = nullptr,
+    [[nodiscard]] auto ground(Input::ProgramParamVec const &params, Ground::ScriptCallback *context = nullptr,
                               Util::StopFlag *stop = nullptr) -> GroundResult;
     //! Print per step summaries.
     void print_summary(bool final);
