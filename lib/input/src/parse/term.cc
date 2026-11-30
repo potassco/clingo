@@ -394,10 +394,14 @@ void finish_fun(ParserState &state) {
     assert(state.token() == TokenType::rpar);
     auto fun = state.pop_value<Fun>();
     fun.finish_pool();
-    state.push_value<Term>(std::in_place_type<TermFunction>,
-                           Location{Position{state.file(), fun.line, fun.column},
-                                    Position{state.file(), state.cursor_line(), state.cursor_column()}},
-                           fun.name, PoolArray{std::move(fun.args)}, fun.external);
+    state.push_value<Term>(
+        std::in_place_type<TermFunction>,
+        Location{Position{state.file(), fun.line, fun.column},
+                 Position{state.file(), state.cursor_line(), state.cursor_column()}},
+        fun.name, PoolArray(std::make_move_iterator(fun.args.begin()), std::make_move_iterator(fun.args.end())),
+        fun.external);
+    state.scratch_pools().give(std::move(fun.args));
+    state.scratch_args().give(std::move(fun.tup));
     state.consume();
     cont_expr(state);
 }
@@ -474,7 +478,7 @@ auto cont_fun(ParserState &state) -> bool {
     auto name = state.store().string_ref(state.view());
     state.consume();
     if (state.token() == TokenType::lpar) {
-        state.push_value<Fun>(line, column, name, ext);
+        state.push_value<Fun>(line, column, name, ext, state.scratch_pools().take(), state.scratch_args().take());
         if (!cont_fun_args(state, false)) {
             return false;
         }

@@ -385,10 +385,11 @@ struct Abs {
 
 //! Capture a partial function term.
 struct Fun {
-    Fun(size_t line, size_t column, String name, bool external)
-        : line{line}, column{column}, name{name}, external{external} {}
+    Fun(size_t line, size_t column, String name, bool external, std::vector<ArgumentTuple> args,
+        std::vector<Argument> tup)
+        : args{std::move(args)}, tup{std::move(tup)}, line{line}, column{column}, name{name}, external{external} {}
     void finish_pool() {
-        args.emplace_back(std::move(tup));
+        args.emplace_back(ArgumentArray(std::make_move_iterator(tup.begin()), std::make_move_iterator(tup.end())));
         tup.clear();
     }
     std::vector<ArgumentTuple> args;
@@ -471,6 +472,31 @@ struct FStr {
 };
 
 //! The parser implementation.
+//! A pool of scratch vectors to collect elements before constructing arrays.
+//!
+//! Vectors given back keep their capacity, so that reusing them avoids
+//! allocations.
+template <class T> class ScratchPool {
+  public:
+    //! Take an empty vector.
+    auto take() -> std::vector<T> {
+        if (free_.empty()) {
+            return {};
+        }
+        auto res = std::move(free_.back());
+        free_.pop_back();
+        return res;
+    }
+    //! Give back a vector.
+    void give(std::vector<T> &&vec) {
+        vec.clear();
+        free_.emplace_back(std::move(vec));
+    }
+
+  private:
+    std::vector<std::vector<T>> free_;
+};
+
 class ParserState {
   public:
     //! Contstructor.
@@ -659,6 +685,12 @@ class ParserState {
         return std::get<T>(values_[j]);
     }
 
+    //! Scratch vectors for function arguments.
+    auto scratch_args() -> ScratchPool<Argument> & { return scratch_args_; }
+
+    //! Scratch vectors for argument pools.
+    auto scratch_pools() -> ScratchPool<ArgumentTuple> & { return scratch_pools_; }
+
     //! Push an element on the value stack.
     template <class T, class... U> void push_value(U &&...args) {
         values_.emplace_back(std::in_place_type<T>, std::forward<U>(args)...);
@@ -835,6 +867,8 @@ class ParserState {
     StaticString file_;
     std::vector<Prod> stack_;
     std::vector<Value> values_;
+    ScratchPool<Argument> scratch_args_;
+    ScratchPool<ArgumentTuple> scratch_pools_;
     std::deque<Stm> stms_;
     std::string buf_;
     size_t mark_ = 0;
