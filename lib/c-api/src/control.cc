@@ -40,6 +40,9 @@ clingo_control::~clingo_control() {
         finalizers.pop_back();
         finalizer(data);
     }
+    // NOTE: the symbol table references symbols, which have to be released
+    // before the library.
+    sym_tab = {};
     clingo_lib_release(lib);
 }
 

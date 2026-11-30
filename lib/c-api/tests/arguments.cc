@@ -473,6 +473,26 @@ TEST_CASE("c-api-extend") {
     clingo_lib_release(lib);
 }
 
+TEST_CASE("c-api-lifetime") {
+    SECTION("control outlives library handle") {
+        // the control holds the last reference to the library and releases it
+        // after symbols referenced by the control have been released
+        clingo_lib_t *lib = nullptr;
+        REQUIRE(clingo_lib_new(clingo_lib_flags_fast_release, clingo_log_level_info, nullptr, nullptr, 0, &lib));
+        clingo_control_t *ctl = nullptr;
+        REQUIRE(clingo_control_new(lib, nullptr, 0, &ctl));
+        clingo_lib_release(lib);
+        auto prg = std::string_view{"{ p(\"a long string\") }. #show r(\"another long string\") : p(_). #show p/1."};
+        REQUIRE(clingo_control_parse_string(ctl, prg.data(), prg.size()));
+        auto part = clingo_part_t{"base", 4, nullptr, 0};
+        REQUIRE(clingo_control_ground(ctl, &part, 1, nullptr, nullptr));
+        // writing symbols makes the control reference the shown symbols
+        REQUIRE(clingo_control_write_aspif(ctl, nullptr, 0,
+                                           clingo_write_aspif_mode_symbols | clingo_write_aspif_mode_preprocess));
+        clingo_control_release(ctl);
+    }
+}
+
 TEST_CASE("c-api-import") {
     auto to_string = [](auto const &print) {
         clingo_string_builder_t *bld = nullptr;
