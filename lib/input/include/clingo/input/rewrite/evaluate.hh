@@ -1,3 +1,5 @@
+#pragma once
+
 #include <clingo/input/program.hh>
 
 #include <clingo/core/logger.hh>
