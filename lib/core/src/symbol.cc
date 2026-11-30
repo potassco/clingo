@@ -326,6 +326,53 @@ template <class T> class RefCounted {
 
 using SymbolArray = RefCounted<Symbol>;
 
+//! Compute the hash of a symbol array consisting of an optional head symbol followed by the given symbols.
+//!
+//! This agrees with the hash computed by RefCounted<Symbol>::compute_hash,
+//! which combines the hashes of the elements from left to right.
+auto hash_symbols(std::optional<Symbol> head, SymbolSpan tail) -> size_t {
+    auto it = tail.begin();
+    auto seed = size_t{0};
+    if (head.has_value()) {
+        seed = Util::value_hash(*head);
+    } else if (it != tail.end()) {
+        seed = Util::value_hash(*it++);
+    } else {
+        return Util::hash_combine();
+    }
+    for (; it != tail.end(); ++it) {
+        seed = Util::hash_combine(seed, Util::value_hash(*it));
+    }
+    return seed;
+}
+
+//! A view of a symbol array to look up keys without constructing them.
+class SymbolArrayView {
+  public:
+    //! Construct a view of a tuple.
+    explicit SymbolArrayView(SymbolSpan args) : tail_{args}, hash_{hash_symbols(std::nullopt, args)} {}
+
+    //! Construct a view of a function with the given name symbol.
+    SymbolArrayView(Symbol name, SymbolSpan args) : head_{name}, tail_{args}, hash_{hash_symbols(name, args)} {}
+
+    //! Get the hash of the view.
+    [[nodiscard]] auto hash() const noexcept -> size_t { return hash_; }
+
+    //! Check whether the view matches the given symbols.
+    [[nodiscard]] auto matches(SymbolSpan symbols) const -> bool {
+        if (head_.has_value()) {
+            return symbols.size() == tail_.size() + 1 && symbols.front() == *head_ &&
+                   std::ranges::equal(symbols.subspan(1), tail_);
+        }
+        return std::ranges::equal(symbols, tail_);
+    }
+
+  private:
+    std::optional<Symbol> head_;
+    SymbolSpan tail_;
+    size_t hash_;
+};
+
 class KeySymbolArray {
   public:
     KeySymbolArray() = default;
@@ -337,6 +384,7 @@ class KeySymbolArray {
         // NOLINTNEXTLINE(clang-analyzer-security.ArrayBound)
         std::ranges::copy(symbols, data->data());
         data->compute_hash(n);
+        assert(data->hash() == SymbolArrayView{symbols}.hash());
         repr_ = reinterpret_cast<uintptr_t>(data);
     }
 
@@ -348,6 +396,7 @@ class KeySymbolArray {
         *data->data() = name;
         std::ranges::copy(symbols, data->data() + 1);
         data->compute_hash(n);
+        assert(data->hash() == (SymbolArrayView{name, symbols}.hash()));
         repr_ = reinterpret_cast<uintptr_t>(data);
     }
 
@@ -366,6 +415,10 @@ class KeySymbolArray {
         }
         return KeySymbolArray::to_repr(a) == KeySymbolArray::to_repr(b);
     }
+    //! Compare a key with a view by content.
+    friend auto operator==(KeySymbolArray const &a, SymbolArrayView const &b) -> bool {
+        return b.matches(a.repr().span());
+    }
 
   private:
     explicit KeySymbolArray(uint64_t repr) : repr_{repr} {}
@@ -379,6 +432,23 @@ class KeySymbolArray {
 };
 
 using CharArray = RefCounted<char>;
+
+//! A view of a string to look up keys without constructing them.
+class CharArrayView {
+  public:
+    //! Construct a view of the given string.
+    explicit CharArrayView(std::string_view str) : str_{str}, hash_{std::hash<std::string_view>{}(str)} {}
+
+    //! Get the hash of the view.
+    [[nodiscard]] auto hash() const noexcept -> size_t { return hash_; }
+
+    //! Get the viewed string.
+    [[nodiscard]] auto str() const noexcept -> std::string_view { return str_; }
+
+  private:
+    std::string_view str_;
+    size_t hash_;
+};
 
 class KeyCharArray {
   public:
@@ -407,6 +477,8 @@ class KeyCharArray {
         }
         return KeyCharArray::to_repr(a) == KeyCharArray::to_repr(b);
     }
+    //! Compare a key with a view by content.
+    friend auto operator==(KeyCharArray const &a, CharArrayView const &b) -> bool { return a.repr().view() == b.str(); }
 
   private:
     explicit KeyCharArray(uint64_t repr) : repr_{repr} {}
@@ -429,7 +501,8 @@ template <class Allocator> class DefaultSymbolStore : public SymbolStore {
     }
 
     [[nodiscard]] auto do_fun(String name, SymbolSpan args, bool sign, bool referenced) -> Symbol override {
-        auto [jt, ins] = insert_(tuples_, SymbolStore::str_ref(name), args, referenced);
+        auto name_sym = SymbolStore::str_ref(name);
+        auto [jt, ins] = insert_(tuples_, SymbolArrayView{name_sym, args}, name_sym, args, referenced);
         auto rep = KeySymbolArray::to_repr(*jt) | (sign ? REP_SIGNED_FUN : REP_FUN);
         auto ret = Symbol::from_rep(rep);
         if (!ins && referenced) {
@@ -440,7 +513,7 @@ template <class Allocator> class DefaultSymbolStore : public SymbolStore {
 
     [[nodiscard]] auto do_tup(SymbolSpan args, bool referenced) -> Symbol override {
         // Almost the same as for function except that the name does not have to be stored separately.
-        auto [jt, ins] = insert_(tuples_, args, referenced);
+        auto [jt, ins] = insert_(tuples_, SymbolArrayView{args}, args, referenced);
         auto rep = KeySymbolArray::to_repr(*jt) | REP_TUP;
         auto ret = Symbol::from_rep(rep);
         if (!ins && referenced) {
@@ -450,14 +523,14 @@ template <class Allocator> class DefaultSymbolStore : public SymbolStore {
     }
 
     [[nodiscard]] auto do_fun_find(String name, SymbolSpan args, bool sign) -> std::optional<Symbol> override {
-        if (auto jt = find_(tuples_, SymbolStore::str_ref(name), args); jt != tuples_.end()) {
+        if (auto jt = find_(tuples_, SymbolArrayView{SymbolStore::str_ref(name), args}); jt != tuples_.end()) {
             return Symbol::from_rep(KeySymbolArray::to_repr(*jt) | (sign ? REP_SIGNED_FUN : REP_FUN));
         }
         return std::nullopt;
     }
 
     [[nodiscard]] auto do_tup_find(SymbolSpan args) -> std::optional<Symbol> override {
-        if (auto jt = find_(tuples_, args); jt != tuples_.end()) {
+        if (auto jt = find_(tuples_, SymbolArrayView{args}); jt != tuples_.end()) {
             return Symbol::from_rep(KeySymbolArray::to_repr(*jt) | REP_TUP);
         }
         return std::nullopt;
@@ -465,7 +538,7 @@ template <class Allocator> class DefaultSymbolStore : public SymbolStore {
 
     [[nodiscard]] auto do_string(std::string_view str, bool referenced) -> String override {
         assert(!str.empty());
-        auto [it, ins] = insert_(strings_, str, referenced);
+        auto [it, ins] = insert_(strings_, CharArrayView{str}, str, referenced);
         auto ret = String::from_rep(KeyCharArray::to_repr(*it));
         if (!ins && referenced) {
             ret.acquire();
@@ -622,7 +695,15 @@ template <class Allocator> class DefaultSymbolStore : public SymbolStore {
     using TupleSet = Util::unordered_set<KeySymbolArray>;
     using OwnerSet = Util::unordered_set<SymbolOwner const *, OwnerHash, std::equal_to<SymbolOwner const *>>;
 
-    template <class T, class... Args> auto insert_(T &table, Args &&...args) -> std::pair<typename T::iterator, bool> {
+    //! Insert a value into the given table if it does not exist yet.
+    //!
+    //! The value is first looked up via the given view so that a key only
+    //! has to be constructed if the value is not in the table yet.
+    template <class T, class View, class... Args>
+    auto insert_(T &table, View const &view, Args &&...args) -> std::pair<typename T::iterator, bool> {
+        if (auto it = table.find(view, view.hash()); it != table.end()) {
+            return {it, false};
+        }
         typename T::value_type arr(alloc_, std::forward<Args>(args)...);
         try {
             auto [jt, ins] = table.emplace(arr);
@@ -639,12 +720,8 @@ template <class Allocator> class DefaultSymbolStore : public SymbolStore {
     }
 
     //! Find a value in the given table without inserting it.
-    template <class T, class... Args> auto find_(T &table, Args &&...args) -> T::iterator {
-        // NOTE: the temporary key is marked so that it is compared by content
-        typename T::value_type arr(alloc_, std::forward<Args>(args)..., false);
-        auto it = table.find(arr);
-        arr.destroy(alloc_);
-        return it;
+    template <class T, class View> auto find_(T &table, View const &view) -> T::iterator {
+        return table.find(view, view.hash());
     }
 
     template <class T> void clear_(T &table) noexcept {
