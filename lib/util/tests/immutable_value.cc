@@ -3,6 +3,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <compare>
 #include <vector>
 
 namespace CppClingo::Util::Test {
@@ -34,10 +35,10 @@ TEST_CASE("immutable_value") {
     SECTION("ordering") {
         REQUIRE(one < two);
         REQUIRE(two > one);
-        REQUIRE((one <=> make_immutable<int>(1)) == 0);
+        REQUIRE(std::is_eq(one <=> make_immutable<int>(1)));
         REQUIRE(empty < one);
         REQUIRE(one > empty);
-        REQUIRE((empty <=> immutable_value<int>{}) == 0);
+        REQUIRE(std::is_eq(empty <=> immutable_value<int>{}));
     }
 }
 
