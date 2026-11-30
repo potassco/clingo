@@ -185,6 +185,13 @@ class TestTheory:
             theory.rewrite_files(self.lib, control, [str(path_c), str(path_d)]) is None
         )
 
+        # the control has to belong to the library of the theory
+        other = Library()
+        with pytest.raises(ValueError, match="different library"):
+            theory.register(Control(other))
+        with pytest.raises(ValueError, match="different library"):
+            theory.rewrite_string(other, control, "b.")
+
         control.parse_string("d.")
         control.ground([("base", [])])
 

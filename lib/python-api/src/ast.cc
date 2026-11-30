@@ -1495,12 +1495,12 @@ auto parse_cb(clingo_ast_t *ast, void *data) -> bool {
 }
 
 //! Get the optional control argument of the parse functions.
-auto parse_control(ASTModuleState *state, PyObject *obj, clingo_control_t **ctl) -> bool {
+auto parse_control(ASTModuleState *state, uint64_t serial, PyObject *obj, clingo_control_t **ctl) -> bool {
     *ctl = nullptr;
     if (obj == nullptr || obj == Py_None) {
         return true;
     }
-    *ctl = py_control_get(state->control_type, obj);
+    *ctl = py_control_get(state->control_type, serial, obj);
     return *ctl != nullptr;
 }
 
@@ -1527,10 +1527,9 @@ auto py_parse_string(PyObject *module, PyObject *const *args, Py_ssize_t nargs, 
     }
     Py_ssize_t size = 0;
     auto const *str = PyUnicode_AsUTF8AndSize(program, &size);
+    auto *lib = str != nullptr ? py_library_get(state->lib_type, lib_obj) : nullptr;
     clingo_control_t *ctl = nullptr;
-    auto *lib =
-        str != nullptr && parse_control(state, control, &ctl) ? py_library_get(state->lib_type, lib_obj) : nullptr;
-    if (lib == nullptr) {
+    if (lib == nullptr || !parse_control(state, clingo_lib_get_serial(lib), control, &ctl)) {
         return nullptr;
     }
     auto data = ParseData{state, clingo_lib_get_serial(lib), callback};
@@ -1562,9 +1561,9 @@ auto py_parse_files(PyObject *module, PyObject *const *args, Py_ssize_t nargs, P
     if (!parse_string_sequence(files_obj, seq, files, "files must be a sequence of strings")) {
         return nullptr;
     }
+    auto *lib = py_library_get(state->lib_type, lib_obj);
     clingo_control_t *ctl = nullptr;
-    auto *lib = parse_control(state, control, &ctl) ? py_library_get(state->lib_type, lib_obj) : nullptr;
-    if (lib == nullptr) {
+    if (lib == nullptr || !parse_control(state, clingo_lib_get_serial(lib), control, &ctl)) {
         return nullptr;
     }
     auto data = ParseData{state, clingo_lib_get_serial(lib), callback};
@@ -2220,8 +2219,9 @@ auto py_ast_program_type() -> PyObject * {
     return get_type(&ASTModuleState::program_type);
 }
 
-auto py_ast_program_get(PyObject *type, PyObject *obj) -> clingo_program_t * {
-    if (!check_type(type, obj, "expected clingo.ast.Program")) {
+auto py_ast_program_get(PyObject *type, uint64_t serial, PyObject *obj) -> clingo_program_t * {
+    if (!check_type(type, obj, "expected clingo.ast.Program") ||
+        !py_library_check(serial, py_library_serial(program_cast(obj)->library), "program")) {
         return nullptr;
     }
     return program_get(obj);

@@ -2,6 +2,8 @@
 Unit tests for importing objects into libraries and detecting mixing them.
 """
 
+import asyncio
+
 import pytest
 from clingo import ast
 from clingo.ast import terms
@@ -122,3 +124,39 @@ class TestImport:
             )
             == "-a"
         )
+
+    def test_async_mixing(self):
+        """
+        Test that models of asynchronous solving belong to the library of the control.
+        """
+        ctl = Control(self.lib_a)
+        ctl.parse_string("a.")
+        ctl.ground()
+        errors = []
+
+        def on_model(m):
+            try:
+                m.contains(Function(self.lib_b, "a"))
+            except ValueError as e:
+                errors.append(e)
+            assert m.contains(Function(self.lib_a, "a"))
+
+        async def run():
+            await ctl.solve_async(asyncio.get_running_loop(), on_model=on_model)
+
+        asyncio.run(run())
+        assert len(errors) == 1 and "different library" in str(errors[0])
+
+    def test_join_and_parse_mixing(self):
+        """
+        Test that programs and controls of different libraries cannot be mixed.
+        """
+        ctl = Control(self.lib_a)
+        with pytest.raises(ValueError, match="different library"):
+            ctl.join(ast.Program(self.lib_b))
+        ctl.join(ast.Program(self.lib_a))
+        with pytest.raises(ValueError, match="different library"):
+            ast.parse_string(self.lib_b, "a.", lambda stm: None, control=ctl)
+        with pytest.raises(ValueError, match="different library"):
+            ast.parse_files(self.lib_b, [], lambda stm: None, control=ctl)
+        ast.parse_string(self.lib_a, "a.", lambda stm: None, control=ctl)

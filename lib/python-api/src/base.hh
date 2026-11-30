@@ -18,8 +18,8 @@ auto py_base_type() -> PyObject *;
 //! The owner is kept alive by the base object. If valid is not nullptr, it is
 //! the address of a pointer of the owner that is null once the owner is no
 //! longer valid; accessing the base then raises an error. Otherwise, the base
-//! is valid until py_base_invalidate() is called. The library is the one the
-//! base belongs to (see py_library_check) and may be nullptr.
+//! is valid until py_base_invalidate() is called. The serial number is the one
+//! of the library the base belongs to (see py_library_check) and may be 0.
 auto py_base_new(PyObject *owner, void const *valid, PyObject *type, uint64_t serial, clingo_base_t const *base)
     -> PyObject *;
 //! Invalidate a `clingo.base.Base` object; accessing it or objects obtained from it then raises an error.

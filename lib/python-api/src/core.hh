@@ -102,8 +102,8 @@ auto py_location_type() -> PyObject *;
 
 //! Create a location object holding a copy of the given location.
 //!
-//! The library is the one the location was created with (see
-//! py_library_check) and may be nullptr. Returns a new reference or nullptr
+//! The serial number is the one of the library the location was created with
+//! (see py_library_check) and may be 0. Returns a new reference or nullptr
 //! with a Python error set.
 auto py_location_new(PyObject *type, uint64_t serial, clingo_location_t const *loc) -> PyObject *;
 
@@ -111,7 +111,8 @@ auto py_location_new(PyObject *type, uint64_t serial, clingo_location_t const *l
 //!
 //! The location is owned by the object. Returns nullptr with a Python error
 //! set if the object is not a location or was created with a library other
-//! than the given one (which may be nullptr to skip the check).
+//! than the one with the given serial number (which may be 0 to skip the
+//! check).
 auto py_location_get(PyObject *type, uint64_t serial, PyObject *obj) -> clingo_location_t const *;
 
 } // namespace PyClingo

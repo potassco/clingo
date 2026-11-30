@@ -526,7 +526,7 @@ auto py_control_join(PyObject *self, PyObject *const *args, Py_ssize_t nargs, Py
         return nullptr;
     }
     auto *state = state_of(self);
-    auto *prg = state != nullptr ? py_ast_program_get(state->program_type, program) : nullptr;
+    auto *prg = state != nullptr ? py_ast_program_get(state->program_type, control_serial(self), program) : nullptr;
     if (prg == nullptr) {
         return nullptr;
     }
@@ -822,7 +822,7 @@ auto py_control_solve_async(PyObject *self, PyObject *const *args, Py_ssize_t na
     if (!solve_assumptions(state, self, ass_obj, buf, &ctl)) {
         return nullptr;
     }
-    return py_solve_async(state->solve_handle_type, ctl, self,
+    return py_solve_async(state->solve_handle_type, ctl, control_serial(self), self,
                           std::span<clingo_literal_t const>{buf.data(), buf.size()}, model_obj, unsat_obj, stats_obj,
                           loop, yield);
 }
@@ -1535,9 +1535,12 @@ auto py_control_type() -> PyObject * {
     return Py_NewRef(state->control_type);
 }
 
-auto py_control_get(PyObject *type, PyObject *obj) -> clingo_control_t * {
+auto py_control_get(PyObject *type, uint64_t serial, PyObject *obj) -> clingo_control_t * {
     if (PyObject_TypeCheck(obj, reinterpret_cast<PyTypeObject *>(type)) == 0) {
         PyErr_SetString(PyExc_TypeError, "expected clingo.control.Control");
+        return nullptr;
+    }
+    if (!py_library_check(serial, control_serial(obj), "control")) {
         return nullptr;
     }
     return control_get(obj);

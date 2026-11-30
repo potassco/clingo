@@ -1917,7 +1917,7 @@ auto py_solve(PyObject *type, clingo_control_t *ctl, uint64_t serial, PyObject *
     return result_new(state, res);
 }
 
-auto py_solve_async(PyObject *type, clingo_control_t *ctl, PyObject *owner,
+auto py_solve_async(PyObject *type, clingo_control_t *ctl, uint64_t serial, PyObject *owner,
                     std::span<clingo_literal_t const> assumptions, PyObject *on_model, PyObject *on_unsat,
                     PyObject *on_stats, PyObject *loop, bool yield) -> PyObject * {
     if (!check_callback(on_model, "on_model") || !check_callback(on_unsat, "on_unsat") ||
@@ -1939,6 +1939,7 @@ auto py_solve_async(PyObject *type, clingo_control_t *ctl, PyObject *owner,
     }
     auto *a = async_cast(obj.get());
     a->base.owner = Py_NewRef(owner);
+    a->base.serial = serial;
     a->base.on_model = Py_XNewRef(on_model);
     a->base.on_unsat = Py_XNewRef(on_unsat);
     a->base.on_stats = Py_XNewRef(on_stats);

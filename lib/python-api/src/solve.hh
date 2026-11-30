@@ -49,7 +49,7 @@ auto py_solve_start(PyObject *type, clingo_control_t *ctl, uint64_t serial, PyOb
 //! can be nullptr or Py_None and are called on the solver thread. The event
 //! loop is used to resolve the futures awaited via the handle. Returns nullptr
 //! with a Python error set on failure.
-auto py_solve_async(PyObject *type, clingo_control_t *ctl, PyObject *owner,
+auto py_solve_async(PyObject *type, clingo_control_t *ctl, uint64_t serial, PyObject *owner,
                     std::span<clingo_literal_t const> assumptions, PyObject *on_model, PyObject *on_unsat,
                     PyObject *on_stats, PyObject *loop, bool yield) -> PyObject *;
 

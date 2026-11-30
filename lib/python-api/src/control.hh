@@ -14,8 +14,10 @@ auto py_control_type() -> PyObject *;
 //! Get the clingo control object of a `clingo.control.Control` object.
 //!
 //! Returns nullptr with a Python error set if the object is not a control
-//! object of the given type or if it is no longer valid.
-auto py_control_get(PyObject *type, PyObject *obj) -> clingo_control_t *;
+//! object of the given type, if it is no longer valid, or if it belongs to a
+//! library other than the one with the given serial number (see
+//! py_library_check).
+auto py_control_get(PyObject *type, uint64_t serial, PyObject *obj) -> clingo_control_t *;
 
 //! How a clingo control object is passed to a callback (see py_control_begin()).
 enum class ControlRef : uint8_t { share, claim };

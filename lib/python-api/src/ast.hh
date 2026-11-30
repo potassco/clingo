@@ -31,7 +31,9 @@ auto py_ast_program_type() -> PyObject *;
 
 //! Get the clingo program of a `clingo.ast.Program` object.
 //!
-//! Returns nullptr with a Python error set if the object is not a program.
-auto py_ast_program_get(PyObject *type, PyObject *obj) -> clingo_program_t *;
+//! Returns nullptr with a Python error set if the object is not a program or
+//! if it belongs to a library other than the one with the given serial number
+//! (see py_library_check).
+auto py_ast_program_get(PyObject *type, uint64_t serial, PyObject *obj) -> clingo_program_t *;
 
 } // namespace PyClingo

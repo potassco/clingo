@@ -109,12 +109,12 @@ auto get_state_from_self(PyObject *self) -> TheoryModuleState * {
 }
 
 //! Get the clingo control object of a `clingo.control.Control` argument.
-auto control_arg(PyObject *self, PyObject *obj) -> clingo_control_t * {
+auto control_arg(PyObject *self, uint64_t serial, PyObject *obj) -> clingo_control_t * {
     auto *state = get_state_from_self(self);
     if (state == nullptr) {
         return nullptr;
     }
-    return py_control_get(state->control_type, obj);
+    return py_control_get(state->control_type, serial, obj);
 }
 
 //! Get the clingo library of a `clingo.core.Library` argument.
@@ -508,7 +508,7 @@ auto py_theory_register(PyObject *self, PyObject *arg) -> PyObject * {
     if (o == nullptr) {
         return nullptr;
     }
-    auto *ctl = control_arg(self, arg);
+    auto *ctl = control_arg(self, o->serial, arg);
     if (ctl == nullptr) {
         return nullptr;
     }
@@ -619,7 +619,7 @@ auto py_theory_rewrite_string(PyObject *self, PyObject *const *args, Py_ssize_t 
     if (lib == nullptr) {
         return nullptr;
     }
-    auto *ctl = control_arg(self, ctl_obj);
+    auto *ctl = control_arg(self, clingo_lib_get_serial(lib), ctl_obj);
     if (ctl == nullptr) {
         return nullptr;
     }
@@ -663,7 +663,7 @@ auto py_theory_rewrite_files(PyObject *self, PyObject *const *args, Py_ssize_t n
     if (lib == nullptr) {
         return nullptr;
     }
-    auto *ctl = control_arg(self, ctl_obj);
+    auto *ctl = control_arg(self, clingo_lib_get_serial(lib), ctl_obj);
     if (ctl == nullptr) {
         return nullptr;
     }
@@ -724,7 +724,7 @@ auto py_theory_prepare(PyObject *self, PyObject *arg) -> PyObject * {
     if (o == nullptr) {
         return nullptr;
     }
-    auto *ctl = control_arg(self, arg);
+    auto *ctl = control_arg(self, o->serial, arg);
     if (ctl == nullptr) {
         return nullptr;
     }
