@@ -1,6 +1,9 @@
+#include <clingo/util/immutable_array.hh>
 #include <clingo/util/immutable_value.hh>
 
 #include <catch2/catch_test_macros.hpp>
+
+#include <vector>
 
 namespace CppClingo::Util::Test {
 
@@ -35,6 +38,34 @@ TEST_CASE("immutable_value") {
         REQUIRE(empty < one);
         REQUIRE(one > empty);
         REQUIRE((empty <=> immutable_value<int>{}) == 0);
+    }
+}
+
+TEST_CASE("immutable_array") {
+    auto empty = immutable_array<int>{};
+    auto vec = std::vector<int>{1, 2, 3};
+    auto arr = immutable_array<int>{std::move(vec)};
+
+    SECTION("access") {
+        REQUIRE(empty.empty());
+        REQUIRE(empty.size() == 0);
+        REQUIRE(empty.begin() == empty.end());
+        REQUIRE(immutable_array<int>{std::vector<int>{}}.empty());
+        REQUIRE(arr.size() == 3);
+        REQUIRE(arr[1] == 2);
+        REQUIRE(std::vector<int>(arr.begin(), arr.end()) == std::vector<int>{1, 2, 3});
+    }
+    SECTION("compare") {
+        REQUIRE(empty == immutable_array<int>{});
+        REQUIRE(arr == immutable_array<int>{1, 2, 3});
+        REQUIRE(arr != empty);
+        REQUIRE(empty < arr);
+        REQUIRE(arr < immutable_array<int>{1, 3});
+    }
+    SECTION("swap") {
+        swap(arr, empty);
+        REQUIRE(arr.empty());
+        REQUIRE(empty.size() == 3);
     }
 }
 

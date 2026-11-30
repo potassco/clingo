@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace CppClingo::Util {
@@ -32,8 +33,8 @@ template <typename T> class immutable_array {
     using difference_type = vector_type::difference_type;
     //! The pointer type.
     using const_pointer = vector_type::const_pointer;
-    //! Theconst iterator type.
-    using const_iterator = vector_type::const_iterator;
+    //! The const iterator type.
+    using const_iterator = T const *;
 
     //! Construct an empty array.
     constexpr immutable_array() noexcept = default;
@@ -116,26 +117,28 @@ template <typename T> class immutable_array {
     [[nodiscard]] auto back() const -> const_reference { return vec_->back(); }
 
     //! Get a pointer to the undelying data.
-    [[nodiscard]] auto data() const -> T const * { return vector_().data(); }
+    //!
+    //! The pointer is null if the array is empty.
+    [[nodiscard]] auto data() const noexcept -> T const * { return vec_ ? vec_->data() : nullptr; }
 
     //! Get an iterator pointing to the beginning of the array.
-    [[nodiscard]] auto begin() const noexcept -> const_iterator { return vector_().begin(); }
+    [[nodiscard]] auto begin() const noexcept -> const_iterator { return data(); }
 
     //! Get an iterator pointing to the end of the array.
-    [[nodiscard]] auto end() const noexcept -> const_iterator { return vector_().end(); }
+    [[nodiscard]] auto end() const noexcept -> const_iterator { return data() + size(); }
 
     //! Check if the array is empty.
-    [[nodiscard]] auto empty() const noexcept -> bool { return vector_().empty(); }
+    [[nodiscard]] auto empty() const noexcept -> bool { return !vec_; }
 
     //! Get the size of the array.
-    [[nodiscard]] auto size() const noexcept -> size_type { return vector_().size(); }
+    [[nodiscard]] auto size() const noexcept -> size_type { return vec_ ? vec_->size() : 0; }
 
     //! Swap two immutable arrays.
-    void swap(immutable_array &other) noexcept { swap(other.vec_, vec_); }
+    void swap(immutable_array &other) noexcept { std::swap(other.vec_, vec_); }
 
     //! Compare two vectors.
     friend auto operator==(immutable_array const &lhs, immutable_array const &rhs) -> bool {
-        return lhs.vector_() == rhs.vector_();
+        return std::ranges::equal(lhs, rhs);
     }
 
     //! Compare two vectors lexicographically.
@@ -144,12 +147,7 @@ template <typename T> class immutable_array {
     }
 
   private:
-    [[nodiscard]] auto vector_() const -> std::vector<T> const & { return vec_ ? *vec_ : empty_(); }
-
-    static auto empty_() -> std::vector<T> const & {
-        static std::vector<T> res;
-        return res;
-    }
+    // NOTE: empty arrays are represented by an empty pointer
     Util::immutable_value<vector_type> vec_;
 };
 

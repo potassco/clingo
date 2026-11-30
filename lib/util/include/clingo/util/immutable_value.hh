@@ -1,6 +1,7 @@
 #pragma once
 
 #include <compare>
+#include <concepts>
 #include <cstddef>
 #include <utility>
 
@@ -32,7 +33,7 @@ template <typename T> class immutable_value {
     //! Construct a value.
     // NOLINTNEXTLINE(bugprone-forwarding-reference-overload)
     template <class U>
-        requires(!std::same_as<std::remove_cvref_t<U>, immutable_value>)
+        requires(!std::same_as<std::remove_cvref_t<U>, immutable_value> && std::constructible_from<T, U>)
     immutable_value(U &&value) // NOLINT
         : immutable_value{std::in_place, std::forward<U>(value)} {}
 
@@ -112,7 +113,7 @@ template <typename T> class immutable_value {
     std::shared_ptr<T> data_;
 #else
     struct data_type {
-        template <class... Args> data_type(Args &&...args) : value{std::forward<Args>(args)...} {}
+        template <class... Args> data_type(Args &&...args) : value(std::forward<Args>(args)...) {}
         size_t refs = 1;
         element_type value;
     };
