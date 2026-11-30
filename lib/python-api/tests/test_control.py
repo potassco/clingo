@@ -13,7 +13,7 @@ from clingo.control import Control
 from clingo.core import Library
 from clingo.ground import GroundResult
 from clingo.symbol import Function, Number
-from util import MCB, needs_threads
+from util import MCB, needs_processes, needs_threads
 
 
 class Context:
@@ -148,6 +148,7 @@ class TestControl:
             hnd.interrupt()
         assert res == GroundResult.Interrupted
 
+    @needs_processes
     def test_exit_cycle(self):
         """
         Test that objects in reference cycles can be collected at shutdown.

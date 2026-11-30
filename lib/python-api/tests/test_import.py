@@ -10,6 +10,7 @@ from clingo.ast import terms
 from clingo.control import Control
 from clingo.core import Library, Location, Position
 from clingo.symbol import Function, Number, import_symbol, parse_term
+from util import needs_threads
 
 TERM = 'f("x",(1,b),100000000000,-g)'
 STM = 'p(X,"s",f(1)) :- q(X,-a); #count { Y: r(Y) } > 2.'
@@ -125,6 +126,7 @@ class TestImport:
             == "-a"
         )
 
+    @needs_threads
     def test_async_mixing(self):
         """
         Test that models of asynchronous solving belong to the library of the control.
