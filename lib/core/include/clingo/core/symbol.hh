@@ -24,9 +24,20 @@ class String {
     constexpr String() = default;
 
     //! Manually increment the reference count of the string.
-    void acquire() const noexcept;
+    //!
+    //! The check for the empty string is inline to avoid function calls for
+    //! moved-from strings.
+    void acquire() const noexcept {
+        if (rep_ != 0) {
+            acquire_();
+        }
+    }
     //! Manually decrement the reference count of the string.
-    void release() const noexcept;
+    void release() const noexcept {
+        if (rep_ != 0) {
+            release_();
+        }
+    }
 
     //! Convert a string to its integer representation.
     static auto to_rep(String str) noexcept -> uint64_t { return static_cast<uint64_t>(str.rep_); }
@@ -76,6 +87,9 @@ class String {
     friend auto operator<<(Util::OutputBuffer &out, String const &str) -> Util::OutputBuffer &;
 
   private:
+    void acquire_() const noexcept;
+    void release_() const noexcept;
+
     constexpr explicit String(uintptr_t rep) noexcept : rep_{rep} {}
     uintptr_t rep_ = 0;
 };
@@ -340,9 +354,20 @@ class Symbol {
     static auto from_rep(uint64_t rep) noexcept -> Symbol { return Symbol{rep}; }
 
     //! Manually increment the reference count of the symbol.
-    void acquire() const noexcept;
+    //!
+    //! The check whether the symbol is reference counted is inline to avoid
+    //! function calls for numbers and moved-from symbols.
+    void acquire() const noexcept {
+        if (counted_()) {
+            acquire_();
+        }
+    }
     //! Manually decrement the reference count of the symbol.
-    void release() const noexcept;
+    void release() const noexcept {
+        if (counted_()) {
+            release_();
+        }
+    }
 
     //! Output the given symbol.
     friend auto operator<<(std::ostream &out, Symbol const &sym) -> std::ostream &;
@@ -351,6 +376,13 @@ class Symbol {
     friend auto operator<<(Util::OutputBuffer &out, Symbol const &sym) -> Util::OutputBuffer &;
 
   private:
+    //! Check whether the symbol might hold a reference count.
+    [[nodiscard]] auto counted_() const noexcept -> bool {
+        return (rep_ & SymbolRep::TYPE_MASK) != SymbolRep::REP_NUM_OR_CONSTANT && (rep_ & ~SymbolRep::TYPE_MASK) != 0;
+    }
+    void acquire_() const noexcept;
+    void release_() const noexcept;
+
     explicit Symbol(uint64_t repr) noexcept : rep_{repr} {}
     uint64_t rep_ = 0;
 };

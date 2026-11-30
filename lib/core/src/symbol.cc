@@ -786,13 +786,13 @@ auto operator<<(Util::OutputBuffer &out, String const &str) -> Util::OutputBuffe
     return out;
 }
 
-void String::acquire() const noexcept {
+void String::acquire_() const noexcept {
     if (rep_ != 0) {
         inc_ref(CharArray::from_repr(rep_).ref_count());
     }
 }
 
-void String::release() const noexcept {
+void String::release_() const noexcept {
     if (rep_ != 0) {
         dec_ref(CharArray::from_repr(rep_).ref_count());
     }
@@ -800,7 +800,7 @@ void String::release() const noexcept {
 
 // SymbolRef
 
-void Symbol::acquire() const noexcept {
+void Symbol::acquire_() const noexcept {
     auto val = rep_ & ~TYPE_MASK;
     switch (rep_ & TYPE_MASK) {
         case REP_ID:
@@ -829,7 +829,7 @@ void Symbol::acquire() const noexcept {
     }
 }
 
-void Symbol::release() const noexcept {
+void Symbol::release_() const noexcept {
     auto val = rep_ & ~TYPE_MASK;
     switch (rep_ & TYPE_MASK) {
         case REP_ID:
