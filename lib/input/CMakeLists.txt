@@ -10,7 +10,6 @@ set(header-group-clingo-input
     "include/clingo/input/parser.hh"
     "include/clingo/input/print.hh"
     "include/clingo/input/program.hh"
-    "include/clingo/input/program_param.hh"
     "include/clingo/input/rewrite.hh"
     "include/clingo/input/statement.hh"
     "include/clingo/input/term.hh"

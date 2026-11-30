@@ -1,8 +1,12 @@
 #pragma once
 
+#include <clingo/core/symbol.hh>
+
 #include <clingo/util/enum.hh>
 
 #include <cstdint>
+#include <utility>
+#include <vector>
 
 namespace CppClingo::Input {
 
@@ -37,6 +41,13 @@ struct RewriteOptions {
     //! Whether to profile the grounding process.
     ProfileFlags profile = ProfileFlags::off;
 };
+
+//! Concrete symbols for a program statement.
+//!
+//! @see StmProgram
+using ProgramParam = std::pair<SharedString, std::vector<SharedSymbol>>;
+//! A list of program params.
+using ProgramParamVec = std::vector<ProgramParam>;
 
 //! @}
 

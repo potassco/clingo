@@ -2,7 +2,7 @@
 
 #include <clingo/input/body_literal.hh>
 #include <clingo/input/head_literal.hh>
-#include <clingo/input/program_param.hh>
+#include <clingo/input/options.hh>
 
 #include <utility>
 

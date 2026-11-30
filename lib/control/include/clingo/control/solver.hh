@@ -5,7 +5,7 @@
 #include <clingo/control/script.hh>
 #include <clingo/control/solve.hh>
 
-#include <clingo/input/program_param.hh>
+#include <clingo/input/options.hh>
 
 #include <clingo/ground/profile.hh>
 
