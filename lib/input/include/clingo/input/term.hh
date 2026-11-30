@@ -160,20 +160,14 @@ class FormatFieldExpression : public RecursiveExpression<FormatFieldExpression> 
     //! Get the specification.
     [[nodiscard]] auto rhs() const -> FormatSpec const & { return rhs_; }
     //! Get a string representation of the right-hand-side.
-    [[nodiscard]] auto rhs_str() const -> std::string_view {
-        if (rhs_view_ == "i") {
-            Util::OutputBuffer out;
-            out << rhs_;
-            rhs_view_ = out.str();
-        }
-        return rhs_view_;
-    }
+    [[nodiscard]] auto rhs_str() const -> std::string_view { return rhs_str_; }
 
   private:
     Location loc_;
     Util::immutable_value<Term> lhs_;
     FormatSpec rhs_;
-    mutable std::string rhs_view_ = "i";
+    // NOTE: computed upfront so that reading the node does not modify it
+    std::string rhs_str_;
 };
 
 //! A format field with a plain string value.
@@ -436,6 +430,9 @@ class Term : public std::variant<TermVariable, TermSymbol, TermTuple, TermFuncti
 
 inline FormatFieldExpression::FormatFieldExpression(Location loc, Util::immutable_value<Term> lhs, FormatSpec rhs)
     : loc_{std::move(loc)}, lhs_{std::move(lhs)}, rhs_{std::move(rhs)} {
+    Util::OutputBuffer out;
+    out << rhs_;
+    rhs_str_ = out.str();
 }
 
 inline auto operator==(FormatFieldExpression const &a, FormatFieldExpression const &b) -> bool {

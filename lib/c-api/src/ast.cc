@@ -1099,7 +1099,7 @@ auto import_ast(clingo_lib_t *lib, clingo_ast_t const &ast) -> std::unique_ptr<c
                 val.ast = sub != nullptr ? asts.emplace_back(import_ast(lib, *sub)).get() : nullptr;
                 break;
             }
-            default: {
+            case clingo_ast_value_type_ast_array: {
                 auto sub = get_value(ast.get_ast_vec(arg.attribute));
                 auto &vec = vecs.emplace_back(sub.size());
                 for (size_t j = 0; j < sub.size(); ++j) {
@@ -1107,6 +1107,9 @@ auto import_ast(clingo_lib_t *lib, clingo_ast_t const &ast) -> std::unique_ptr<c
                 }
                 val.ast_array = {vec.begin(), vec.size()};
                 break;
+            }
+            default: {
+                throw std::logic_error{"unknown AST value type"};
             }
         }
     }
