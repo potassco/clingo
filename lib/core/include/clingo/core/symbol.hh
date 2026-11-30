@@ -192,6 +192,40 @@ class SharedString {
     String ref_;
 };
 
+//! A string that stays alive as long as the symbol store it was created with.
+//!
+//! Static strings are meant for strings that are used very often but are
+//! rarely distinct like file names in locations. They are created via
+//! SymbolStore::static_string, which keeps them alive until the store is
+//! destroyed. Hence, they do not have to be reference counted and are
+//! trivially copyable.
+class StaticString {
+  public:
+    //! Construct an empty string.
+    constexpr StaticString() = default;
+
+    //! Get the underlying string.
+    [[nodiscard]] auto get() const noexcept -> String const & { return str_; }
+    //! Get the underlying string.
+    [[nodiscard]] auto operator*() const noexcept -> String const & { return str_; }
+    //! Access the underlying string.
+    [[nodiscard]] auto operator->() const noexcept -> String const * { return &str_; }
+
+    //! Compare two strings.
+    friend auto operator==(StaticString const &a, StaticString const &b) -> bool { return a.str_ == b.str_; }
+    //! Compare two strings.
+    friend auto operator<=>(StaticString const &a, StaticString const &b) -> std::strong_ordering {
+        return a.str_ <=> b.str_;
+    }
+
+  private:
+    friend class SymbolStore;
+
+    constexpr explicit StaticString(String str) noexcept : str_{str} {}
+
+    String str_;
+};
+
 //! A set of strings.
 using SharedStringSet = Util::unordered_set<SharedString>;
 //! A vector of strings.
@@ -579,6 +613,12 @@ class SymbolStore {
     //! The string is stored as is.
     [[nodiscard]] auto string(std::string_view str) -> SharedString;
 
+    //! Construct a static string.
+    //!
+    //! The string is kept alive until the store is destroyed. It should only
+    //! be used for strings with few distinct values like file names.
+    [[nodiscard]] auto static_string(std::string_view str) -> StaticString;
+
     //! Construct the infimum constant (<tt>\#inf</tt>).
     [[nodiscard]] static auto sup() noexcept -> Symbol;
     //! Construct the supremum constant (<tt>\#sup</tt>).
@@ -672,6 +712,7 @@ class SymbolStore {
     [[nodiscard]] virtual auto do_tup_find(SymbolSpan args) -> std::optional<Symbol> = 0;
     [[nodiscard]] virtual auto do_fun_find(String str, SymbolSpan args, bool sign) -> std::optional<Symbol> = 0;
     [[nodiscard]] virtual auto do_string(std::string_view str, bool referenced) -> String = 0;
+    [[nodiscard]] virtual auto do_static_string(std::string_view str) -> String = 0;
     [[nodiscard]] virtual auto do_num(Number num) -> Symbol = 0;
 
     virtual void do_gc_block(bool block) noexcept = 0;

@@ -220,6 +220,8 @@ typedef struct clingo_ast_value {
 //!
 //! The values must match the arguments of the record description of the type
 //! in order and type (see clingo_ast_info() and ::clingo_ast_value_type_e).
+//! Symbols, locations, and ASTs among the values must have been created with
+//! the given library.
 //!
 //! @param[in] lib the library object to store symbols
 //! @param[in] type the type of AST to construct

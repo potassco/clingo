@@ -172,6 +172,43 @@ template <class T> constexpr bool is_variant_v = requires(T const &x) { as_varia
 //! The std::variant type T is or derives from.
 template <class T> using variant_of_t = decltype(as_variant_(std::declval<T const &>()));
 
+//! Count an object referring to a library (see clingo_lib::objects).
+class LibObject {
+  public:
+    explicit LibObject(clingo_lib_t *lib) : lib_{lib} { lib_->objects.fetch_add(1, std::memory_order::relaxed); }
+    LibObject(LibObject const &other) = delete;
+    LibObject(LibObject &&other) = delete;
+    auto operator=(LibObject const &other) -> LibObject & = delete;
+    auto operator=(LibObject &&other) -> LibObject & = delete;
+    // NOTE: release ordering ensures that the object has been destroyed
+    // before the library can be freed (see collect_or_keep)
+    ~LibObject() noexcept { lib_->objects.fetch_sub(1, std::memory_order::release); }
+
+  private:
+    clingo_lib_t *lib_;
+};
+
+//! Owner of an AST handed out via the API.
+//!
+//! An AST refers to data of its library, like the file names in locations,
+//! which are kept alive by the library's symbol store. The owner keeps a
+//! released library from being freed as long as the AST exists.
+template <class T> struct ASTOwner {
+    template <class... A>
+    explicit ASTOwner(clingo_lib_t *lib, A &&...args) : object{lib}, value{std::forward<A>(args)...} {}
+
+    // NOTE: the object is declared first so that it is destroyed after the
+    // AST, which might still give up references to symbols of the library
+    LibObject object; //!< Counts the AST as an object of the library.
+    T value;          //!< The AST.
+};
+
+//! Create an owner for the given AST value and get a pointer to the value sharing ownership.
+template <class T, class... A> auto make_ast_owner(clingo_lib_t *lib, A &&...args) -> std::shared_ptr<T> {
+    auto owner = std::make_shared<ASTOwner<T>>(lib, std::forward<A>(args)...);
+    return {owner, &owner->value};
+}
+
 //! An attribute of a node of the given kind together with its accessor.
 template <Kind K, clingo_ast_attribute_e A, class F> struct Field {
     static constexpr Kind kind = K;
@@ -484,8 +521,8 @@ template <class U, class T> auto make_ast(std::shared_ptr<U> owner, T const &x) 
     }
 }
 
-template <class U> auto make_ast(U &&value) -> std::unique_ptr<clingo_ast_t> {
-    auto owner = std::make_shared<std::remove_cvref_t<U>>(std::forward<U>(value));
+template <class U> auto make_root_ast(clingo_lib_t *lib, U &&value) -> std::unique_ptr<clingo_ast_t> {
+    auto owner = make_ast_owner<std::remove_cvref_t<U>>(lib, std::forward<U>(value));
     auto *ptr = owner.get();
     return make_ast(std::move(owner), *ptr);
 }
@@ -600,8 +637,9 @@ auto convert(clingo_lib_t *lib, clingo_string_t const *array, size_t size) -> Cp
 
 // }}} convert
 
-template <class T, class... A> auto construct_ast(clingo_ast_type_t type, A &&...args) -> clingo_ast_t * {
-    auto owner = std::make_shared<T>(std::forward<A>(args)...);
+template <class T, class... A>
+auto construct_ast(clingo_lib_t *lib, clingo_ast_type_t type, A &&...args) -> clingo_ast_t * {
+    auto owner = make_ast_owner<T>(lib, std::forward<A>(args)...);
     auto *ptr = owner.get();
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
     return new clingo_ast_t{std::move(owner), static_cast<clingo_ast_type_e>(type), ptr};
@@ -867,11 +905,11 @@ template <int I> constexpr auto ctor_index(size_t arg) -> size_t {
 }
 
 //! Construct a node from the given constructor arguments.
-template <class T, class... V> auto construct_value(int tag, V &&...values) -> clingo_ast_t * {
+template <class T, class... V> auto construct_value(clingo_lib_t *lib, int tag, V &&...values) -> clingo_ast_t * {
     if constexpr (std::is_aggregate_v<T>) {
-        return construct_ast<T>(tag, T{std::forward<V>(values)...});
+        return construct_ast<T>(lib, tag, T{std::forward<V>(values)...});
     } else {
-        return construct_ast<T>(tag, std::forward<V>(values)...);
+        return construct_ast<T>(lib, tag, std::forward<V>(values)...);
     }
 }
 
@@ -888,13 +926,14 @@ template <int I> auto construct_node(clingo_lib_t *lib, clingo_ast_value_t const
             if (!spec) {
                 throw std::invalid_argument{"invalid format specification"};
             }
-            return construct_value<T>(I, read_field<T, typename NthField<0, F...>::type>(lib, values[0]),
+            return construct_value<T>(lib, I, read_field<T, typename NthField<0, F...>::type>(lib, values[0]),
                                       read_field<T, typename NthField<1, F...>::type>(lib, values[1]), *spec);
         } else if constexpr (I == clingo_ast_type_body_conditional_literal) {
-            return construct_value<T>(I, CppClingo::Input::CondLit{read_field<T, F>(lib, values[J])...});
+            return construct_value<T>(lib, I, CppClingo::Input::CondLit{read_field<T, F>(lib, values[J])...});
         } else {
             return construct_value<T>(
-                I, read_field<T, typename NthField<ctor_index<I>(J), F...>::type>(lib, values[ctor_index<I>(J)])...);
+                lib, I,
+                read_field<T, typename NthField<ctor_index<I>(J), F...>::type>(lib, values[ctor_index<I>(J)])...);
         }
         // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
     }(NodeOf<I>::fields, std::make_index_sequence<field_count<I>>{});
@@ -1166,7 +1205,7 @@ extern "C" auto clingo_ast_parse_expression(clingo_lib_t *lib, clingo_ast_parse_
                 if (!term) {
                     return fail_with(clingo_result_runtime, "parsing failed");
                 }
-                *ast = make_ast(*std::move(term)).release();
+                *ast = make_root_ast(lib, *std::move(term)).release();
                 break;
             }
             case clingo_ast_parse_type_theory_term: {
@@ -1174,7 +1213,7 @@ extern "C" auto clingo_ast_parse_expression(clingo_lib_t *lib, clingo_ast_parse_
                 if (!term) {
                     return fail_with(clingo_result_runtime, "parsing failed");
                 }
-                *ast = make_ast(*std::move(term)).release();
+                *ast = make_root_ast(lib, *std::move(term)).release();
                 break;
             }
             case clingo_ast_parse_type_literal: {
@@ -1182,7 +1221,7 @@ extern "C" auto clingo_ast_parse_expression(clingo_lib_t *lib, clingo_ast_parse_
                 if (!lit) {
                     return fail_with(clingo_result_runtime, "parsing failed");
                 }
-                *ast = make_ast(*std::move(lit)).release();
+                *ast = make_root_ast(lib, *std::move(lit)).release();
                 break;
             }
             case clingo_ast_parse_type_head_literal: {
@@ -1190,7 +1229,7 @@ extern "C" auto clingo_ast_parse_expression(clingo_lib_t *lib, clingo_ast_parse_
                 if (!lit) {
                     return fail_with(clingo_result_runtime, "parsing failed");
                 }
-                *ast = make_ast(*std::move(lit)).release();
+                *ast = make_root_ast(lib, *std::move(lit)).release();
                 break;
             }
             case clingo_ast_parse_type_body_literal: {
@@ -1198,7 +1237,7 @@ extern "C" auto clingo_ast_parse_expression(clingo_lib_t *lib, clingo_ast_parse_
                 if (!lit) {
                     return fail_with(clingo_result_runtime, "parsing failed");
                 }
-                *ast = make_ast(*std::move(lit)).release();
+                *ast = make_root_ast(lib, *std::move(lit)).release();
                 break;
             }
             case clingo_ast_parse_type_statement: {
@@ -1206,7 +1245,7 @@ extern "C" auto clingo_ast_parse_expression(clingo_lib_t *lib, clingo_ast_parse_
                 if (!lit) {
                     return fail_with(clingo_result_runtime, "parsing failed");
                 }
-                *ast = make_ast(*std::move(lit)).release();
+                *ast = make_root_ast(lib, *std::move(lit)).release();
                 break;
             }
             default: {
@@ -1226,7 +1265,7 @@ struct clingo_ast_scanner {
                 auto [stm, res] = parser_.scan();
                 parse_error_ = parse_error_ || !res;
                 if (stm) {
-                    return make_ast(*std::move(stm));
+                    return make_root_ast(lib_, *std::move(stm));
                 }
                 cur_.close();
                 active_ = false;
@@ -1275,7 +1314,7 @@ extern "C" auto clingo_ast_parse_string(clingo_lib_t *lib, char const *program, 
             auto ph = CppClingo::Control::ParseHelper{lib->log,
                                                       *lib->store,
                                                       [&](CppClingo::Input::Stm stm) {
-                                                          auto ast = make_ast(std::move(stm));
+                                                          auto ast = make_root_ast(lib, std::move(stm));
                                                           handle_error(callback(ast.get(), data));
                                                       },
                                                       &lib->scripts,
@@ -1301,7 +1340,7 @@ extern "C" auto clingo_ast_parse_files(clingo_lib_t *lib, clingo_string_t const 
             auto ph = CppClingo::Control::ParseHelper{lib->log,
                                                       *lib->store,
                                                       [&](CppClingo::Input::Stm stm) {
-                                                          auto ast = make_ast(std::move(stm));
+                                                          auto ast = make_root_ast(lib, std::move(stm));
                                                           handle_error(callback(ast.get(), data));
                                                       },
                                                       &lib->scripts,
@@ -1416,7 +1455,7 @@ extern "C" auto clingo_ast_rewrite(clingo_ast_rewrite_context_t *context, clingo
             if (auto res_stm = unmap_params(*lib->store, context->param_unmap, stm); res_stm) {
                 stm = *std::move(res_stm);
             }
-            res[i] = make_ast(std::move(stm)).release();
+            res[i] = make_root_ast(lib, std::move(stm)).release();
             ++i;
         }
         std::tie(*result, *result_size) = res.release();

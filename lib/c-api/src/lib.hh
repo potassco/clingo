@@ -60,6 +60,11 @@ struct clingo_lib {
     void *data;
     clingo_lib_t *next_ = nullptr;
     std::atomic<size_t> ref_count = 1;
+    //! The number of objects handed out via the API that refer to the
+    //! library without holding a reference, like ASTs.
+    //!
+    //! A released library is only freed once this number is zero.
+    std::atomic<size_t> objects = 0;
     bool fast_release;
 };
 

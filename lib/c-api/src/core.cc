@@ -191,6 +191,13 @@ extern "C" void clingo_lib_release(clingo_lib_t *lib) {
 
     auto *survivors = static_cast<clingo_lib_t *>(nullptr);
     auto collect_or_keep = [&](clingo_lib_t *item) {
+        // NOTE: objects like ASTs might refer to symbols without holding
+        // references, so the collector must not run while they exist
+        if (item->objects.load(std::memory_order::acquire) > 0) {
+            item->next_ = survivors;
+            survivors = item;
+            return;
+        }
         auto res = item->store->gc(true);
         if (get<0>(res) > 0 || get<1>(res) > 0) {
             item->next_ = survivors;
@@ -312,12 +319,28 @@ static auto cpp_cast(clingo_position_t const *pos) -> CppClingo::Position const 
     return reinterpret_cast<CppClingo::Position const *>(pos);
 }
 
+//! Acquire a reference to the file name of a position handed out via the API.
+//!
+//! File names are static strings kept alive by the symbol store. Positions and
+//! locations handed out via the API additionally hold a reference so that a
+//! released library is not freed as long as they exist.
+static auto acquire_file(CppClingo::Position const *pos) -> CppClingo::Position const * {
+    pos->file().acquire();
+    return pos;
+}
+
+//! Release the reference acquired with acquire_file().
+static void release_file(CppClingo::Position const &pos) {
+    pos.file().release();
+}
+
 extern "C" auto clingo_position_new(clingo_lib_t *lib, char const *file, size_t size, size_t line, size_t column,
                                     clingo_position_t const **pos) -> bool {
     CLINGO_TRY {
         require(not_null(lib, pos) && valid_span(file, size));
         // NOLINTNEXTLINE
-        *pos = c_cast(new CppClingo::Position{*lib->store->string(std::string_view{file, size}), line, column});
+        *pos = c_cast(acquire_file(
+            new CppClingo::Position{lib->store->static_string(std::string_view{file, size}), line, column}));
     }
     CLINGO_CATCH;
 }
@@ -326,14 +349,17 @@ extern "C" auto clingo_position_copy(clingo_position_t const *src, clingo_positi
     CLINGO_TRY {
         require(dst != nullptr);
         // NOLINTNEXTLINE
-        *dst = src != nullptr ? c_cast(new CppClingo::Position{*cpp_cast(src)}) : nullptr;
+        *dst = src != nullptr ? c_cast(acquire_file(new CppClingo::Position{*cpp_cast(src)})) : nullptr;
     }
     CLINGO_CATCH;
 }
 
 extern "C" void clingo_position_free(clingo_position_t const *pos) {
-    // NOLINTNEXTLINE
-    delete cpp_cast(pos);
+    if (pos != nullptr) {
+        release_file(*cpp_cast(pos));
+        // NOLINTNEXTLINE
+        delete cpp_cast(pos);
+    }
 }
 
 extern "C" void clingo_position_file(clingo_position_t const *pos, clingo_string_t *value) {
@@ -373,12 +399,19 @@ extern "C" auto clingo_position_to_string(clingo_position_t const *pos, clingo_s
 
 // definition of location
 
+//! Acquire references to the file names of a location handed out via the API.
+static auto acquire_files(CppClingo::Location const *loc) -> CppClingo::Location const * {
+    acquire_file(&loc->begin());
+    acquire_file(&loc->end());
+    return loc;
+}
+
 extern "C" auto clingo_location_new(clingo_position_t const *begin, clingo_position_t const *end,
                                     clingo_location_t const **loc) -> bool {
     CLINGO_TRY {
         require(not_null(begin, end, loc));
         // NOLINTNEXTLINE
-        *loc = c_cast(new CppClingo::Location{*cpp_cast(begin), *cpp_cast(end)});
+        *loc = c_cast(acquire_files(new CppClingo::Location{*cpp_cast(begin), *cpp_cast(end)}));
     }
     CLINGO_CATCH;
 }
@@ -387,14 +420,18 @@ extern "C" auto clingo_location_copy(clingo_location_t const *src, clingo_locati
     CLINGO_TRY {
         require(dst != nullptr);
         // NOLINTNEXTLINE
-        *dst = src != nullptr ? c_cast(new CppClingo::Location{*cpp_cast(src)}) : nullptr;
+        *dst = src != nullptr ? c_cast(acquire_files(new CppClingo::Location{*cpp_cast(src)})) : nullptr;
     }
     CLINGO_CATCH;
 }
 
 extern "C" void clingo_location_free(clingo_location_t const *loc) {
-    // NOLINTNEXTLINE
-    delete cpp_cast(loc);
+    if (loc != nullptr) {
+        release_file(cpp_cast(loc)->begin());
+        release_file(cpp_cast(loc)->end());
+        // NOLINTNEXTLINE
+        delete cpp_cast(loc);
+    }
 }
 
 extern "C" auto clingo_location_begin(clingo_location_t const *loc) -> clingo_position_t const * {

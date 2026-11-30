@@ -203,6 +203,10 @@ CLINGO_VISIBILITY_DEFAULT void clingo_message_string(clingo_message_t code, clin
 //!
 //! A library has to be released using clingo_lib_release().
 //!
+//! Objects created with different libraries, like symbols, positions,
+//! locations, and ASTs, must not be mixed. Doing so results in undefined
+//! behavior.
+//!
 //! If the logger is NULL, the default logger printing messages to stderr is
 //! used. Otherwise, its log callback must not be NULL. The library takes
 //! ownership of the user data of the logger, which is freed via the free

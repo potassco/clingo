@@ -485,7 +485,7 @@ class ParserState {
         mark_ = 0;
         stms_.clear();
         token_ = TokenType::begin;
-        file_ = SharedString{file};
+        file_ = store_->static_string(file.view());
         cond_ = prg_backend_ != nullptr && thy_backend_ != nullptr ? yycprogram : yycnormal;
         state_.init(in, YYMAXFILL);
     }
@@ -495,7 +495,7 @@ class ParserState {
         mark_ = 0;
         stms_.clear();
         token_ = TokenType::begin;
-        file_ = SharedString{file};
+        file_ = store_->static_string(file.view());
         cond_ = prg_backend_ != nullptr && thy_backend_ != nullptr ? yycprogram : yycnormal;
         state_.init(in, YYMAXFILL);
     }
@@ -550,7 +550,7 @@ class ParserState {
     }
 
     //! Get a string identifying the current input.
-    auto file() -> String { return *file_; }
+    auto file() -> StaticString { return file_; }
 
     //! Get the starting line of the current token.
     auto token_line() -> size_t { return state_.token_line(); }
@@ -564,9 +564,9 @@ class ParserState {
     //! Get the ending column of the current token.
     auto cursor_column() -> size_t { return state_.cursor_column(); }
 
-    auto token_pos() -> Position { return Position{*file_, state_.token_line(), state_.token_column()}; }
+    auto token_pos() -> Position { return Position{file_, state_.token_line(), state_.token_column()}; }
 
-    auto cursor_pos() -> Position { return Position{*file_, state_.cursor_line(), state_.cursor_column()}; }
+    auto cursor_pos() -> Position { return Position{file_, state_.cursor_line(), state_.cursor_column()}; }
 
     //! Compute the location of the current token.
     auto loc() -> Location { return Location{token_pos(), cursor_pos()}; }
@@ -832,7 +832,7 @@ class ParserState {
     SymbolStore *store_;
     ProgramBackend *prg_backend_ = nullptr;
     TheoryBackend *thy_backend_ = nullptr;
-    SharedString file_;
+    StaticString file_;
     std::vector<Prod> stack_;
     std::vector<Value> values_;
     std::deque<Stm> stms_;

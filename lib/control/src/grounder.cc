@@ -312,7 +312,7 @@ Grounder::~Grounder() noexcept = default;
 void Grounder::add_const(String name, Symbol value) {
     if (impl_->status == GroundResult::ok) {
         auto lock = GCLock{*impl_->store};
-        auto str = impl_->store->string_ref("<cli>");
+        auto str = impl_->store->static_string("<cli>");
         auto loc = Location(Position{str, 1, 1}, Position{str, 1, 1});
         auto val = Input::TermSymbol{loc, value};
         impl_->unprocessed_prg.add(*impl_->store,
@@ -453,7 +453,7 @@ void Grounder::show(Input::SharedSig const &sig) {
     prepare_();
     GCLock lock{*impl_->store};
     auto prg = Input::UnprocessedProgram{};
-    auto pos = Position{*impl_->store->string("<cmd>"), 1, 1};
+    auto pos = Position{impl_->store->static_string("<cmd>"), 1, 1};
     auto loc = Location{pos, pos};
     prg.add(*impl_->store, Input::StmShowSig{loc, get<2>(sig), *get<0>(sig), static_cast<int>(get<1>(sig)), true});
     impl_->prg.join(*impl_->log, *impl_->store, prg);

@@ -839,7 +839,7 @@ class Solver : public BaseView {
     void set_parts(std::optional<Input::StmParts> parts) { grd_.set_parts(std::move(parts)); }
     //! Set the program parts to ground.
     void set_parts(Input::ProgramParamVec parts) {
-        auto pos = Position{*grd_.store().string("<cmd>"), 1, 1};
+        auto pos = Position{grd_.store().static_string("<cmd>"), 1, 1};
         auto loc = Location{pos, pos};
         grd_.set_parts(std::make_optional<Input::StmParts>(loc, Input::Precedence::override_, std::move(parts)));
     }

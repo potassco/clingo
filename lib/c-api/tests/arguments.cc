@@ -456,4 +456,54 @@ TEST_CASE("c-api-extend") {
     clingo_lib_release(lib);
 }
 
+TEST_CASE("c-api-file-names") {
+    // File names in locations are kept alive by the library. Positions,
+    // locations, and ASTs handed out via the API keep a released library alive.
+    auto file = [](clingo_position_t const *pos) {
+        auto str = clingo_string_t{};
+        clingo_position_file(pos, &str);
+        return std::string{str.data, str.size};
+    };
+    clingo_lib_t *lib = nullptr;
+    REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib));
+    clingo_position_t const *begin = nullptr;
+    clingo_position_t const *end = nullptr;
+    REQUIRE(clingo_position_new(lib, "a.lp", 4, 1, 2, &begin));
+    REQUIRE(clingo_position_new(lib, "b.lp", 4, 3, 4, &end));
+    clingo_location_t const *loc = nullptr;
+    REQUIRE(clingo_location_new(begin, end, &loc));
+    clingo_position_free(begin);
+    clingo_position_free(end);
+
+    SECTION("location") {
+        // only the copied location keeps the released library alive
+        clingo_location_t const *copy = nullptr;
+        REQUIRE(clingo_location_copy(loc, &copy));
+        clingo_location_free(loc);
+        clingo_lib_release(lib);
+        REQUIRE(file(clingo_location_begin(copy)) == "a.lp");
+        REQUIRE(file(clingo_location_end(copy)) == "b.lp");
+        clingo_location_free(copy);
+    }
+    SECTION("ast") {
+        // only the AST, which holds no strings besides the file names in its
+        // location, keeps the released library alive
+        auto value = clingo_ast_value_t{};
+        value.type = clingo_ast_value_type_location;
+        value.location = loc;
+        clingo_ast_t *ast = nullptr;
+        REQUIRE(clingo_ast_construct(lib, clingo_ast_type_projection, &value, 1, &ast));
+        clingo_location_free(loc);
+        clingo_lib_release(lib);
+        clingo_location_t const *ast_loc = nullptr;
+        REQUIRE(clingo_ast_attribute_get_location(ast, clingo_ast_attribute_location, &ast_loc));
+        REQUIRE(file(clingo_location_begin(ast_loc)) == "a.lp");
+        REQUIRE(file(clingo_location_end(ast_loc)) == "b.lp");
+        clingo_ast_free(ast);
+    }
+
+    // run the cleanup of libraries kept for later
+    clingo_lib_release(nullptr);
+}
+
 } // namespace Clingo::Test

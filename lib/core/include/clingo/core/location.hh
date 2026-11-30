@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <type_traits>
 #include <variant>
 
 namespace CppClingo {
@@ -12,10 +13,13 @@ namespace CppClingo {
 //! @{
 
 //! A point in an input source.
+//!
+//! The file name is a static string so that positions and locations are
+//! trivially copyable.
 class Position {
   public:
     //! Construct a position.
-    Position(String file, size_t line, size_t column) : file_{file}, line_{line}, column_{column} {}
+    Position(StaticString file, size_t line, size_t column) : file_{file}, line_{line}, column_{column} {}
     //! The name of a file/stream/string.
     [[nodiscard]] auto file() const -> String const & { return *file_; }
     //! The line number.
@@ -35,7 +39,7 @@ class Position {
     }
 
   private:
-    SharedString file_;
+    StaticString file_;
     size_t line_;
     size_t column_;
 };
@@ -111,6 +115,9 @@ class Location {
     Position begin_;
     Position end_;
 };
+
+// NOTE: locations are stored and copied a lot in the AST
+static_assert(std::is_trivially_copyable_v<Position> && std::is_trivially_copyable_v<Location>);
 
 //! Create a location from the given two positions.
 inline auto operator+(Position a, Position b) -> Location {

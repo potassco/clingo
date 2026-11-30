@@ -546,8 +546,20 @@ template <class Allocator> class DefaultSymbolStore : public SymbolStore {
         return ret;
     }
 
+    [[nodiscard]] auto do_static_string(std::string_view str) -> String override {
+        if (str.empty()) {
+            return String{};
+        }
+        // NOTE: static strings are not reference counted by the store but
+        // excluded from garbage collection until the store is cleared
+        auto ret = do_string(str, false);
+        static_strings_.emplace(ret);
+        return ret;
+    }
+
     void clear() {
         numbers_ = NumberSet{};
+        static_strings_ = StaticStringSet{};
         if constexpr (requires { alloc_.release(); }) {
             strings_ = StringSet{};
             tuples_ = TupleSet{};
@@ -625,6 +637,14 @@ template <class Allocator> class DefaultSymbolStore : public SymbolStore {
         for (auto const *owner : owners_) {
             owner->mark(collector);
         }
+        // mark static strings, which are kept until the store is cleared but
+        // only count as kept if they are referenced
+        auto pinned = size_t{0};
+        for (auto const &str : static_strings_) {
+            if (mark_ref(CharArray::from_repr(String::to_rep(str)).ref_count())) {
+                ++pinned;
+            }
+        }
         auto kept = size_t{0};
         auto collected = size_t{0};
         // destroy tuples
@@ -680,7 +700,7 @@ template <class Allocator> class DefaultSymbolStore : public SymbolStore {
         printf("  kept:      %zu\n", kept);
         printf("  collected: %zu\n", collected);
 #endif
-        return {owners_.size(), kept, collected};
+        return {owners_.size(), kept - pinned, collected};
     }
 
   private:
@@ -694,6 +714,7 @@ template <class Allocator> class DefaultSymbolStore : public SymbolStore {
     using StringSet = Util::unordered_set<KeyCharArray>;
     using TupleSet = Util::unordered_set<KeySymbolArray>;
     using OwnerSet = Util::unordered_set<SymbolOwner const *, OwnerHash, std::equal_to<SymbolOwner const *>>;
+    using StaticStringSet = Util::unordered_set<String>;
 
     //! Insert a value into the given table if it does not exist yet.
     //!
@@ -736,6 +757,7 @@ template <class Allocator> class DefaultSymbolStore : public SymbolStore {
     StringSet strings_;
     TupleSet tuples_;
     OwnerSet owners_;
+    StaticStringSet static_strings_;
 };
 
 //! Simple thread-safe symbol store.
@@ -772,6 +794,11 @@ template <class Alloc> class SharedSymbolStore : public SymbolStore {
         assert(!str.empty());
         std::unique_lock ulock{mutex_};
         return store_.do_string(str, referenced);
+    }
+
+    [[nodiscard]] auto do_static_string(std::string_view str) -> String override {
+        std::unique_lock ulock{mutex_};
+        return store_.do_static_string(str);
     }
 
     void do_gc_block(bool block) noexcept override {
@@ -1156,6 +1183,10 @@ void SymbolCollector::mark(String const &str) {
 }
 
 // SymbolStore
+
+auto SymbolStore::static_string(std::string_view str) -> StaticString {
+    return StaticString{do_static_string(str)};
+}
 
 auto SymbolStore::string(std::string_view str) -> SharedString {
     if (str.empty()) {

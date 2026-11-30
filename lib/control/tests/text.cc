@@ -144,7 +144,8 @@ TEST_CASE("grounder_text") {
                                   "#show.\n");
             auto res = store->gc(false);
             REQUIRE(std::get<0>(res) == 1);
-            REQUIRE(std::get<1>(res) == 4);
+            // NOTE: the file name in locations is a static string and does not count
+            REQUIRE(std::get<1>(res) == 3);
             REQUIRE(std::get<2>(res) == 0);
         }
         SECTION("condlit_rec") {
@@ -152,7 +153,7 @@ TEST_CASE("grounder_text") {
             REQUIRE(grd.ground(params) == GroundResult::ok);
             auto res = store->gc(false);
             REQUIRE(std::get<0>(res) == 1);
-            REQUIRE(std::get<1>(res) == 15);
+            REQUIRE(std::get<1>(res) == 14);
             // NOTE: looking up q(1) and q(2) does not construct symbols
             REQUIRE(std::get<2>(res) == 1);
         }
