@@ -101,6 +101,12 @@ CLINGO_VISIBILITY_DEFAULT void clingo_control_acquire(clingo_control_t *control)
 //! @param[in] control the target (may be NULL)
 CLINGO_VISIBILITY_DEFAULT void clingo_control_release(clingo_control_t *control);
 
+//! Get the library object used to create the control object.
+//!
+//! @param[in] control the control object
+//! @return the library object
+CLINGO_VISIBILITY_DEFAULT clingo_lib_t *clingo_control_get_lib(clingo_control_t *control);
+
 //! Add a function to be called when the given control object is destroyed.
 //!
 //! Finalizers are called in reverse order of registration after all objects

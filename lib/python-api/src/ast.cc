@@ -72,6 +72,8 @@ constexpr auto state_members = std::array{
 struct PyASTObject {
     PyObject_HEAD
     clingo_ast_t *ast;
+    //! The library the AST was created with (see py_library_check).
+    clingo_lib_t const *lib;
 };
 
 struct PyProgramObject {
@@ -246,9 +248,10 @@ auto record_name(size_t index) -> char const * {
 // conversion of argument values
 
 //! Get the value of an AST argument as a Python object (new reference).
-auto ast_new(ASTModuleState *state, clingo_ast_t *ast) -> PyObject *;
+auto ast_new(ASTModuleState *state, clingo_lib_t const *lib, clingo_ast_t *ast) -> PyObject *;
 
-auto get_value(ASTModuleState *state, clingo_ast_t *ast, clingo_ast_argument_info_t const &arg) -> PyObject * {
+auto get_value(ASTModuleState *state, clingo_lib_t const *lib, clingo_ast_t *ast, clingo_ast_argument_info_t const &arg)
+    -> PyObject * {
     switch (arg.type) {
         case clingo_ast_value_type_number:
         case clingo_ast_value_type_bool:
@@ -271,14 +274,14 @@ auto get_value(ASTModuleState *state, clingo_ast_t *ast, clingo_ast_argument_inf
             if (!clingo_ast_attribute_get_symbol(ast, arg.attribute, &sym)) {
                 return py_handle_error();
             }
-            return py_symbol_new(state->symbol_type, sym, true);
+            return py_symbol_new(state->symbol_type, lib, sym, true);
         }
         case clingo_ast_value_type_location: {
             clingo_location_t const *loc = nullptr;
             if (!clingo_ast_attribute_get_location(ast, arg.attribute, &loc)) {
                 return py_handle_error();
             }
-            return py_location_new(state->location_type, loc);
+            return py_location_new(state->location_type, lib, loc);
         }
         case clingo_ast_value_type_string: {
             clingo_string_t str;
@@ -319,7 +322,7 @@ auto get_value(ASTModuleState *state, clingo_ast_t *ast, clingo_ast_argument_inf
             }
             for (size_t i = 0; i < size; ++i) {
                 // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-                auto *item = py_symbol_new(state->symbol_type, data[i], true);
+                auto *item = py_symbol_new(state->symbol_type, lib, data[i], true);
                 if (item == nullptr) {
                     return nullptr;
                 }
@@ -336,7 +339,7 @@ auto get_value(ASTModuleState *state, clingo_ast_t *ast, clingo_ast_argument_inf
             if (value == nullptr) {
                 Py_RETURN_NONE;
             }
-            return ast_new(state, value);
+            return ast_new(state, lib, value);
         }
         case clingo_ast_value_type_ast_array: {
             struct Array {
@@ -359,7 +362,7 @@ auto get_value(ASTModuleState *state, clingo_ast_t *ast, clingo_ast_argument_inf
             }
             for (size_t i = 0; i < arr.size; ++i) {
                 // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-                auto *item = ast_new(state, std::exchange(arr.data[i], nullptr));
+                auto *item = ast_new(state, lib, std::exchange(arr.data[i], nullptr));
                 if (item == nullptr) {
                     return nullptr;
                 }
@@ -400,8 +403,8 @@ auto default_value(clingo_ast_argument_info_t const &arg) -> PyObject * {
 class ValueBuffer {
   public:
     //! Convert the given object into the i-th value.
-    auto set(ASTModuleState *state, char const *fname, size_t i, clingo_ast_argument_info_t const &arg, PyObject *obj)
-        -> bool {
+    auto set(ASTModuleState *state, clingo_lib_t const *lib, char const *fname, size_t i,
+             clingo_ast_argument_info_t const &arg, PyObject *obj) -> bool {
         auto &val = values_[i];
         val.type = arg.type;
         switch (arg.type) {
@@ -415,10 +418,10 @@ class ValueBuffer {
                 return res >= 0;
             }
             case clingo_ast_value_type_symbol: {
-                return py_symbol_get(state->symbol_type, obj, &val.symbol);
+                return py_symbol_get(state->symbol_type, lib, obj, &val.symbol);
             }
             case clingo_ast_value_type_location: {
-                val.location = py_location_get(state->location_type, obj);
+                val.location = py_location_get(state->location_type, lib, obj);
                 return val.location != nullptr;
             }
             case clingo_ast_value_type_string: {
@@ -439,13 +442,16 @@ class ValueBuffer {
                 if (PyObject_TypeCheck(obj, reinterpret_cast<PyTypeObject *>(state->ast_type)) == 0) {
                     return type_error(fname, arg, "an AST");
                 }
+                if (!py_library_check(lib, ast_cast(obj)->lib, "AST")) {
+                    return false;
+                }
                 val.ast = ast_cast(obj)->ast;
                 return true;
             }
             case clingo_ast_value_type_string_array:
             case clingo_ast_value_type_symbol_array:
             case clingo_ast_value_type_ast_array: {
-                return set_array(state, fname, i, arg, obj);
+                return set_array(state, lib, fname, i, arg, obj);
             }
             default: {
                 PyErr_SetString(PyExc_RuntimeError, "unexpected AST value type");
@@ -495,8 +501,8 @@ class ValueBuffer {
         return true;
     }
 
-    auto set_array(ASTModuleState *state, char const *fname, size_t i, clingo_ast_argument_info_t const &arg,
-                   PyObject *obj) -> bool {
+    auto set_array(ASTModuleState *state, clingo_lib_t const *lib, char const *fname, size_t i,
+                   clingo_ast_argument_info_t const &arg, PyObject *obj) -> bool {
         if (PyUnicode_Check(obj) != 0 || PyBytes_Check(obj) != 0) {
             return type_error(fname, arg, "a sequence");
         }
@@ -550,7 +556,7 @@ class ValueBuffer {
                 }
                 case clingo_ast_value_type_symbol_array: {
                     clingo_symbol_t sym = 0;
-                    if (!py_symbol_get(state->symbol_type, item, &sym) || !append(symbols_, sym)) {
+                    if (!py_symbol_get(state->symbol_type, lib, item, &sym) || !append(symbols_, sym)) {
                         return false;
                     }
                     break;
@@ -558,6 +564,9 @@ class ValueBuffer {
                 default: {
                     if (PyObject_TypeCheck(item, reinterpret_cast<PyTypeObject *>(state->ast_type)) == 0) {
                         return type_error(fname, arg, "a sequence of ASTs");
+                    }
+                    if (!py_library_check(lib, ast_cast(item)->lib, "AST")) {
+                        return false;
                     }
                     if (!append(asts_, static_cast<clingo_ast_t const *>(ast_cast(item)->ast))) {
                         return false;
@@ -610,7 +619,7 @@ struct Arguments {
 
 // AST
 
-auto ast_new(ASTModuleState *state, clingo_ast_t *ast) -> PyObject * {
+auto ast_new(ASTModuleState *state, clingo_lib_t const *lib, clingo_ast_t *ast) -> PyObject * {
     auto guard = ASTGuard{ast};
     clingo_ast_type_t type = 0;
     if (!clingo_ast_get_type(ast, &type)) {
@@ -625,6 +634,7 @@ auto ast_new(ASTModuleState *state, clingo_ast_t *ast) -> PyObject * {
         return nullptr;
     }
     ast_cast(obj)->ast = guard.release();
+    ast_cast(obj)->lib = lib;
     return obj;
 }
 
@@ -643,7 +653,7 @@ auto ast_values(ASTModuleState *state, PyObject *self, clingo_ast_record_info_t 
     -> bool {
     for (size_t i = 0; i < record.size; ++i) {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-        auto *value = get_value(state, ast_cast(self)->ast, record.arguments[i]);
+        auto *value = get_value(state, ast_cast(self)->lib, ast_cast(self)->ast, record.arguments[i]);
         if (value == nullptr) {
             return false;
         }
@@ -656,23 +666,23 @@ auto ast_values(ASTModuleState *state, PyObject *self, clingo_ast_record_info_t 
 auto ast_construct(ASTModuleState *state, size_t index, PyObject *lib_obj, Arguments const &args) -> PyObject * {
     auto const &record = type_info().records[index]; // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
     auto const *fname = record_name(index);
-    auto buffer = ValueBuffer{};
-    for (size_t i = 0; i < record.size; ++i) {
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-        if (!buffer.set(state, fname, i, record.arguments[i], args.objs[i])) {
-            return nullptr;
-        }
-    }
     auto *lib = py_library_get(state->lib_type, lib_obj);
     if (lib == nullptr) {
         return nullptr;
+    }
+    auto buffer = ValueBuffer{};
+    for (size_t i = 0; i < record.size; ++i) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+        if (!buffer.set(state, lib, fname, i, record.arguments[i], args.objs[i])) {
+            return nullptr;
+        }
     }
     clingo_ast_t *ast = nullptr;
     if (!clingo_ast_construct(lib, static_cast<clingo_ast_type_t>(index), buffer.values(record.size), record.size,
                               &ast)) {
         return py_handle_error();
     }
-    return ast_new(state, ast);
+    return ast_new(state, lib, ast);
 }
 
 //! Find the index of the argument with the given name (record.size if there is none).
@@ -779,7 +789,8 @@ auto py_ast_getter(PyObject *self, void *closure) -> PyObject * {
     if (state == nullptr) {
         return nullptr;
     }
-    return get_value(state, ast_cast(self)->ast, *static_cast<clingo_ast_argument_info_t const *>(closure));
+    return get_value(state, ast_cast(self)->lib, ast_cast(self)->ast,
+                     *static_cast<clingo_ast_argument_info_t const *>(closure));
 }
 
 void py_ast_dealloc(PyObject *self) {
@@ -927,7 +938,7 @@ auto py_ast_visit(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObj
         if (!has_ast(arg)) {
             continue;
         }
-        auto value = steal(get_value(state, ast_cast(self)->ast, arg));
+        auto value = steal(get_value(state, ast_cast(self)->lib, ast_cast(self)->ast, arg));
         if (value.get() == nullptr) {
             return nullptr;
         }
@@ -1048,7 +1059,7 @@ auto py_ast_update(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyOb
             continue;
         }
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-        auto *value = get_value(state, ast_cast(self)->ast, record->arguments[i]);
+        auto *value = get_value(state, ast_cast(self)->lib, ast_cast(self)->ast, record->arguments[i]);
         if (value == nullptr) {
             return nullptr;
         }
@@ -1163,7 +1174,8 @@ auto py_program_add(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyO
         return nullptr;
     }
     auto *prg = program_get(self);
-    if (prg == nullptr) {
+    if (prg == nullptr || !py_library_check(py_library_tag(reinterpret_cast<PyProgramObject *>(self)->library),
+                                            ast_cast(statement)->lib, "AST")) {
         return nullptr;
     }
     if (!clingo_program_add(prg, ast_cast(statement)->ast)) {
@@ -1431,7 +1443,7 @@ auto parse_expression(PyObject *module, char const *fname, clingo_ast_parse_type
     if (!clingo_ast_parse_expression(lib, type, str, static_cast<size_t>(size), &ast)) {
         return py_handle_error();
     }
-    return ast_new(state, ast);
+    return ast_new(state, lib, ast);
 }
 
 template <clingo_ast_parse_type_e Type> struct ParseName;
@@ -1461,6 +1473,7 @@ auto py_parse_expression(PyObject *module, PyObject *const *args, Py_ssize_t nar
 
 struct ParseData {
     ASTModuleState *state;
+    clingo_lib_t const *lib;
     PyObject *callback;
 };
 
@@ -1470,7 +1483,7 @@ auto parse_cb(clingo_ast_t *ast, void *data) -> bool {
     if (!clingo_ast_copy(ast, &copy)) {
         return false;
     }
-    auto stm = steal(ast_new(d->state, copy));
+    auto stm = steal(ast_new(d->state, d->lib, copy));
     if (stm.get() == nullptr) {
         return store_python_error("creating statement failed");
     }
@@ -1520,7 +1533,7 @@ auto py_parse_string(PyObject *module, PyObject *const *args, Py_ssize_t nargs, 
     if (lib == nullptr) {
         return nullptr;
     }
-    auto data = ParseData{state, callback};
+    auto data = ParseData{state, lib, callback};
     if (!clingo_ast_parse_string(lib, str, static_cast<size_t>(size), ctl, parse_cb, &data)) {
         return py_handle_error();
     }
@@ -1554,11 +1567,32 @@ auto py_parse_files(PyObject *module, PyObject *const *args, Py_ssize_t nargs, P
     if (lib == nullptr) {
         return nullptr;
     }
-    auto data = ParseData{state, callback};
+    auto data = ParseData{state, lib, callback};
     if (!clingo_ast_parse_files(lib, files.data(), files.size(), ctl, parse_cb, &data)) {
         return py_handle_error();
     }
     Py_RETURN_NONE;
+}
+
+auto py_import_ast(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames) -> PyObject * {
+    PyObject *lib_obj = unset_arg();
+    PyObject *ast_obj = unset_arg();
+    if (!parse_args("import_ast", {"lib", "ast"}, {}, args, nargs, kwnames, {&lib_obj, &ast_obj})) {
+        return nullptr;
+    }
+    auto *state = get_state(module);
+    if (state == nullptr || !check_type(state->ast_type, ast_obj, "ast must be an AST")) {
+        return nullptr;
+    }
+    auto *lib = py_library_get(state->lib_type, lib_obj);
+    if (lib == nullptr) {
+        return nullptr;
+    }
+    clingo_ast_t *ast = nullptr;
+    if (!clingo_ast_import(lib, ast_cast(ast_obj)->ast, &ast)) {
+        return py_handle_error();
+    }
+    return ast_new(state, lib, ast);
 }
 
 auto py_rewrite_statement(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames) -> PyObject * {
@@ -1574,6 +1608,9 @@ auto py_rewrite_statement(PyObject *module, PyObject *const *args, Py_ssize_t na
     }
     auto *ctx = context_get(ctx_obj);
     if (ctx == nullptr) {
+        return nullptr;
+    }
+    if (!py_library_check(clingo_ast_rewrite_context_get_lib(ctx), ast_cast(statement)->lib, "AST")) {
         return nullptr;
     }
     struct Array {
@@ -1596,7 +1633,7 @@ auto py_rewrite_statement(PyObject *module, PyObject *const *args, Py_ssize_t na
     }
     for (size_t i = 0; i < arr.size; ++i) {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-        auto *item = ast_new(state, std::exchange(arr.data[i], nullptr));
+        auto *item = ast_new(state, clingo_ast_rewrite_context_get_lib(ctx), std::exchange(arr.data[i], nullptr));
         if (item == nullptr) {
             return nullptr;
         }
@@ -1779,6 +1816,12 @@ auto ast_module_methods = std::array{
         method_cast(py_parse_files),
         METH_FASTCALL | METH_KEYWORDS,
         PyDoc_STR("Parse the programs in the given files passing statements to the callback."),
+    },
+    PyMethodDef{
+        "import_ast",
+        method_cast(py_import_ast),
+        METH_FASTCALL | METH_KEYWORDS,
+        PyDoc_STR("Import an AST into the given library."),
     },
     PyMethodDef{
         "rewrite_statement",
@@ -2156,17 +2199,17 @@ auto py_ast_type() -> PyObject * {
     return get_type(&ASTModuleState::ast_type);
 }
 
-auto py_ast_new(PyObject *type, clingo_ast_t *ast) -> PyObject * {
+auto py_ast_new(PyObject *type, clingo_lib_t const *lib, clingo_ast_t *ast) -> PyObject * {
     auto *state = get_state_from_type(reinterpret_cast<PyTypeObject *>(type));
     if (state == nullptr) {
         clingo_ast_free(ast);
         return nullptr;
     }
-    return ast_new(state, ast);
+    return ast_new(state, lib, ast);
 }
 
-auto py_ast_get(PyObject *type, PyObject *obj) -> clingo_ast_t * {
-    if (!check_type(type, obj, "expected clingo.ast.AST")) {
+auto py_ast_get(PyObject *type, clingo_lib_t const *lib, PyObject *obj) -> clingo_ast_t * {
+    if (!check_type(type, obj, "expected clingo.ast.AST") || !py_library_check(lib, ast_cast(obj)->lib, "AST")) {
         return nullptr;
     }
     return ast_cast(obj)->ast;

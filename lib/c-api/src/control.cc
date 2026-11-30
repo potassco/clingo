@@ -101,6 +101,10 @@ extern "C" void clingo_control_release(clingo_control_t *control) {
     }
 }
 
+extern "C" auto clingo_control_get_lib(clingo_control_t *control) -> clingo_lib_t * {
+    return control->lib;
+}
+
 extern "C" auto clingo_control_add_finalizer(clingo_control_t *control, clingo_finalizer_t finalizer, void *data)
     -> bool {
     CLINGO_TRY {

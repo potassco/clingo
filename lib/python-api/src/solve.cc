@@ -40,12 +40,16 @@ struct PyModelObject {
     PyObject_HEAD
     clingo_model_t *mdl;
     PyObject *control;
+    //! The library the model belongs to (see py_library_check).
+    clingo_lib_t const *lib;
     bool is_mutable;
 };
 
 struct PyControlObject {
     PyObject_HEAD
     clingo_solve_control_t *ctl;
+    //! The library the control belongs to (see py_library_check).
+    clingo_lib_t const *lib;
 };
 
 struct PyHandleObject {
@@ -60,6 +64,8 @@ struct PyHandleObject {
     PyObject *on_finish;
     PyObject *cb_model;
     PyObject *cur_model;
+    //! The library the handle belongs to (see py_library_check).
+    clingo_lib_t const *lib;
 };
 
 // casts and module state
@@ -245,12 +251,13 @@ auto control_get(PyObject *self) -> clingo_solve_control_t * {
 
 // Model
 
-auto model_new(PyObject *cls, clingo_model_t const *mdl, bool is_mutable) -> PyObject * {
+auto model_new(PyObject *cls, clingo_lib_t const *lib, clingo_model_t const *mdl, bool is_mutable) -> PyObject * {
     auto *obj = alloc_object<PyModelObject>(cls);
     if (obj == nullptr) {
         return nullptr;
     }
     obj->mdl = const_cast<clingo_model_t *>(mdl);
+    obj->lib = lib;
     obj->is_mutable = is_mutable;
     return reinterpret_cast<PyObject *>(obj);
 }
@@ -292,9 +299,10 @@ auto py_model_tp_clear(PyObject *self) -> int {
     return 0;
 }
 
-auto model_set(PyObject *&slot, PyObject *cls, clingo_model_t const *mdl, bool is_mutable) -> PyObject * {
+auto model_set(PyObject *&slot, PyObject *cls, clingo_lib_t const *lib, clingo_model_t const *mdl, bool is_mutable)
+    -> PyObject * {
     if (slot == nullptr) {
-        slot = model_new(cls, mdl, is_mutable);
+        slot = model_new(cls, lib, mdl, is_mutable);
         if (slot == nullptr) {
             return nullptr;
         }
@@ -308,13 +316,14 @@ auto model_set(PyObject *&slot, PyObject *cls, clingo_model_t const *mdl, bool i
 
 struct SymbolsData {
     PyObject *symbol_type;
+    clingo_lib_t const *lib;
     PyObject *list;
 };
 
 auto symbols_cb(clingo_symbol_t const *symbols, size_t size, void *data) -> bool {
     auto *d = static_cast<SymbolsData *>(data);
     for (size_t i = 0; i < size; ++i) {
-        auto sym = steal(py_symbol_new(d->symbol_type, symbols[i], true));
+        auto sym = steal(py_symbol_new(d->symbol_type, d->lib, symbols[i], true));
         if (sym.get() == nullptr) {
             return store_python_error("creating symbol failed");
         }
@@ -367,7 +376,7 @@ auto py_model_symbols(PyObject *self, PyObject *const *args, Py_ssize_t nargs, P
     if (list.get() == nullptr) {
         return nullptr;
     }
-    auto data = SymbolsData{state->symbol_type, list.get()};
+    auto data = SymbolsData{state->symbol_type, model_cast(self)->lib, list.get()};
     if (!clingo_model_symbols(mdl, show, symbols_cb, &data)) {
         return py_handle_error();
     }
@@ -388,7 +397,7 @@ auto py_model_contains(PyObject *self, PyObject *const *args, Py_ssize_t nargs, 
         return nullptr;
     }
     clingo_symbol_t sym = 0;
-    auto check = py_symbol_check(state->symbol_type, atom, &sym);
+    auto check = py_symbol_check(state->symbol_type, model_cast(self)->lib, atom, &sym);
     if (check < 0) {
         return nullptr;
     }
@@ -446,7 +455,8 @@ auto py_model_is_consequence(PyObject *self, PyObject *const *args, Py_ssize_t n
     return PyBool_FromLong(res == clingo_consequence_true ? 1 : 0);
 }
 
-auto parse_symbols(SolveModuleState *state, PyObject *obj, PyGuard &keep, PyBuffer<clingo_symbol_t> &out) -> bool {
+auto parse_symbols(SolveModuleState *state, clingo_lib_t const *lib, PyObject *obj, PyGuard &keep,
+                   PyBuffer<clingo_symbol_t> &out) -> bool {
     if (PyUnicode_Check(obj) != 0 || PyBytes_Check(obj) != 0) {
         PyErr_SetString(PyExc_TypeError, "symbols must be a sequence of Symbols");
         return false;
@@ -467,7 +477,7 @@ auto parse_symbols(SolveModuleState *state, PyObject *obj, PyGuard &keep, PyBuff
         if (item == nullptr) {
             return false;
         }
-        auto check = py_symbol_check(state->symbol_type, item, &out[static_cast<size_t>(i)]);
+        auto check = py_symbol_check(state->symbol_type, lib, item, &out[static_cast<size_t>(i)]);
         if (check < 0) {
             return false;
         }
@@ -494,7 +504,7 @@ auto py_model_extend(PyObject *self, PyObject *const *args, Py_ssize_t nargs, Py
     }
     auto keep = PyGuard{nullptr};
     PyBuffer<clingo_symbol_t> syms;
-    if (!parse_symbols(state, symbols, keep, syms)) {
+    if (!parse_symbols(state, model_cast(self)->lib, symbols, keep, syms)) {
         return nullptr;
     }
     if (!clingo_model_extend(mdl, syms.data(), syms.size())) {
@@ -574,6 +584,7 @@ auto py_model_control(PyObject *self, [[maybe_unused]] void *closure) -> PyObjec
             return nullptr;
         }
         obj->ctl = ctl;
+        obj->lib = m->lib;
         m->control = reinterpret_cast<PyObject *>(obj);
     }
     return Py_NewRef(m->control);
@@ -778,7 +789,7 @@ auto py_control_base(PyObject *self, [[maybe_unused]] void *closure) -> PyObject
     if (!clingo_solve_control_base(ctl, &base)) {
         return py_handle_error();
     }
-    return py_base_new(self, pointer_slot(&control_cast(self)->ctl), state->base_type, base);
+    return py_base_new(self, pointer_slot(&control_cast(self)->ctl), state->base_type, control_cast(self)->lib, base);
 }
 
 auto control_add(PyObject *self, PyObject *lits, bool negate) -> PyObject * {
@@ -863,7 +874,7 @@ auto on_model_cb([[maybe_unused]] clingo_model_t *model, void *data, bool *goon)
     if (state == nullptr) {
         return store_python_error("solve module state is unavailable");
     }
-    auto *mdl = model_set(h->cb_model, state->model_type, model, true);
+    auto *mdl = model_set(h->cb_model, state->model_type, h->lib, model, true);
     if (mdl == nullptr) {
         return store_python_error("creating model failed");
     }
@@ -1100,7 +1111,7 @@ auto py_handle_model(PyObject *self, [[maybe_unused]] PyObject *arg) -> PyObject
     if (mdl == nullptr) {
         Py_RETURN_NONE;
     }
-    auto *obj = model_set(handle_cast(self)->cur_model, state->model_type, mdl, true);
+    auto *obj = model_set(handle_cast(self)->cur_model, state->model_type, handle_cast(self)->lib, mdl, true);
     return Py_XNewRef(obj);
 }
 
@@ -1121,7 +1132,7 @@ auto py_handle_last(PyObject *self, [[maybe_unused]] PyObject *arg) -> PyObject 
     if (mdl == nullptr) {
         Py_RETURN_NONE;
     }
-    auto *obj = model_set(handle_cast(self)->cur_model, state->model_type, mdl, false);
+    auto *obj = model_set(handle_cast(self)->cur_model, state->model_type, handle_cast(self)->lib, mdl, false);
     return Py_XNewRef(obj);
 }
 
@@ -1213,7 +1224,7 @@ auto py_handle_iternext(PyObject *self) -> PyObject * {
         // NOTE: returning nullptr without an error raises StopIteration
         return nullptr;
     }
-    auto *obj = model_set(handle_cast(self)->cur_model, state->model_type, mdl, true);
+    auto *obj = model_set(handle_cast(self)->cur_model, state->model_type, handle_cast(self)->lib, mdl, true);
     return Py_XNewRef(obj);
 }
 
@@ -1416,7 +1427,7 @@ auto async_deliver(PyAsyncHandleObject *a, PyObject *fut) -> bool {
     if (mdl == nullptr) {
         return future_stop(fut);
     }
-    auto *obj = model_set(a->base.cur_model, state->model_type, mdl, true);
+    auto *obj = model_set(a->base.cur_model, state->model_type, a->base.lib, mdl, true);
     if (obj == nullptr) {
         return false;
     }
@@ -1823,8 +1834,8 @@ auto py_model_type() -> PyObject * {
     return Py_NewRef(state->model_type);
 }
 
-auto py_model_new(PyObject *type, clingo_model_t const *model, bool is_mutable) -> PyObject * {
-    return model_new(type, model, is_mutable);
+auto py_model_new(PyObject *type, clingo_lib_t const *lib, clingo_model_t const *model, bool is_mutable) -> PyObject * {
+    return model_new(type, lib, model, is_mutable);
 }
 
 auto py_model_get(PyObject *type, PyObject *obj, bool mut) -> clingo_model_t * {
@@ -1856,6 +1867,7 @@ auto py_solve_start(PyObject *type, clingo_control_t *ctl, PyObject *owner,
         return nullptr;
     }
     auto *h = handle_cast(obj.get());
+    h->lib = clingo_control_get_lib(ctl);
 
     auto mode = clingo_solve_mode_bitset_t{0};
     if (yield) {

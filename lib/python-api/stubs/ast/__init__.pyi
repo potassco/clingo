@@ -106,7 +106,7 @@ for stm in stms:
 
 from collections.abc import Callable, Sequence
 from enum import IntEnum
-from typing import Self
+from typing import Self, TypeVar
 
 from clingo.ast.body import BodyLiteral
 from clingo.ast.head import HeadLiteral
@@ -122,6 +122,7 @@ __all__: list[str] = [
     "Program",
     "ProjectionMode",
     "RewriteContext",
+    "import_ast",
     "parse_body_literal",
     "parse_files",
     "parse_head_literal",
@@ -132,6 +133,8 @@ __all__: list[str] = [
     "parse_theory_term",
     "rewrite_statement",
 ]
+
+_AST = TypeVar("_AST", bound="AST")
 
 class AST:
     """
@@ -464,6 +467,22 @@ def parse_files(
         files: The files to parse.
         callback: Function to report statements.
         control: Optional control object to handle ASPIF.
+    """
+
+def import_ast(lib: Library, ast: _AST) -> _AST:
+    """
+    Import an AST into the given library.
+
+    ASTs created with different libraries must not be mixed. This function
+    creates a deep copy of the AST storing all its symbols, strings, and
+    locations in the given library.
+
+    Args:
+        lib: The library to store the AST in.
+        ast: The AST to import.
+
+    Returns:
+        The imported AST.
     """
 
 def rewrite_statement(ctx: RewriteContext, statement: Statement) -> list[Statement]:

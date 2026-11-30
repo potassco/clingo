@@ -20,6 +20,8 @@ namespace {
 using PyTheoryObject = struct {
     PyObject_HEAD
     clingo_theory_t theory;
+    //! The library the theory was created with (see py_library_check).
+    clingo_lib_t const *lib;
     bool initialized;
 };
 
@@ -145,11 +147,12 @@ auto py_theory_assignment_iter_cast(PyObject *obj) -> PyTheoryAssignmentIterObje
     return reinterpret_cast<PyTheoryAssignmentIterObject *>(obj);
 }
 
-auto parse_symbol(TheoryModuleState *state, PyObject *obj, clingo_symbol_t *sym, char const *what) -> bool {
+auto parse_symbol(TheoryModuleState *state, clingo_lib_t const *lib, PyObject *obj, clingo_symbol_t *sym,
+                  char const *what) -> bool {
     if (state == nullptr) {
         return false;
     }
-    auto res = py_symbol_check(state->symbol_type, obj, sym);
+    auto res = py_symbol_check(state->symbol_type, lib, obj, sym);
     if (res < 0) {
         return false;
     }
@@ -160,7 +163,8 @@ auto parse_symbol(TheoryModuleState *state, PyObject *obj, clingo_symbol_t *sym,
     return true;
 }
 
-auto py_value_to_object(TheoryModuleState *state, clingo_theory_value_t const &value) -> PyObject * {
+auto py_value_to_object(TheoryModuleState *state, clingo_lib_t const *lib, clingo_theory_value_t const &value)
+    -> PyObject * {
     switch (static_cast<clingo_theory_value_type_e>(value.type)) {
         case clingo_theory_value_type_int: {
             return PyLong_FromLong(value.int_number);
@@ -169,20 +173,20 @@ auto py_value_to_object(TheoryModuleState *state, clingo_theory_value_t const &v
             return PyFloat_FromDouble(value.double_number);
         }
         case clingo_theory_value_type_symbol: {
-            return py_symbol_new(state->symbol_type, value.symbol, true);
+            return py_symbol_new(state->symbol_type, lib, value.symbol, true);
         }
     }
     PyErr_SetString(PyExc_RuntimeError, "invalid theory value type");
     return nullptr;
 }
 
-auto py_symbol_value_pair(TheoryModuleState *state, clingo_symbol_t symbol, clingo_theory_value_t const &value)
-    -> PyObject * {
-    auto sym_obj = steal(py_symbol_new(state->symbol_type, symbol, true));
+auto py_symbol_value_pair(TheoryModuleState *state, clingo_lib_t const *lib, clingo_symbol_t symbol,
+                          clingo_theory_value_t const &value) -> PyObject * {
+    auto sym_obj = steal(py_symbol_new(state->symbol_type, lib, symbol, true));
     if (sym_obj.get() == nullptr) {
         return nullptr;
     }
-    auto val_obj = steal(py_value_to_object(state, value));
+    auto val_obj = steal(py_value_to_object(state, lib, value));
     if (val_obj.get() == nullptr) {
         return nullptr;
     }
@@ -259,7 +263,7 @@ auto py_theory_assignment_iter_next(PyObject *self) -> PyObject * {
             if (state == nullptr) {
                 return nullptr;
             }
-            return py_symbol_value_pair(state, symbol.get(), value.get());
+            return py_symbol_value_pair(state, o->lib, symbol.get(), value.get());
         }
     }
 
@@ -328,7 +332,7 @@ auto py_theory_assignment_get(PyObject *self, PyObject *arg) -> PyObject * {
     }
 
     clingo_symbol_t sym = 0;
-    if (!parse_symbol(state, arg, &sym, "symbol")) {
+    if (!parse_symbol(state, o->lib, arg, &sym, "symbol")) {
         return nullptr;
     }
 
@@ -372,7 +376,7 @@ auto py_theory_assignment_at(PyObject *self, PyObject *arg) -> PyObject * {
         }
 
         clingo_symbol_t symbol = 0;
-        auto is_symbol = py_symbol_check(state->symbol_type, arg, &symbol);
+        auto is_symbol = py_symbol_check(state->symbol_type, o->lib, arg, &symbol);
         if (is_symbol < 0) {
             return nullptr;
         }
@@ -415,7 +419,7 @@ auto py_theory_assignment_at(PyObject *self, PyObject *arg) -> PyObject * {
     if (state == nullptr) {
         return nullptr;
     }
-    return py_value_to_object(state, value.get());
+    return py_value_to_object(state, o->lib, value.get());
 }
 
 auto py_theory_assignment_iter(PyObject *self) -> PyObject * {
@@ -476,6 +480,7 @@ auto py_theory_init(PyObject *self, PyObject *args, PyObject *kwargs) -> int {
     if (lib == nullptr) {
         return -1;
     }
+    o->lib = lib;
     if (!create(lib, &o->theory)) {
         py_handle_error();
         return -1;
@@ -511,6 +516,9 @@ auto py_theory_register(PyObject *self, PyObject *arg) -> PyObject * {
     if (o->theory.register_theory == nullptr) {
         Py_RETURN_NONE;
     }
+    if (o->lib == nullptr) {
+        o->lib = clingo_control_get_lib(ctl);
+    }
     if (!o->theory.register_theory(o->theory.self, ctl)) {
         return py_handle_error();
     }
@@ -520,6 +528,7 @@ auto py_theory_register(PyObject *self, PyObject *arg) -> PyObject * {
 
 struct RewriteData {
     PyObject *ast_type;
+    clingo_lib_t const *lib;
     PyObject *callback;
 };
 
@@ -529,7 +538,7 @@ auto rewrite_ast_cb(clingo_ast_t *ast, void *data) -> bool {
     if (!clingo_ast_copy(ast, &copy)) {
         return false;
     }
-    auto stm = steal(py_ast_new(d->ast_type, copy));
+    auto stm = steal(py_ast_new(d->ast_type, d->lib, copy));
     if (stm.get() == nullptr) {
         return store_python_error("converting AST to Python object failed");
     }
@@ -564,11 +573,11 @@ auto py_theory_rewrite(PyObject *self, PyObject *const *args, Py_ssize_t nargs) 
     }
 
     auto *state = get_state_from_self(self);
-    auto *stm = state != nullptr ? py_ast_get(state->ast_type, stm_obj) : nullptr;
+    auto *stm = state != nullptr ? py_ast_get(state->ast_type, o->lib, stm_obj) : nullptr;
     if (stm == nullptr) {
         return nullptr;
     }
-    auto data = RewriteData{state->ast_type, callback};
+    auto data = RewriteData{state->ast_type, o->lib, callback};
     if (!o->theory.rewrite_ast(o->theory.self, stm, rewrite_ast_cb, &data)) {
         return py_handle_error();
     }
@@ -807,7 +816,7 @@ auto py_theory_value(PyObject *self, PyObject *const *args, Py_ssize_t nargs) ->
     }
 
     clingo_symbol_t symbol = 0;
-    if (!parse_symbol(state, symbol_obj, &symbol, "symbol")) {
+    if (!parse_symbol(state, o->lib, symbol_obj, &symbol, "symbol")) {
         return nullptr;
     }
 
@@ -832,7 +841,7 @@ auto py_theory_value(PyObject *self, PyObject *const *args, Py_ssize_t nargs) ->
     if (!found) {
         Py_RETURN_NONE;
     }
-    return py_value_to_object(state, value.get());
+    return py_value_to_object(state, o->lib, value.get());
 }
 
 auto py_theory_assignment(PyObject *self, PyObject *arg) -> PyObject * {

@@ -40,6 +40,7 @@ __all__: list[str] = [
     "Symbol",
     "SymbolType",
     "Tuple_",
+    "import_symbol",
     "parse_term",
 ]
 
@@ -103,6 +104,21 @@ def Tuple_(lib: Library, arguments: Sequence[Symbol], /) -> Symbol:
 
     Returns:
         The constructed tuple symbol.
+    """
+
+def import_symbol(lib: Library, symbol: Symbol, /) -> Symbol:
+    """
+    Import a symbol into the given library.
+
+    Symbols created with different libraries must not be mixed. This function
+    creates an equal symbol stored in the given library.
+
+    Args:
+        lib: The library to store the symbol in.
+        symbol: The symbol to import.
+
+    Returns:
+        The imported symbol.
     """
 
 def parse_term(lib: Library, string: str, /) -> Symbol:

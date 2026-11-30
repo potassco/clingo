@@ -117,6 +117,11 @@ auto control_cast(PyObject *obj) -> PyControlObject * {
     return reinterpret_cast<PyControlObject *>(obj);
 }
 
+//! Get the library tag of a control object (see py_library_check).
+auto control_tag(PyObject *obj) -> clingo_lib_t const * {
+    return py_library_tag(control_cast(obj)->library);
+}
+
 auto const_map_cast(PyObject *obj) -> PyConstMapObject * {
     return reinterpret_cast<PyConstMapObject *>(obj);
 }
@@ -256,7 +261,7 @@ struct PartBuffer {
     PyBuffer<clingo_symbol_t> symbols;
 };
 
-auto parse_parts(ControlModuleState *state, PyObject *obj, PartBuffer &out) -> bool {
+auto parse_parts(ControlModuleState *state, clingo_lib_t const *lib, PyObject *obj, PartBuffer &out) -> bool {
     static constexpr char const *msg = "parts must be a sequence of pairs of names and symbol sequences";
     if (PyUnicode_Check(obj) != 0) {
         PyErr_SetString(PyExc_TypeError, msg);
@@ -320,7 +325,7 @@ auto parse_parts(ControlModuleState *state, PyObject *obj, PartBuffer &out) -> b
         part.params = out.symbols.data() + offset;
         for (size_t j = 0; j < part.params_size; ++j) {
             auto *item = PyTuple_GetItem(params, static_cast<Py_ssize_t>(j));
-            if (!py_symbol_get(state->symbol_type, item, &out.symbols[offset + j])) {
+            if (!py_symbol_get(state->symbol_type, lib, item, &out.symbols[offset + j])) {
                 return false;
             }
         }
@@ -335,7 +340,7 @@ auto parse_parts(ControlModuleState *state, PyObject *obj, PartBuffer &out) -> b
 auto ground_parts(ControlModuleState *state, PyObject *self, PyObject *obj, PartBuffer &buf, clingo_control_t **ctl,
                   clingo_part_t const **parts, size_t *size) -> bool {
     auto given = obj != nullptr && obj != Py_None;
-    if (given && !parse_parts(state, obj, buf)) {
+    if (given && !parse_parts(state, control_tag(self), obj, buf)) {
         return false;
     }
     *ctl = control_get(self);
@@ -360,7 +365,8 @@ auto ground_parts(ControlModuleState *state, PyObject *self, PyObject *obj, Part
     return true;
 }
 
-auto parts_list(ControlModuleState *state, clingo_part_t const *parts, size_t size) -> PyObject * {
+auto parts_list(ControlModuleState *state, clingo_lib_t const *lib, clingo_part_t const *parts, size_t size)
+    -> PyObject * {
     auto res = steal(PyList_New(static_cast<Py_ssize_t>(size)));
     if (res.get() == nullptr) {
         return nullptr;
@@ -373,7 +379,7 @@ auto parts_list(ControlModuleState *state, clingo_part_t const *parts, size_t si
             return nullptr;
         }
         for (size_t j = 0; j < part.params_size; ++j) {
-            auto *sym = py_symbol_new(state->symbol_type, part.params[j], true);
+            auto *sym = py_symbol_new(state->symbol_type, lib, part.params[j], true);
             if (sym == nullptr) {
                 return nullptr;
             }
@@ -721,7 +727,7 @@ auto py_control_base(PyObject *self, [[maybe_unused]] void *closure) -> PyObject
     if (!clingo_control_base(ctl, &base)) {
         return py_handle_error();
     }
-    return py_base_new(self, pointer_slot(&control_cast(self)->ctl), state->base_type, base);
+    return py_base_new(self, pointer_slot(&control_cast(self)->ctl), state->base_type, control_tag(self), base);
 }
 
 //! Convert the assumptions and get the control pointer afterward.
@@ -1050,7 +1056,7 @@ auto py_control_get_parts(PyObject *self, [[maybe_unused]] void *closure) -> PyO
     if (!has_value) {
         Py_RETURN_NONE;
     }
-    return parts_list(state, parts, size);
+    return parts_list(state, control_tag(self), parts, size);
 }
 
 auto py_control_set_parts(PyObject *self, PyObject *value, [[maybe_unused]] void *closure) -> int {
@@ -1064,7 +1070,7 @@ auto py_control_set_parts(PyObject *self, PyObject *value, [[maybe_unused]] void
     }
     auto buf = PartBuffer{};
     auto has_value = value != Py_None;
-    if (has_value && !parse_parts(state, value, buf)) {
+    if (has_value && !parse_parts(state, control_tag(self), value, buf)) {
         return -1;
     }
     auto *ctl = control_get(self);
@@ -1285,7 +1291,7 @@ auto py_const_map_subscript(PyObject *self, PyObject *key) -> PyObject * {
         PyErr_SetObject(PyExc_KeyError, key);
         return nullptr;
     }
-    return py_symbol_new(state->symbol_type, sym, true);
+    return py_symbol_new(state->symbol_type, control_tag(const_map_cast(self)->owner), sym, true);
 }
 
 auto py_const_map_contains(PyObject *self, PyObject *key) -> int {
@@ -1313,7 +1319,7 @@ auto py_const_map_get(PyObject *self, PyObject *const *args, Py_ssize_t nargs, P
         return nullptr;
     }
     if (found) {
-        return py_symbol_new(state->symbol_type, sym, true);
+        return py_symbol_new(state->symbol_type, control_tag(const_map_cast(self)->owner), sym, true);
     }
     if (def == nullptr) {
         Py_RETURN_NONE;
@@ -1430,13 +1436,13 @@ auto py_const_map_iter_next(PyObject *self) -> PyObject * {
         return py_handle_error();
     }
     if (it->type == IterType::values) {
-        return py_symbol_new(state->symbol_type, sym, true);
+        return py_symbol_new(state->symbol_type, control_tag(const_map_cast(it->map)->owner), sym, true);
     }
     auto key = steal(PyUnicode_FromStringAndSize(name.data, static_cast<Py_ssize_t>(name.size)));
     if (key.get() == nullptr || it->type == IterType::keys) {
         return key.release();
     }
-    auto value = steal(py_symbol_new(state->symbol_type, sym, true));
+    auto value = steal(py_symbol_new(state->symbol_type, control_tag(const_map_cast(it->map)->owner), sym, true));
     if (value.get() == nullptr) {
         return nullptr;
     }

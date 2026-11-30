@@ -62,7 +62,7 @@ auto py_handle_cast(PyObject *obj) -> PyGroundHandleObject * {
     return reinterpret_cast<PyGroundHandleObject *>(obj);
 }
 
-auto eval_context(GroundModuleState *state, PyObject *ctx, char const *name, size_t name_size,
+auto eval_context(GroundModuleState *state, clingo_lib_t const *lib, PyObject *ctx, char const *name, size_t name_size,
                   clingo_symbol_t const *arguments, size_t arguments_size, PyGuard &keep,
                   PyBuffer<clingo_symbol_t> &out) -> bool {
     auto fun_name = steal(PyUnicode_FromStringAndSize(name, static_cast<Py_ssize_t>(name_size)));
@@ -79,7 +79,7 @@ auto eval_context(GroundModuleState *state, PyObject *ctx, char const *name, siz
         return false;
     }
     for (size_t i = 0; i < arguments_size; ++i) {
-        auto *sym = py_symbol_new(state->symbol_type, arguments[i], true);
+        auto *sym = py_symbol_new(state->symbol_type, lib, arguments[i], true);
         if (sym == nullptr) {
             return false;
         }
@@ -94,7 +94,7 @@ auto eval_context(GroundModuleState *state, PyObject *ctx, char const *name, siz
     }
 
     clingo_symbol_t sym = 0;
-    auto is_sym = py_symbol_check(state->symbol_type, res.get(), &sym);
+    auto is_sym = py_symbol_check(state->symbol_type, lib, res.get(), &sym);
     if (is_sym < 0) {
         return false;
     }
@@ -124,7 +124,7 @@ auto eval_context(GroundModuleState *state, PyObject *ctx, char const *name, siz
         if (item == nullptr) {
             return false;
         }
-        auto check = py_symbol_check(state->symbol_type, item, &out[static_cast<size_t>(i)]);
+        auto check = py_symbol_check(state->symbol_type, lib, item, &out[static_cast<size_t>(i)]);
         if (check < 0) {
             return false;
         }
@@ -137,13 +137,13 @@ auto eval_context(GroundModuleState *state, PyObject *ctx, char const *name, siz
     return true;
 }
 
-auto context_call(GroundModuleState *state, PyObject *ctx, char const *name, size_t name_size,
+auto context_call(GroundModuleState *state, clingo_lib_t const *lib, PyObject *ctx, char const *name, size_t name_size,
                   clingo_symbol_t const *arguments, size_t arguments_size, clingo_symbol_callback_t symbol_callback,
                   void *symbol_callback_data) -> bool {
     auto gil = GILGuard{};
     PyBuffer<clingo_symbol_t> syms;
     auto keep = PyGuard{nullptr};
-    if (!eval_context(state, ctx, name, name_size, arguments, arguments_size, keep, syms)) {
+    if (!eval_context(state, lib, ctx, name, name_size, arguments, arguments_size, keep, syms)) {
         return store_python_error("context function failed");
     }
     return symbol_callback(syms.data(), syms.size(), symbol_callback_data);
@@ -160,19 +160,19 @@ struct BlockingData {
     PyObject *ctx;
 };
 
-auto blocking_call([[maybe_unused]] clingo_lib_t *lib, [[maybe_unused]] clingo_location_t const *location,
-                   char const *name, size_t name_size, clingo_symbol_t const *arguments, size_t arguments_size,
-                   void *data, clingo_symbol_callback_t symbol_callback, void *symbol_callback_data) -> bool {
+auto blocking_call(clingo_lib_t *lib, [[maybe_unused]] clingo_location_t const *location, char const *name,
+                   size_t name_size, clingo_symbol_t const *arguments, size_t arguments_size, void *data,
+                   clingo_symbol_callback_t symbol_callback, void *symbol_callback_data) -> bool {
     auto *bd = static_cast<BlockingData *>(data);
-    return context_call(bd->state, bd->ctx, name, name_size, arguments, arguments_size, symbol_callback,
+    return context_call(bd->state, lib, bd->ctx, name, name_size, arguments, arguments_size, symbol_callback,
                         symbol_callback_data);
 }
 
-auto start_call([[maybe_unused]] clingo_lib_t *lib, [[maybe_unused]] clingo_location_t const *location,
-                char const *name, size_t name_size, clingo_symbol_t const *arguments, size_t arguments_size, void *data,
+auto start_call(clingo_lib_t *lib, [[maybe_unused]] clingo_location_t const *location, char const *name,
+                size_t name_size, clingo_symbol_t const *arguments, size_t arguments_size, void *data,
                 clingo_symbol_callback_t symbol_callback, void *symbol_callback_data) -> bool {
     auto *h = py_handle_cast(static_cast<PyObject *>(data));
-    return context_call(h->state, h->ctx, name, name_size, arguments, arguments_size, symbol_callback,
+    return context_call(h->state, lib, h->ctx, name, name_size, arguments, arguments_size, symbol_callback,
                         symbol_callback_data);
 }
 
