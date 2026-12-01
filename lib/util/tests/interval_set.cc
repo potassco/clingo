@@ -237,6 +237,15 @@ TEST_CASE("intervals", "[base]") {
         y.add({{11, true}, {12, false}});
         REQUIRE("{[2,3],(4,5],[7,8),(9,10),[11,12)}" == to_str(x.intersect(y)));
         REQUIRE("{[2,3],(4,5],[7,8),(9,10),[11,12)}" == to_str(y.intersect(x)));
+
+        // intervals that only touch do not intersect
+        auto a = IS{};
+        auto b = IS{};
+        a.add({{0, true}, {1, false}});
+        a.add({{3, true}, {4, true}});
+        b.add({{1, true}, {3, false}});
+        REQUIRE("{}" == to_str(a.intersect(b)));
+        REQUIRE("{}" == to_str(b.intersect(a)));
     }
 
     SECTION("difference") {

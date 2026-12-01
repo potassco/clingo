@@ -1,12 +1,12 @@
 #pragma once
 
+#include <clingo/util/small_vector.hh>
+
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <iterator>
 #include <utility>
-
-#include <clingo/util/small_vector.hh>
 
 namespace CppClingo::Util {
 
@@ -15,15 +15,22 @@ namespace CppClingo::Util {
 
 //! Container to store integer sequences.
 //!
-//! Consecutive integers are stored in an interval.
+//! Runs of consecutive integers are stored as pairs of the end index of the
+//! run in the sequence and the first integer of the run. For example, the
+//! sequence 3, 4, 5, 9, 10 is stored as (3, 3), (5, 9).
 template <class T> class index_sequence {
   public:
     //! Const iterator for index sequence.
     class iterator {
       public:
         friend class index_sequence;
+        //! The iterator concept.
+        using iterator_concept = std::forward_iterator_tag;
         //! The iterator category.
-        using iterator_category = std::forward_iterator_tag;
+        //!
+        //! NOTE: Dereferencing returns values instead of references, which
+        //! legacy forward iterators are not allowed to do.
+        using iterator_category = std::input_iterator_tag;
         //! The value type.
         using value_type = T;
         //! The difference type.
@@ -33,7 +40,7 @@ template <class T> class index_sequence {
         //! The pointer type.
         using pointer = void;
 
-        //! Construct an end iterator.
+        //! Construct an iterator that is not associated with a sequence.
         iterator() = default;
 
         //! Get the current value.
@@ -94,6 +101,8 @@ template <class T> class index_sequence {
     }
 
     //! Get the i-th integer in the sequence.
+    //!
+    //! The run of the last access is cached to speed up nearby accesses.
     [[nodiscard]] auto operator[](size_t index) const -> T {
         assert(index < size() && last_ < values_.size());
         auto l = last_ > 0 ? values_[last_ - 1].first : size_t{0};
@@ -133,6 +142,8 @@ template <class T> class index_sequence {
     [[nodiscard]] auto end() const -> iterator { return {values_.cend(), size(), size()}; }
 
   private:
+    static_assert(std::forward_iterator<iterator>);
+
     small_vector<std::pair<size_t, T>, 1> values_;
     size_t mutable last_ = 0;
 };

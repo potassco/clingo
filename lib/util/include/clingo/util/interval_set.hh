@@ -1,8 +1,11 @@
 #pragma once
 
-#include <algorithm>
 #include <clingo/util/small_vector.hh>
+
+#include <algorithm>
 #include <cstddef>
+#include <initializer_list>
+#include <utility>
 
 namespace CppClingo::Util {
 
@@ -15,7 +18,7 @@ namespace CppClingo::Util {
 //!
 //! Note that intervals involving discrete values should be closed in a
 //! post-processing step to obtain a canonical set representation, e.g., the
-//! inteval `(1,2)` should be removed and `(1,3)` be represented as `[2]`.
+//! interval `(1,2)` should be removed and `(1,3)` be represented as `[2]`.
 template <class T> class interval_set {
   public:
     //! The value type used as bounds.
@@ -27,7 +30,7 @@ template <class T> class interval_set {
         //! Construct the bound.
         constexpr left_bound(value_type bound, bool inclusive) : bound{std::move(bound)}, inclusive{inclusive} {}
         //! Construct the bound from a right bound.
-        explicit left_bound(right_bound const &x) : bound(x.bound), inclusive(!x.inclusive) {}
+        explicit left_bound(right_bound const &x) : bound{x.bound}, inclusive{!x.inclusive} {}
 
         //! The value of the bound.
         value_type bound;
@@ -40,7 +43,7 @@ template <class T> class interval_set {
         //! Construct the bound.
         constexpr right_bound(value_type bound, bool inclusive) : bound{std::move(bound)}, inclusive{inclusive} {}
         //! Construct the bound from a left bound.
-        explicit right_bound(left_bound const &x) : bound(x.bound), inclusive(!x.inclusive) {}
+        explicit right_bound(left_bound const &x) : bound{x.bound}, inclusive{!x.inclusive} {}
 
         //! The value of the bound.
         value_type bound;
@@ -75,14 +78,16 @@ template <class T> class interval_set {
     friend auto operator<=(left_bound const &x, left_bound const &y) -> bool {
         return x.bound < y.bound || (x.bound == y.bound && (x.inclusive || !y.inclusive));
     }
-    //! There is a gap between x and y.
+    //! Left bound x is before right bound y.
     //!
-    //! For example, two intervals with bounds x and y overlap.
+    //! This means that the interval from x to y is not empty. For example, the
+    //! two bounds below are not ordered and the interval [1,1) is empty.
     //! ```
-    //! x:    [---
-    //! y: ---]
+    //! x: [1
+    //! y:  1)
     //! ```
-    //! Can be used to check whether an interval is empty.
+    //! Can be used to check whether an interval is empty or two intervals
+    //! overlap.
     friend auto operator<(left_bound const &x, right_bound const &y) -> bool {
         return x.bound < y.bound || (x.bound == y.bound && x.inclusive && y.inclusive);
     }
@@ -95,12 +100,13 @@ template <class T> class interval_set {
     friend auto operator<=(right_bound const &x, right_bound const &y) -> bool {
         return x.bound < y.bound || (y.bound == x.bound && (!x.inclusive || y.inclusive));
     }
-    //! There is a gap between x and y.
+    //! There is a gap between right bound x and left bound y.
     //!
-    //! For example, two intervals with bounds x and y do not overlap:
+    //! For example, two intervals with bounds x and y below neither overlap nor
+    //! touch because value 1 is between them.
     //! ```
-    //! x: ---)
-    //! y:    (---
+    //! x: ---1)
+    //! y:    (1---
     //! ```
     //! Can be used to check whether two intervals can be merged.
     friend auto operator<(right_bound const &x, left_bound const &y) -> bool {
@@ -120,18 +126,6 @@ template <class T> class interval_set {
 
     //! Construct an empty interval set.
     interval_set() = default;
-    //! Destroy the interval set.
-    ~interval_set() = default;
-
-    //! The default copy constructor.
-    interval_set(interval_set const &other) = default;
-    //! The default copy assignment.
-    auto operator=(interval_set const &other) -> interval_set & = default;
-
-    //! The default move constructor.
-    interval_set(interval_set &&other) noexcept = default;
-    //! The default copy assignment.
-    auto operator=(interval_set &&other) noexcept -> interval_set & = default;
 
     //! Construct an interval set containing the given intervals.
     interval_set(std::initializer_list<interval> list) {
@@ -267,14 +261,15 @@ template <class T> class interval_set {
     [[nodiscard]] auto end() const -> iterator { return vec_.end(); }
 
     //! Clear the set.
-    void clear() { return vec_.clear(); }
+    void clear() { vec_.clear(); }
 
     //! Compute the intersection of two interval sets.
     [[nodiscard]] auto intersect(interval_set const &set) const -> interval_set {
         auto it = vec_.begin();
         interval_set intersection;
         for (auto &x : set.vec_) {
-            for (; it != vec_.end() && it->right < x.left; ++it) {
+            // NOTE: this also skips intervals that only touch x
+            for (; it != vec_.end() && !(x.left < it->right); ++it) {
             }
             for (; it != vec_.end() && it->right <= x.right; ++it) {
                 intersection.vec_.emplace_back(interval{std::max(it->left, x.left), it->right});

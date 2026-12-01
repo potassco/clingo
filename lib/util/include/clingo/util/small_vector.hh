@@ -1,14 +1,16 @@
 #pragma once
 
+#include <clingo/util/compiler.hh>
+
 #include <algorithm>
 #include <cassert>
-#include <clingo/util/compiler.hh>
-#include <concepts>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <memory>
 #include <new>
+#include <type_traits>
 #include <utility>
 
 namespace CppClingo::Util {
@@ -20,12 +22,15 @@ namespace CppClingo::Util {
 //! elements.
 //!
 //! This optimization makes it well-suited to store a large number of vectors
-//! with up to N elements witout allocating. Value N is best chosen to not
+//! with up to N elements without allocating. Value N is best chosen to not
 //! extend the size of the vector.
 template <class T, size_t N = 2>
     requires(std::is_nothrow_destructible_v<T> && std::is_nothrow_move_constructible_v<T>)
 // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
 class small_vector {
+    // NOTE: storage is allocated with the default alignment
+    static_assert(alignof(T) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__);
+
   public:
     //! The value type.
     using value_type = T;
@@ -45,10 +50,7 @@ class small_vector {
     //! Construct an empty vector.
     small_vector() = default;
     //! Copy construct the vector.
-    small_vector(small_vector const &other) : small_vector{} {
-        reserve(other.size());
-        std::ranges::copy(other, std::back_inserter(*this));
-    }
+    small_vector(small_vector const &other) : small_vector{} { assign(other.begin(), other.end()); }
     //! Move construct the vector.
     small_vector(small_vector &&other) noexcept : small_vector{} { *this = std::move(other); }
 
@@ -66,11 +68,7 @@ class small_vector {
             auto ib = begin();
             auto ie = std::next(ib, n);
             std::ranges::uninitialized_copy(first, last, ib, ie);
-            if (is_small_()) {
-                size_small_(n);
-            } else {
-                end_large_() = ie;
-            }
+            adjust_size_(static_cast<std::ptrdiff_t>(n));
         } else {
             std::ranges::copy(first, last, std::back_inserter(*this));
         }
@@ -80,9 +78,7 @@ class small_vector {
     //! Copy assign the vector.
     auto operator=(small_vector const &other) -> small_vector & {
         if (this != &other) {
-            clear();
-            reserve(other.size());
-            std::ranges::copy(other, std::back_inserter(*this));
+            assign(other.begin(), other.end());
         }
         return *this;
     }
@@ -95,9 +91,9 @@ class small_vector {
                 std::ranges::destroy_n(other.begin_small_(), other.size_small_());
                 std::ranges::swap(other.begin_, begin_);
             } else {
-                std::ranges::swap(begin_, other.begin_);
-                std::ranges::swap(end_large_(), other.end_large_());
-                std::ranges::swap(cap_large_(), other.cap_large_());
+                begin_ = std::exchange(other.begin_, 1);
+                end_large_() = other.end_large_();
+                cap_large_() = other.cap_large_();
             }
         }
         assert(check_());
@@ -109,10 +105,10 @@ class small_vector {
         if (n <= size()) {
             erase(begin() + n, end());
         } else {
-            // Note: could be optimized
-            while (n < size()) {
-                emplace_back();
-            }
+            reserve(n);
+            auto m = n - size();
+            std::ranges::uninitialized_value_construct_n(end(), m);
+            adjust_size_(static_cast<std::ptrdiff_t>(m));
         }
     }
 
@@ -196,9 +192,7 @@ class small_vector {
     //! Reserve space for at least n elements.
     void reserve(size_t n) {
         if (auto m = capacity(); m < n) {
-            if (n < 2 * m) {
-                n = 2 * m;
-            }
+            n = std::max(n, 2 * m);
             auto l = size();
             auto *data = ::operator new[](sizeof(value_type) * n);
             std::uninitialized_move(begin(), end(), static_cast<pointer>(data));
@@ -238,14 +232,7 @@ class small_vector {
     //! Erase the given element.
     auto erase(iterator it) -> iterator {
         assert(it != end());
-        std::ranges::destroy_at(std::move(std::ranges::next(it), end(), it));
-        if (is_small_()) {
-            size_small_(size_small_() - 1);
-        } else {
-            std::ranges::advance(end_large_(), -1);
-        }
-        assert(check_());
-        return it;
+        return erase(it, std::ranges::next(it));
     }
 
     //! Erase the given range of elements.
@@ -253,60 +240,59 @@ class small_vector {
         assert(first <= last);
         if (auto n = std::ranges::distance(first, last); n > 0) {
             std::ranges::destroy(std::move(last, end(), first), end());
-            if (is_small_()) {
-                size_small_(size_small_() - n);
-            } else {
-                std::ranges::advance(end_large_(), -n);
-                std::ranges::advance(last, -n);
-            }
+            adjust_size_(-n);
         }
         assert(check_());
-        return last;
+        return first;
     }
 
     //! Emplace an element before the given iterator.
-    template <class... U> void emplace(const_iterator loc, U &&...args) {
-        // TODO: moves can be avoided when reallocating
+    //!
+    //! Returns an iterator to the new element.
+    template <class... U> auto emplace(const_iterator loc, U &&...args) -> iterator {
         auto i = std::ranges::distance(cbegin(), loc);
-        reserve(size() + 1);
-        auto it = std::next(begin(), i);
-        if (auto ie = end(), ip = std::ranges::prev(ie); it != ie) {
-            std::ranges::construct_at(ie, std::move(*ip));
-            std::ranges::move_backward(it, ip, ie);
-        }
-        std::ranges::construct_at(it, std::forward<U>(args)...);
-        if (is_small_()) {
-            size_small_(size_small_() + 1);
+        if (loc == cend()) {
+            emplace_back(std::forward<U>(args)...);
         } else {
-            std::ranges::advance(end_large_(), 1);
+            // NOTE: the arguments might refer to elements, which are moved below
+            auto value = value_type(std::forward<U>(args)...);
+            reserve(size() + 1);
+            auto ie = end();
+            auto ip = std::ranges::prev(ie);
+            std::ranges::construct_at(ie, std::move(*ip));
+            std::ranges::move_backward(std::next(begin(), i), ip, ie);
+            *std::next(begin(), i) = std::move(value);
+            adjust_size_(1);
         }
         assert(check_());
+        return std::next(begin(), i);
     }
 
     //! Emplace an element after the last element.
     template <class... U> void emplace_back(U &&...args) {
-        reserve(size() + 1);
-        std::ranges::construct_at(end(), std::forward<U>(args)...);
-        if (is_small_()) {
-            size_small_(size_small_() + 1);
+        if (size() == capacity()) {
+            // NOTE: the arguments might refer to elements, which are moved when growing
+            auto value = value_type(std::forward<U>(args)...);
+            reserve(size() + 1);
+            std::ranges::construct_at(end(), std::move(value));
         } else {
-            std::advance(end_large_(), 1);
+            std::ranges::construct_at(end(), std::forward<U>(args)...);
         }
+        adjust_size_(1);
         assert(check_());
     }
 
     //! Append an element after the last element.
-    void push_back(value_type const &x) { return emplace_back(x); }
+    void push_back(value_type const &x) { emplace_back(x); }
+
+    //! Append an element after the last element.
+    void push_back(value_type &&x) { emplace_back(std::move(x)); }
 
     //! Pop the last element.
     void pop_back() {
         assert(!empty());
-        std::destroy_at(std::prev(end()));
-        if (is_small_()) {
-            size_small_(size_small_() - 1);
-        } else {
-            std::advance(end_large_(), -1);
-        }
+        std::ranges::destroy_at(std::ranges::prev(end()));
+        adjust_size_(-1);
         assert(check_());
     }
 
@@ -321,6 +307,16 @@ class small_vector {
 
     //! Deconstruct the vector.
     ~small_vector() noexcept { destroy_(); }
+
+    //! Compare two vectors lexicographically.
+    friend auto operator<=>(small_vector const &lhs, small_vector const &rhs) {
+        return std::lexicographical_compare_three_way(lhs.begin(), lhs.end(), rhs.begin(), rhs.end());
+    }
+
+    //! Check if two vectors are equal.
+    friend auto operator==(small_vector const &lhs, small_vector const &rhs) -> bool {
+        return std::ranges::equal(lhs, rhs);
+    }
 
   private:
     [[nodiscard]] auto begin_large_() const -> pointer {
@@ -349,7 +345,15 @@ class small_vector {
     }
     [[nodiscard]] auto is_small_() const -> bool { return (begin_ & 1) != 0; }
     [[nodiscard]] auto size_small_() const -> size_t { return begin_ >> 1; }
-    [[nodiscard]] auto size_small_(size_t n) { begin_ = (n << 1) | 1; }
+    void set_size_small_(size_t n) { begin_ = (n << 1) | 1; }
+    //! Adjust the size by the given number of elements.
+    void adjust_size_(std::ptrdiff_t n) {
+        if (is_small_()) {
+            set_size_small_(static_cast<size_t>(static_cast<std::ptrdiff_t>(size_small_()) + n));
+        } else {
+            std::ranges::advance(end_large_(), n);
+        }
+    }
 
 #ifndef NDEBUG
     //! Check begin/end/capacity invariant.
@@ -367,13 +371,6 @@ class small_vector {
             ::operator delete[](begin_large_());
         }
     }
-
-    friend auto operator<=>(small_vector const &lhs, small_vector const &rhs) {
-        // return std::ranges::lexicographical_compare_three_way(lhs, rhs);
-        return std::lexicographical_compare_three_way(lhs.begin(), lhs.end(), rhs.begin(), rhs.end());
-    }
-
-    friend auto operator==(small_vector const &lhs, small_vector const &rhs) { return std::ranges::equal(lhs, rhs); }
 
     CLINGO_IGNORE_UNION_B
     uintptr_t begin_ = 1;
