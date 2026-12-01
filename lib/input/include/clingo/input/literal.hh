@@ -22,7 +22,7 @@ class Signed {
     //! Construct with the given sign.
     explicit Signed(Sign sign) : sign_{sign} {}
     //! The sign of the class.
-    [[nodiscard]] auto sign() const -> Sign { return sign_; };
+    [[nodiscard]] auto sign() const -> Sign { return sign_; }
 
     //! Compare the signs.
     friend auto operator==(Signed const &a, Signed const &b) -> bool = default;
@@ -35,9 +35,9 @@ class Signed {
 
 //! Simple class without a sign.
 class Unsigned {
-    //! Compare the signs.
+    //! Compare two objects without sign, which are always equal.
     friend auto operator==(Unsigned const &a, Unsigned const &b) -> bool = default;
-    //! Compare the signs.
+    //! Compare two objects without sign, which are always equal.
     friend auto operator<=>(Unsigned const &a, Unsigned const &b) -> std::strong_ordering = default;
 };
 
@@ -57,7 +57,7 @@ class LitBool : public Expression<LitBool> {
     }
 
     //! Construct a Boolean literal.
-    explicit LitBool(Location loc, Sign sign, bool value) : loc_{loc}, sign_(sign), value_(value) {}
+    explicit LitBool(Location loc, Sign sign, bool value) : loc_{loc}, sign_{sign}, value_{value} {}
 
     //! The location of the literal.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
@@ -72,7 +72,7 @@ class LitBool : public Expression<LitBool> {
     bool value_;
 };
 
-//! Literal representing a relation literal.
+//! Literal representing a comparison.
 //!
 //! For example <tt>1 <= X <= 10</tt>.
 class LitComparison : public Expression<LitComparison> {
@@ -83,9 +83,9 @@ class LitComparison : public Expression<LitComparison> {
                                         a_lhs = &LitComparison::lhs_, a_rhs = &LitComparison::rhs_};
     }
 
-    //! Construct a relation literal.
+    //! Construct a comparison literal.
     explicit LitComparison(Location loc, Sign sign, Term lhs, GuardArray rhs)
-        : loc_{loc}, sign_(sign), lhs_(std::move(lhs)), rhs_(std::move(rhs)) {}
+        : loc_{loc}, sign_{sign}, lhs_{std::move(lhs)}, rhs_{std::move(rhs)} {}
 
     //! The location of the literal.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
@@ -115,7 +115,7 @@ class LitSymbolic : public Expression<LitSymbolic> {
     }
 
     //! Construct a symbolic literal.
-    explicit LitSymbolic(Location loc, Sign sign, Term term) : loc_{loc}, sign_(sign), term_(std::move(term)) {}
+    explicit LitSymbolic(Location loc, Sign sign, Term term) : loc_{loc}, sign_{sign}, term_{std::move(term)} {}
 
     //! The location of the literal.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
@@ -182,9 +182,9 @@ class CondLit : public Expression<CondLit> {
     explicit CondLit(Location loc, Lit lit, LitArray cond) : loc_{loc}, lit_{std::move(lit)}, cond_{std::move(cond)} {}
     //! The location of the literal.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
-    //! The literals on the left-hand-side.
+    //! The literal.
     [[nodiscard]] auto lit() const -> Lit const & { return lit_; }
-    //! The literals on the right-hand-side.
+    //! The condition.
     [[nodiscard]] auto cond() const -> LitArray const & { return cond_; }
 
   private:

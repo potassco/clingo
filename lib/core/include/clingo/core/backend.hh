@@ -61,8 +61,8 @@ class ProgramBackend {
     //! Initialize the backend.
     //!
     //! @param major the major version component
-    //! @param minor the major version component
-    //! @param revision the major version component
+    //! @param minor the minor version component
+    //! @param revision the revision version component
     //! @param incremental whether program updates have to be enabled
     void preamble(unsigned major, unsigned minor, unsigned revision, bool incremental) {
         do_preamble(major, minor, revision, incremental);

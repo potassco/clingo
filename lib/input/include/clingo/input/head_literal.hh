@@ -50,7 +50,7 @@ class HdLitDisjunction : public Expression<HdLitDisjunction> {
         return Util::Record::Attributes{a_loc = &HdLitDisjunction::loc_, a_elems = &HdLitDisjunction::elems_};
     }
 
-    //! Wrap a literal in a head literal.
+    //! Construct a disjunction.
     explicit HdLitDisjunction(Location loc, HdLitDisjunctionElementArray elems) : loc_{loc}, elems_{std::move(elems)} {}
     //! The location of the disjunction.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
@@ -104,14 +104,14 @@ class HdLitAggregate : public Expression<HdLitAggregate> {
                                         a_rhs = &HdLitAggregate::rhs_};
     }
 
-    //! Construct a head set aggregate.
+    //! Construct a head aggregate.
     explicit HdLitAggregate(Location loc, LGuard lhs, AggregateFunction fun, HdLitAggregateElementArray elems,
                             RGuard rhs)
-        : loc_{loc}, fun_(fun), elems_(std::move(elems)), lhs_{std::move(lhs)}, rhs_{std::move(rhs)} {}
-    //! Construct a head set aggregate.
+        : loc_{loc}, fun_{fun}, elems_{std::move(elems)}, lhs_{std::move(lhs)}, rhs_{std::move(rhs)} {}
+    //! Construct a head aggregate.
     explicit HdLitAggregate(Location loc, AggregateFunction fun, HdLitAggregateElementArray elems)
         : HdLitAggregate{loc, std::nullopt, fun, std::move(elems), std::nullopt} {}
-    //! Construct a head set aggregate.
+    //! Construct a head aggregate.
     explicit HdLitAggregate(Location loc, AggregateFunction fun, HdLitAggregateElementArray elems, Relation rel,
                             Term rhs)
         : HdLitAggregate{loc, std::nullopt, fun, std::move(elems), std::make_pair(rel, std::move(rhs))} {}

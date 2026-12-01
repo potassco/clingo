@@ -83,9 +83,9 @@ class TheoryTermVariable : public Expression<TheoryTermVariable> {
     bool anonymous_;
 };
 
-//! A tuple (set or list) theory term.
+//! A tuple, set, or list theory term.
 //!
-//! For example: <tt>f(X,y)</tt>.
+//! For example: <tt>(X,y)</tt>, <tt>{X,y}</tt>, or <tt>[X,y]</tt>.
 class TheoryTermTuple : public RecursiveExpression<TheoryTermTuple> {
   public:
     //! The record attributes.
@@ -246,7 +246,7 @@ class TheoryRGuard : public Expression<TheoryRGuard> {
 
     //! The tuple of the theory element.
     [[nodiscard]] auto op() const -> String const & { return *op_; }
-    //! The condition of the theory element.
+    //! The term of the guard.
     [[nodiscard]] auto term() const -> TheoryTerm const & { return term_; }
 
   private:
@@ -347,7 +347,7 @@ using BdLitTheoryAtom = TheoryAtom<true>;
 // TheoryTermTuple
 
 inline TheoryTermTuple::TheoryTermTuple(Location loc, TheoryTermTupleType type, TheoryTermArray elems)
-    : loc_{loc}, type_(type), elems_{std::move(elems)} {
+    : loc_{loc}, type_{type}, elems_{std::move(elems)} {
 }
 
 inline auto operator==(TheoryTermTuple const &a, TheoryTermTuple const &b) -> bool {
@@ -361,7 +361,7 @@ inline auto operator<=>(TheoryTermTuple const &a, TheoryTermTuple const &b) -> s
 // TheoryTermFunction
 
 inline TheoryTermFunction::TheoryTermFunction(Location loc, String name, TheoryTermArray args)
-    : loc_{loc}, name_(name), args_{std::move(args)} {
+    : loc_{loc}, name_{name}, args_{std::move(args)} {
 }
 
 inline TheoryTermFunction::TheoryTermFunction(Location loc, String name) : TheoryTermFunction{loc, name, {}} {

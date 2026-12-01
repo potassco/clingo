@@ -87,11 +87,11 @@ enum class TruthValue : uint8_t {
 
 //! Enumeration of aggregate functions.
 enum class AggregateFunction : uint8_t {
-    count, //! The <tt>\#count</tt> function.
-    sum,   //! The <tt>\#sum</tt> function.
-    sump,  //! The <tt>\#sum+</tt> function.
-    min,   //! The <tt>\#min</tt> function.
-    max,   //! The <tt>\#max</tt> function.
+    count, //!< The <tt>\#count</tt> function.
+    sum,   //!< The <tt>\#sum</tt> function.
+    sump,  //!< The <tt>\#sum+</tt> function.
+    min,   //!< The <tt>\#min</tt> function.
+    max,   //!< The <tt>\#max</tt> function.
 };
 
 //! Output the given aggregate function.

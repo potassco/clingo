@@ -207,9 +207,9 @@ class TermFormatString : public Expression<TermFormatString> {
         return Util::Record::Attributes{a_loc = &TermFormatString::loc_, a_elems = &TermFormatString::elems};
     }
 
-    //! Construct a projection indicator.
+    //! Construct a format string term.
     explicit TermFormatString(Location loc, FormatFieldArray elems) : loc_{loc}, elems_{std::move(elems)} {}
-    //! The location of the projected position.
+    //! The location of the format string.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
     //! The associated fields.
     [[nodiscard]] auto elems() const -> FormatFieldArray const & { return elems_; }
@@ -234,7 +234,7 @@ class TermTuple : public RecursiveExpression<TermTuple> {
         return Util::Record::Attributes{a_loc = &TermTuple::loc_, a_pool = &TermTuple::pool_};
     }
 
-    //! Construct a  tuple.
+    //! Construct a tuple.
     explicit TermTuple(Location loc, TupleElementArray pool);
 
     //! The location of the tuple.
@@ -295,15 +295,10 @@ class TermAbs : public RecursiveExpression<TermAbs> {
     //! The term has a pool of arguments, which will be reduced to a single element after calling Term::unpool().
     explicit TermAbs(Location loc, TermArray pool);
 
-    //! The location of the function.
+    //! The location of the absolute term.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
     //! The argument pool of the absolute term.
     [[nodiscard]] auto pool() const -> TermArray const & { return pool_; }
-
-    //! Compare two absolute terms.
-    friend auto operator==(TermAbs const &a, TermAbs const &b) -> bool;
-    //! Compare two absolute terms.
-    friend auto operator<=>(TermAbs const &a, TermAbs const &b) -> std::strong_ordering;
 
   private:
     Location loc_;
@@ -316,7 +311,7 @@ enum class UnaryOperator : uint8_t {
     negate, //!< The unary negation sign (~).
 };
 
-//! Term representing an unary operation.
+//! Term representing a unary operation.
 //!
 //! For example <tt>-X</tt>.
 class TermUnary : public RecursiveExpression<TermUnary> {
@@ -326,10 +321,10 @@ class TermUnary : public RecursiveExpression<TermUnary> {
         return Util::Record::Attributes{a_loc = &TermUnary::loc_, a_op = &TermUnary::op_, a_rhs = &TermUnary::rhs_};
     }
 
-    //! Construct a term for an unary operation.
+    //! Construct a term for a unary operation.
     explicit TermUnary(Location loc, UnaryOperator op, Util::immutable_value<Term> rhs);
 
-    //! The location of the function.
+    //! The location of the operation.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
     //! The operation.
     [[nodiscard]] auto op() const -> UnaryOperator { return op_; }
@@ -367,11 +362,11 @@ class TermBinary : public RecursiveExpression<TermBinary> {
                                         a_rhs = &TermBinary::rhs_};
     }
 
-    //! Construct a term for an binary operation.
+    //! Construct a term for a binary operation.
     explicit TermBinary(Location loc, Util::immutable_value<Term> lhs, BinaryOperator op,
                         Util::immutable_value<Term> rhs);
 
-    //! The location of the function.
+    //! The location of the operation.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
     //! The left-hand-side.
     [[nodiscard]] auto lhs() const -> Util::immutable_value<Term> const & { return lhs_; }
@@ -474,7 +469,7 @@ inline auto operator<=>(TermTuple const &a, TermTuple const &b) -> std::strong_o
 // TermFunction
 
 inline TermFunction::TermFunction(Location loc, String name, PoolArray pool, bool external)
-    : loc_{loc}, name_(name), pool_{std::move(pool)}, external_{external} {
+    : loc_{loc}, name_{name}, pool_{std::move(pool)}, external_{external} {
 }
 
 inline auto operator==(TermFunction const &a, TermFunction const &b) -> bool {

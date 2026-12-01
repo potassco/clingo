@@ -39,6 +39,9 @@ inline auto reduct_is_nonmonotone(LGuard const &lhs, AggregateFunction fun, RGua
 
 //! Check whether the given aggregate function/guard combination is monotone.
 inline auto reduct_is_monotone(LGuard const &lhs, AggregateFunction fun, RGuard const &rhs) -> bool {
+    if (!lhs.has_value() && !rhs.has_value()) {
+        return true;
+    }
     if (fun != AggregateFunction::sum) {
         auto check = [](auto rel, bool less) {
             return less ? (rel == Relation::less || rel == Relation::less_equal)
@@ -106,23 +109,21 @@ class SetAggregate : public std::conditional_t<HasSign, Signed, Unsigned>, publi
 
     //! Construct a set aggregate.
     explicit SetAggregate(Location loc, LGuard lhs, SetAggregateElementArray elems, RGuard rhs)
-        : loc_{loc}, elems_{std::move(elems)}, lhs_(std::move(lhs)), rhs_(std::move(rhs)) {
-        static_assert(!HasSign);
-    }
+        requires(!HasSign)
+        : loc_{loc}, elems_{std::move(elems)}, lhs_{std::move(lhs)}, rhs_{std::move(rhs)} {}
 
     //! Construct a set aggregate.
     explicit SetAggregate(Location loc, Sign sign, LGuard lhs, SetAggregateElementArray elems, RGuard rhs)
-        : Signed{sign}, loc_{loc}, elems_{std::move(elems)}, lhs_(std::move(lhs)), rhs_(std::move(rhs)) {
-        static_assert(HasSign);
-    }
+        requires HasSign
+        : Signed{sign}, loc_{loc}, elems_{std::move(elems)}, lhs_{std::move(lhs)}, rhs_{std::move(rhs)} {}
 
     //! The location of the aggregate.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
     //! The elements of the set aggregate.
     [[nodiscard]] auto elems() const -> SetAggregateElementArray const & { return elems_; }
-    //! The optional right guard of the aggregate.
-    [[nodiscard]] auto lhs() const -> LGuard const & { return lhs_; }
     //! The optional left guard of the aggregate.
+    [[nodiscard]] auto lhs() const -> LGuard const & { return lhs_; }
+    //! The optional right guard of the aggregate.
     [[nodiscard]] auto rhs() const -> RGuard const & { return rhs_; }
 
   private:

@@ -170,7 +170,7 @@ class TheoryAtomDefinition : public Expression<TheoryAtomDefinition> {
     //! Construct a theory atom definition.
     explicit TheoryAtomDefinition(Location loc, String name, int arity, String term,
                                   std::optional<TheoryRGuardDefinition> rhs, TheoryAtomType type)
-        : loc_{loc}, name_(name), arity_(arity), term_(term), rhs_(std::move(rhs)), type_(type) {}
+        : loc_{loc}, name_{name}, arity_{arity}, term_{term}, rhs_{std::move(rhs)}, type_{type} {}
 
     //! The location of the definition.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
@@ -271,7 +271,7 @@ class OptimizeElement : public Expression<OptimizeElement> {
     //! Construct an optimize element.
     explicit OptimizeElement(OptimizeTuple tuple, LitArray cond) : tuple_{std::move(tuple)}, cond_{std::move(cond)} {}
 
-    //! The weight.
+    //! The tuple of the element.
     [[nodiscard]] auto tuple() const -> OptimizeTuple const & { return tuple_; }
     //! The condition.
     [[nodiscard]] auto cond() const -> LitArray const & { return cond_; }
@@ -294,7 +294,7 @@ class StmOptimize : public Expression<StmOptimize> {
                                         a_elems = &StmOptimize::elems_};
     }
 
-    //! Construct a weak constraint.
+    //! Construct an optimize statement.
     explicit StmOptimize(Location loc, OptimizeType type, OptimizeElementArray elems)
         : loc_{loc}, type_{type}, elems_{std::move(elems)} {}
 
@@ -351,7 +351,7 @@ class StmShow : public Expression<StmShow> {
 
     //! Construct a show statement.
     explicit StmShow(Location loc, Term term, BdLitArray body)
-        : loc_{loc}, term_(std::move(term)), body_(std::move(body)) {}
+        : loc_{loc}, term_{std::move(term)}, body_{std::move(body)} {}
 
     //! The location of the statement.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
@@ -432,7 +432,7 @@ class StmProject : public Expression<StmProject> {
 
     //! Construct a project statement.
     explicit StmProject(Location loc, Term atom, BdLitArray body)
-        : loc_{loc}, atom_(std::move(atom)), body_(std::move(body)) {}
+        : loc_{loc}, atom_{std::move(atom)}, body_{std::move(body)} {}
 
     //! The location of the statement.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
@@ -525,11 +525,11 @@ class StmExternal : public Expression<StmExternal> {
 
     //! Construct an external statement.
     explicit StmExternal(Location loc, Term atom, BdLitArray body, std::optional<Term> type = std::nullopt)
-        : loc_{loc}, atom_(std::move(atom)), body_(std::move(body)), type_{std::move(type)} {}
+        : loc_{loc}, atom_{std::move(atom)}, body_{std::move(body)}, type_{std::move(type)} {}
 
     //! The location of the statement.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
-    //! The term representing the atom to project.
+    //! The term representing the external atom.
     [[nodiscard]] auto atom() const -> Term const & { return atom_; }
     //! The body.
     [[nodiscard]] auto body() const -> BdLitArray const & { return body_; }
@@ -605,8 +605,8 @@ class StmHeuristic : public Expression<StmHeuristic> {
 
     //! Construct a heuristic statement.
     explicit StmHeuristic(Location loc, Term atom, BdLitArray body, Term weight, std::optional<Term> prio, Term type)
-        : loc_{loc}, atom_{std::move(atom)}, body_{std::move(body)}, weight_(std::move(weight)), prio_(std::move(prio)),
-          type_(std::move(type)) {}
+        : loc_{loc}, atom_{std::move(atom)}, body_{std::move(body)}, weight_{std::move(weight)}, prio_{std::move(prio)},
+          type_{std::move(type)} {}
     //! Construct a heuristic statement.
     explicit StmHeuristic(Location loc, Term atom, BdLitArray body, Term weight, Term prio, Term type)
         : StmHeuristic{loc,
@@ -653,7 +653,7 @@ class StmScript : public Expression<StmScript> {
     }
 
     //! Construct a script statement.
-    explicit StmScript(Location loc, String type, String value) : loc_{loc}, type_(type), value_(value) {}
+    explicit StmScript(Location loc, String type, String value) : loc_{loc}, type_{type}, value_{value} {}
 
     //! The location of the statement.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
@@ -688,7 +688,7 @@ class StmInclude : public Expression<StmInclude> {
     }
 
     //! Construct an include statement.
-    explicit StmInclude(Location loc, IncludeType type, String value) : loc_{loc}, type_(type), value_(value) {}
+    explicit StmInclude(Location loc, IncludeType type, String value) : loc_{loc}, type_{type}, value_{value} {}
 
     //! The location of the statement.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
@@ -714,12 +714,12 @@ class StmProgram : public Expression<StmProgram> {
                                         a_args = &StmProgram::args};
     }
 
-    //! Construct an program statement.
+    //! Construct a program statement.
     explicit StmProgram(Location loc, String name, StringSpan args)
-        : loc_{loc}, name_(name), args_{args.begin(), args.end()} {}
-    //! Construct an program statement.
+        : loc_{loc}, name_{name}, args_{args.begin(), args.end()} {}
+    //! Construct a program statement.
     explicit StmProgram(Location loc, String name, SharedStringArray args)
-        : loc_{loc}, name_(name), args_{std::move(args)} {}
+        : loc_{loc}, name_{name}, args_{std::move(args)} {}
 
     //! The location of the statement.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
@@ -755,7 +755,7 @@ class StmConst : public Expression<StmConst> {
 
     //! Construct a const statement.
     explicit StmConst(Location loc, Precedence type, String name, Term value)
-        : loc_{loc}, type_(type), name_(name), value_(std::move(value)) {}
+        : loc_{loc}, type_{type}, name_{name}, value_{std::move(value)} {}
 
     //! The location of the statement.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
@@ -763,7 +763,7 @@ class StmConst : public Expression<StmConst> {
     [[nodiscard]] auto type() const -> Precedence const & { return type_; }
     //! The name of the constant.
     [[nodiscard]] auto name() const -> String const & { return *name_; }
-    //! The value of the constant
+    //! The value of the constant.
     [[nodiscard]] auto value() const -> Term const & { return value_; }
 
   private:
@@ -784,9 +784,9 @@ class StmParts : public Expression<StmParts> {
                                         a_elems = &StmParts::elems_};
     }
 
-    //! Construct a const statement.
+    //! Construct a parts statement.
     explicit StmParts(Location loc, Precedence type, ProgramParamVec elems)
-        : loc_{loc}, type_(type), elems_(std::move(elems)) {}
+        : loc_{loc}, type_{type}, elems_{std::move(elems)} {}
 
     //! The location of the statement.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }

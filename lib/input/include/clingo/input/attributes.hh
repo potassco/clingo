@@ -3,6 +3,8 @@
 #include <clingo/util/compiler.hh>
 #include <clingo/util/record.hh>
 
+#include <compare>
+
 namespace CppClingo::Input {
 
 //! @ingroup input_language

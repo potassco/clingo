@@ -87,16 +87,15 @@ CLINGO_ENABLE_BITSET_ENUM(ComponentType);
 //! A component consists of a (non-empty) set of statements and a set of incomplete literals.
 //! Instances of incomplete literals are added while grounding a component.
 //! In case of negative literals, instances might also be added after grounding the component.
-//! We cannot assume that an instance of a incomplete negative literal is true
+//! We cannot assume that an instance of an incomplete negative literal is true
 //! if there has been no instance deriving its positive counterpart previously.
 struct Component {
-    Component() = default;
     //! The statements in the component.
     std::vector<Stm const *> stms;
     //! The (optional) source statements in the component.
     std::vector<Stm const *> srcs;
     //! The literals a component depends on.
-    Util::unordered_set<std::tuple<String, size_t, bool>> depend;
+    Util::unordered_set<Sig> depend;
     //! This vector captures literals that are not yet complete.
     Util::ordered_map<Term const *, Util::ordered_set<Term const *>> incomplete;
     //! The type of the component.
@@ -180,7 +179,7 @@ class Program {
         }
     }
     //! Get the meta statements in the program.
-    auto meta_stms() -> StmVec const & { return meta_stms_; }
+    [[nodiscard]] auto meta_stms() const -> StmVec const & { return meta_stms_; }
 
     //! Prepare the statements in a program for grounding.
     [[nodiscard]] auto analyze(SymbolStore &store, ProgramParamVec const &params, DependencyBuilder &bld)
@@ -196,12 +195,12 @@ class Program {
     [[nodiscard]] auto theory_directives() const -> TheorySigVec;
 
     //! Get the constants in the program.
-    [[nodiscard]] auto const_map() const -> ConstMap const & { return const_map_; };
+    [[nodiscard]] auto const_map() const -> ConstMap const & { return const_map_; }
 
     //! Mark the given signature as provided.
     void mark_sig(Input::Sig const &sig);
 
-    //! Get the default parts
+    //! Get the default parts.
     [[nodiscard]] auto default_parts() -> std::optional<StmParts> & { return default_parts_; }
 
     //! Check whether profiling is enabled.
@@ -232,7 +231,7 @@ class Program {
     StmVec meta_stms_;
     //! Script statements.
     std::vector<StmScript> script_stms_;
-    //! Script statements.
+    //! Defined statements.
     std::vector<StmDefined> defined_stms_;
     //! Theory statements.
     std::vector<StmTheory> thy_stms_;
