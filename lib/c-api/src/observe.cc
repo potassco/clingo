@@ -363,7 +363,10 @@ extern "C" auto clingo_control_write_aspif(clingo_control_t *control, char const
             out.exceptions(std::ios::failbit | std::ios::badbit);
             output(out);
         } else {
-            output(control->slv->stream());
+            auto &stream = control->slv->stream();
+            output(stream);
+            // NOTE: the text output might write to the buffer directly
+            stream.commit();
         }
     }
     CLINGO_CATCH;

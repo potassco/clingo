@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <memory>
 #include <ostream>
 #include <span>
 #include <streambuf>
@@ -154,6 +155,18 @@ class OutputBuffer {
         return {begin, std::next(begin, n)};
     }
 
+    //! Get space for at least n more bytes without changing the size.
+    //!
+    //! The returned span covers all space available at the end of the buffer.
+    //! Bytes written to it become part of the content with commit().
+    auto spare(std::ptrdiff_t n) -> std::span<char> { return {ensure_(n), limit_()}; }
+
+    //! Add n bytes written to the space returned by spare() to the content.
+    void commit(std::ptrdiff_t n) {
+        assert(n >= 0 && static_cast<size_t>(size_ + n) <= buf_.size());
+        size_ += n;
+    }
+
     //! Remove everything from the first null character among the last len bytes.
     //!
     //! @note Workaround for mp_int_string_len providing too high length values.
@@ -227,13 +240,27 @@ class OutputBuffer {
 };
 
 //! Output stream with an underlying OutputBuffer.
+//!
+//! The stream writes directly into the spare space of the buffer and adds the
+//! written bytes to the content of the buffer when the space is used up, the
+//! stream is flushed, or the output is committed. Writing directly to the
+//! buffer while stream output is pending would overwrite that output.
 class OutputStream : public std::ostream {
   public:
     //! Construct the buffer with an optional file handle.
     explicit OutputStream(FILE *out) : std::ostream{nullptr}, buf_{out} { rdbuf(&buf_); }
 
-    //! Get the underlying buffer.
-    auto buffer() -> OutputBuffer & { return buf_.buffer(); }
+    //! Get the underlying buffer after committing pending output.
+    //!
+    //! Before the returned buffer is used again after further output through
+    //! the stream, the output has to be committed.
+    auto buffer() -> OutputBuffer & {
+        commit();
+        return buf_.buffer();
+    }
+
+    //! Add pending output of the stream to the content of the buffer.
+    void commit() { buf_.commit(); }
 
   private:
     class Streambuf : public std::streambuf {
@@ -241,23 +268,31 @@ class OutputStream : public std::ostream {
         explicit Streambuf(FILE *out) : buf_{out} {}
         auto buffer() -> OutputBuffer & { return buf_; }
 
-      protected:
-        auto overflow(int ch) -> int override {
-            if (ch != traits_type::eof()) {
-                buf_.push_back(static_cast<char>(ch));
-                buf_.endl();
-                return traits_type::not_eof(ch);
+        //! Add the output in the put area to the buffer and close the area.
+        void commit() {
+            if (pbase() != nullptr) {
+                buf_.commit(pptr() - pbase());
+                setp(nullptr, nullptr);
             }
-            return traits_type::eof();
         }
 
-        auto xsputn(char const *s, std::streamsize n) -> std::streamsize override {
-            buf_.append(std::string_view{s, static_cast<size_t>(n)});
+      protected:
+        auto overflow(int ch) -> int override {
+            commit();
             buf_.endl();
-            return n;
+            if (ch != traits_type::eof()) {
+                // NOTE: the put area is reopened with a minimum size to avoid frequent calls
+                constexpr auto n = 1024;
+                auto spare = buf_.spare(n);
+                setp(spare.data(), std::to_address(spare.end()));
+                *pptr() = traits_type::to_char_type(ch);
+                pbump(1);
+            }
+            return traits_type::not_eof(ch);
         }
 
         auto sync() -> int override {
+            commit();
             buf_.flush();
             return 0;
         }

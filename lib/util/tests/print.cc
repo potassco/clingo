@@ -27,6 +27,15 @@ TEST_CASE("output buffer", "[base]") {
         span[1] = 'd';
         REQUIRE(out.view() == "abcd");
     }
+    SECTION("spare and commit") {
+        out << "ab";
+        auto spare = out.spare(3);
+        REQUIRE(spare.size() >= 3);
+        spare[0] = 'c';
+        REQUIRE(out.view() == "ab");
+        out.commit(1);
+        REQUIRE(out.view() == "abc");
+    }
     SECTION("release") {
         out << "abc";
         auto vec = out.release();
@@ -41,11 +50,19 @@ TEST_CASE("output buffer", "[base]") {
 
 TEST_CASE("output stream", "[base]") {
     auto stream = OutputStream{nullptr};
-    SECTION("output is visible through the buffer") {
+    SECTION("output is visible after committing") {
         stream << "a" << 1 << ' ' << 2.5;
         REQUIRE(stream.buffer().view() == "a1 2.5");
     }
-    SECTION("large output") {
+    SECTION("stream and direct output keep their order") {
+        stream << "a";
+        stream.buffer() << "b";
+        stream << "c";
+        stream.commit();
+        stream.buffer() << "d";
+        REQUIRE(stream.buffer().view() == "abcd");
+    }
+    SECTION("output larger than the put area") {
         auto expected = std::string{};
         for (int i = 0; i < 10000; ++i) {
             stream << i << ' ';
