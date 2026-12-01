@@ -114,7 +114,7 @@ auto unpool_union(Span const &elems, auto unpool) -> std::optional<std::vector<t
     for (auto const &elem : elems) {
         auto unpooled = unpool(elem);
         if (unpooled.has_value() && !ret.has_value()) {
-            ret = Util::copy_n(elems, n);
+            ret = Util::copy_prefix(elems, n);
         }
         if (ret.has_value()) {
             if (!unpooled.has_value()) {

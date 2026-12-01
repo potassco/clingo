@@ -623,8 +623,7 @@ auto convert(clingo_location_t const *loc) -> CppClingo::Location const & {
 }
 
 auto convert(clingo_symbol_t const *symbols, size_t size) -> CppClingo::SharedSymbolVec {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-    return CppClingo::Util::to_vec(symbols, symbols + size,
+    return CppClingo::Util::to_vec(std::span{symbols, size},
                                    [](auto sym) { return CppClingo::SharedSymbol{CppClingo::Symbol::from_rep(sym)}; });
 }
 

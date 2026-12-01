@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <iterator>
 #include <ranges>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace CppClingo::Util {
@@ -12,8 +14,12 @@ namespace CppClingo::Util {
 //! @addtogroup util_algorithm
 //! @{
 
-//! Return a vector with the first n elements from the given one.
-template <class Rng> auto copy_n(Rng const &rng, size_t n) -> std::vector<typename Rng::value_type> {
+//! Return a vector with the first n elements of the given range.
+//!
+//! The vector reserves space for all elements of the range because it is
+//! typically extended afterwards (see ResultVec).
+template <class Rng>
+auto copy_prefix(Rng const &rng, size_t n) -> std::vector<std::remove_const_t<typename Rng::value_type>> {
     std::vector<std::remove_const_t<typename Rng::value_type>> ret;
     ret.reserve(rng.size());
     for (auto it = rng.begin(), ie = it + n; it != ie; ++it) {
@@ -22,7 +28,9 @@ template <class Rng> auto copy_n(Rng const &rng, size_t n) -> std::vector<typena
     return ret;
 }
 
-//! Avoids copies of initializer_lists.
+//! Create a vector from the given elements.
+//!
+//! Unlike with an initializer list, the elements are moved into the vector.
 template <class T, class... Ts> auto make_vec(Ts &&...args) -> std::vector<T> {
     std::vector<T> res;
     res.reserve(sizeof...(Ts));
@@ -30,60 +38,39 @@ template <class T, class... Ts> auto make_vec(Ts &&...args) -> std::vector<T> {
     return res;
 }
 
-//! Map a range into a vector using a transformation function.
-template <class Container, std::input_iterator It, std::sentinel_for<It> Sent, typename Pred>
-void into_vec(Container &vec, It first, Sent last, Pred &&pred) {
+//! Map a range into the given container using a function.
+//!
+//! The container is cleared first, which allows for reusing its storage.
+template <class Container, std::ranges::input_range Rng, class Fun>
+void into_vec(Container &vec, Rng &&rng, Fun &&fun) { // NOLINT(cppcoreguidelines-missing-std-forward)
     vec.clear();
-    if constexpr (requires { vec.reserve(std::distance(first, last)); }) {
-        vec.reserve(std::distance(first, last));
+    if constexpr (std::ranges::forward_range<Rng> && requires { vec.reserve(size_t{}); }) {
+        vec.reserve(std::ranges::distance(rng));
     }
-    std::ranges::transform(first, last, std::back_inserter(vec), std::forward<Pred>(pred));
+    std::ranges::transform(rng, std::back_inserter(vec), std::forward<Fun>(fun));
 }
 
-//! Map a range into a vector using a transformation function.
-template <class Container, class Rng, class Pred> void into_vec(Container &vec, Rng &&rng, Pred &&pred) { // NOLINT
-    into_vec(vec, std::ranges::begin(rng), std::ranges::end(rng), std::forward<Pred>(pred));
-}
-
-//! Use a transformation function to build a vector from a range.
-template <class Container, std::input_iterator It, std::sentinel_for<It> Sent, typename Pred, typename... Args>
-auto to_vec(It begin, Sent end, Pred &&pred, Args &&...args) {
-    Container p(std::forward<Args>(args)...);
-    if constexpr (requires { p.reserve(std::distance(begin, end)); }) {
-        p.reserve(std::distance(begin, end));
+//! Map a range into a new container using a function.
+//!
+//! The container defaults to a vector of the results of the function.
+template <class Container = void, std::ranges::input_range Rng, class Fun>
+auto to_vec(Rng &&rng, Fun &&fun) { // NOLINT(cppcoreguidelines-missing-std-forward)
+    using Result = std::conditional_t<
+        std::is_void_v<Container>,
+        std::vector<std::remove_cvref_t<std::invoke_result_t<Fun &, std::ranges::range_reference_t<Rng>>>>, Container>;
+    auto res = Result{};
+    if constexpr (std::ranges::forward_range<Rng> && requires { res.reserve(size_t{}); }) {
+        res.reserve(std::ranges::distance(rng));
     }
-    std::transform(begin, end, std::back_inserter(p), std::forward<Pred>(pred));
-    return p;
+    std::ranges::transform(rng, std::back_inserter(res), std::forward<Fun>(fun));
+    return res;
 }
 
-//! Use a transformation function to build a vector from a range.
-template <template <class, class...> class Container = std::vector, std::input_iterator It, std::sentinel_for<It> Sent,
-          typename Pred, typename... Args>
-auto to_vec(It begin, Sent end, Pred &&pred, Args &&...args) {
-    using InputType = std::iter_value_t<It>;
-    using OutputType = std::invoke_result_t<Pred, InputType>;
-    return to_vec<Container<OutputType, Args...>>(begin, end, std::forward<Pred>(pred), std::forward<Args>(args)...);
-}
-
-//! Use std::transform to build a vector.
-template <template <class, class...> class Container = std::vector, std::ranges::input_range Rng, typename Pred,
-          typename... Args>
-auto to_vec(Rng &&rng, Pred pred, Args &&...args) { // NOLINT
-    return to_vec<Container>(std::ranges::begin(rng), std::ranges::end(rng), pred, std::forward<Args>(args)...);
-}
-
-//! Use std::transform to build a vector.
-template <class Container, std::ranges::input_range Rng, typename Pred, typename... Args>
-auto to_vec(Rng &&rng, Pred pred, Args &&...args) { // NOLINT
-    return to_vec<Container>(std::ranges::begin(rng), std::ranges::end(rng), pred, std::forward<Args>(args)...);
-}
-
-//! Use std::transform to build a vector.
-template <class It, class Pred> auto transform_n(It begin, size_t n, Pred pred) {
-    return to_vec(begin, begin + n, pred);
-}
-
-//! Remove all elements from the vector matching the given predicate.
+//! Remove all elements from the container matching the given predicate.
+//!
+//! Returns the number of removed elements. For standard containers, this is
+//! the same as std::erase_if but it also works for the containers of the tsl
+//! library.
 template <class Vec, class Pred> auto erase_if(Vec &vec, Pred pred) -> size_t {
     auto it = std::ranges::remove_if(vec, std::move(pred));
     auto n = vec.end() - it;

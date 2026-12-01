@@ -71,6 +71,14 @@ inline auto parse_unicode_escape(auto it, auto ie, auto out) -> auto {
 
 } // namespace Detail
 
+//! @addtogroup util_string
+//! @{
+
+//! Unquote a string writing the result to the given output iterator.
+//!
+//! Supports the escape sequences \\n, \\t, \\r, \\\\, \\", and \\u{...} with
+//! up to six hex digits. If fstring is true, braces have to be doubled.
+//! Throws std::runtime_error or std::invalid_argument on invalid input.
 void unquote(std::string_view in, auto out, bool fstring = false) {
     auto escape = '\0';
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
@@ -122,5 +130,7 @@ void unquote(std::string_view in, auto out, bool fstring = false) {
         }
     }
 }
+
+//! @}
 
 } // namespace CppClingo::Util

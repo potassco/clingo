@@ -12,7 +12,6 @@
 #include <clingo/core/output.hh>
 #include <clingo/core/symbol.hh>
 
-#include <clingo/util/enumerate.hh>
 #include <clingo/util/hash.hh>
 #include <clingo/util/ordered_map.hh>
 

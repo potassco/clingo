@@ -13,6 +13,7 @@
 #include <clingo/control.h>
 
 #include <ostream>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -119,12 +120,10 @@ inline auto convert(clingo_control_t *control, clingo_part_t const *parts, size_
     auto make_parts = [&](auto const &part) {
         return CppClingo::Input::ProgramParam{
             control->lib->store->string({part.name, part.name_size}),
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-            CppClingo::Util::to_vec(part.params, part.params + part.params_size, make_part),
+            CppClingo::Util::to_vec(std::span{part.params, part.params_size}, make_part),
         };
     };
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-    return CppClingo::Util::to_vec(parts, parts + parts_size, make_parts);
+    return CppClingo::Util::to_vec(std::span{parts, parts_size}, make_parts);
 }
 
 } // namespace CppClingo::CAPI

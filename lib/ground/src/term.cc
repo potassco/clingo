@@ -649,7 +649,7 @@ auto eq_ma(Number const &m, Number const &x, Number const &n, Number const &y) {
 //!
 //! The computation cannot overflow because all operands have 32 bits.
 auto small_ma(int32_t m, int32_t x, int32_t n) -> std::optional<int32_t> {
-    if (auto res = (int64_t{m} * x) + n; Util::check_cast<int32_t>(res)) {
+    if (auto res = (int64_t{m} * x) + n; std::in_range<int32_t>(res)) {
         return static_cast<int32_t>(res);
     }
     return std::nullopt;
@@ -670,7 +670,7 @@ auto small_solve_ma(int32_t m, int32_t n, int32_t y, int32_t &x) -> std::optiona
         }
         yn /= m;
     }
-    if (Util::check_cast<int32_t>(yn)) {
+    if (std::in_range<int32_t>(yn)) {
         x = static_cast<int32_t>(yn);
         return true;
     }

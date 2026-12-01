@@ -301,6 +301,11 @@
 //! @{
 //! @}
 
+//! @defgroup util_string String Functions
+//! Functions to process strings.
+//! @{
+//! @}
+
 //! @defgroup util_enum Helpers for enumerations
 //! Currently, just provides a macro to create bitsets.
 //! @{

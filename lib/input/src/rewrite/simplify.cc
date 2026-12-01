@@ -831,7 +831,7 @@ class MakeMatchableTerm {
         // helper to initialize the optional result vector
         auto init = [&]() -> std::vector<Argument> & {
             if (!res_tuple.has_value()) {
-                res_tuple = Util::copy_n(tuple.elems(), n);
+                res_tuple = Util::copy_prefix(tuple.elems(), n);
             }
             return *res_tuple;
         };

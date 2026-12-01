@@ -8,115 +8,58 @@
 
 namespace CppClingo::Util {
 
-namespace Detail {
-
-template <class T, class F> using transform_result = std::optional<std::remove_cv_t<std::invoke_result_t<F, T>>>;
-
-template <class T, class F> using and_then_result = std::remove_cvref_t<std::invoke_result_t<F, T>>;
-
-template <class T, class F>
-using transform_vec_result = std::optional<std::vector<typename transform_result<T, F>::value_type>>;
-
-} // namespace Detail
-
 //! @addtogroup util_optional
 //! @{
 
-//! Implementation of std::optional<T>::transform.
-template <class T, class F> constexpr auto transform(std::optional<T> &x, F &&f) -> Detail::transform_result<T &, F> {
-    if (x.has_value()) {
-        return std::invoke(std::forward<F>(f), *x);
-    }
-    return std::nullopt;
-}
+//! Check if the given type is a std::optional.
+template <class T> inline constexpr bool is_optional = false;
+
+//! Check if the given type is a std::optional.
+template <class T> inline constexpr bool is_optional<std::optional<T>> = true;
 
 //! Implementation of std::optional<T>::transform.
-template <class T, class F>
-constexpr auto transform(std::optional<T> const &x, F &&f) -> Detail::transform_result<T const &, F> {
-    if (x.has_value()) {
-        return std::invoke(std::forward<F>(f), *x);
+//!
+//! The optional can be passed with any value category, which is forwarded to
+//! the function.
+template <class O, class F>
+    requires is_optional<std::remove_cvref_t<O>>
+constexpr auto transform(O &&opt, F &&fun) {
+    using R = std::remove_cv_t<std::invoke_result_t<F, decltype(*std::forward<O>(opt))>>;
+    if (opt.has_value()) {
+        return std::optional<R>(std::invoke(std::forward<F>(fun), *std::forward<O>(opt)));
     }
-    return std::nullopt;
-}
-
-//! Map the value in the optional with the given predicate.
-//! Implementation of std::optional<T>::transform.
-template <class T, class F> constexpr auto transform(std::optional<T> &&x, F &&f) -> Detail::transform_result<T, F> {
-    if (x.has_value()) {
-        return std::invoke(std::forward<F>(f), *std::move(x));
-    }
-    return std::nullopt;
-}
-
-//! Implementation of std::optional<T>::transform.
-template <class T, class F>
-constexpr auto transform(std::optional<T> const &&x, F &&f) -> Detail::transform_result<T const, F> {
-    if (x.has_value()) {
-        return std::invoke(std::forward<F>(f), *std::move(x));
-    }
-    return std::nullopt;
+    return std::optional<R>{};
 }
 
 //! Implementation of std::optional<T>::and_then.
-template <class T, class F> constexpr auto and_then(std::optional<T> &x, F &&f) -> Detail::and_then_result<T &, F> {
-    if (x) {
-        return std::invoke(std::forward<F>(f), *x);
+//!
+//! The optional can be passed with any value category, which is forwarded to
+//! the function.
+template <class O, class F>
+    requires is_optional<std::remove_cvref_t<O>>
+constexpr auto and_then(O &&opt, F &&fun) {
+    using R = std::remove_cvref_t<std::invoke_result_t<F, decltype(*std::forward<O>(opt))>>;
+    if (opt.has_value()) {
+        return R(std::invoke(std::forward<F>(fun), *std::forward<O>(opt)));
     }
-    return std::remove_cvref_t<std::invoke_result_t<F, T &>>{};
+    return R{};
 }
 
-//! Implementation of std::optional<T>::and_then.
+//! Map the given function over the elements of an optional vector.
+//!
+//! The elements are moved into the function.
 template <class T, class F>
-constexpr auto and_then(std::optional<T> const &x, F &&f) -> Detail::and_then_result<T const &, F> {
-    if (x) {
-        return std::invoke(std::forward<F>(f), *x);
+auto transform_vec(std::optional<std::vector<T>> vec, F const &fun)
+    -> std::optional<std::vector<std::remove_cv_t<std::invoke_result_t<F const &, T>>>> {
+    if (!vec.has_value()) {
+        return std::nullopt;
     }
-    return std::remove_cvref_t<std::invoke_result_t<F, T const &>>{};
-}
-
-//! Implementation of std::optional<T>::and_then.
-template <class T, class F> constexpr auto and_then(std::optional<T> &&x, F &&f) -> Detail::and_then_result<T, F> {
-    if (x) {
-        return std::invoke(std::forward<F>(f), *std::move(x));
+    auto res = std::vector<std::remove_cv_t<std::invoke_result_t<F const &, T>>>{};
+    res.reserve(vec->size());
+    for (auto &elem : *vec) {
+        res.emplace_back(std::invoke(fun, std::move(elem)));
     }
-    return std::remove_cvref_t<std::invoke_result_t<F, T>>{};
-}
-
-//! Implementation of std::optional<T>::and_then.
-template <class T, class F>
-constexpr auto and_then(std::optional<T> const &&x, F &&f) -> Detail::and_then_result<T const, F> {
-    if (x) {
-        return std::invoke(std::forward<F>(f), *std::move(x));
-    }
-    return std::remove_cvref_t<std::invoke_result_t<F, T const>>{};
-}
-
-//! Map the given predicate over an optional vector.
-template <class T, class F>
-auto transform_vec(std::optional<std::vector<T>> const &vec, F const &f)
-    -> Detail::transform_vec_result<T const &, F const &> {
-    return transform(vec, [&f](auto const &vec) {
-        typename Detail::transform_vec_result<T const &, F const &>::value_type ret;
-        ret.reserve(vec.size());
-        for (auto const &elem : vec) {
-            ret.emplace_back(std::invoke(f, elem));
-        }
-        return ret;
-    });
-}
-
-//! Map the given predicate over an optional vector.
-template <class T, class F>
-// NOLINTNEXTLINE(cppcoreguidelines-rvalue-reference-param-not-moved)
-auto transform_vec(std::optional<std::vector<T>> &&vec, F const &f) -> Detail::transform_vec_result<T, F const &> {
-    return transform(vec, [&f](auto &vec) {
-        typename Detail::transform_vec_result<T, F const &>::value_type ret;
-        ret.reserve(vec.size());
-        for (auto &elem : vec) {
-            ret.emplace_back(std::invoke(f, std::move(elem)));
-        }
-        return ret;
-    });
+    return res;
 }
 
 //! @}

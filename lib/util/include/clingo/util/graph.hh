@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <vector>
 
@@ -40,13 +41,13 @@ class Graph {
   private:
     //! Node class to capture edges and state information.
     struct Node {
-        explicit Node(size_t visited) : visited_(visited) {}
+        explicit Node(size_t visited) : visited(visited) {}
         //! The outgoing edges of the node.
         IdVec out;
         //! An iterator pointing to the last element not yet processed.
-        IdVec::iterator finished_;
+        IdVec::iterator finished;
         //! A counter when this node has been visited.
-        size_t visited_;
+        size_t visited;
     };
 
     //! Return the value assigned previously to phase_.
@@ -63,10 +64,8 @@ inline auto Graph::prev_phase_() const -> size_t {
 }
 
 inline void Graph::ensure_size(size_t n) {
-    if (nodes_.size() < n) {
-        while (nodes_.size() < n) {
-            nodes_.emplace_back(prev_phase_());
-        }
+    while (nodes_.size() < n) {
+        nodes_.emplace_back(prev_phase_());
     }
 }
 
@@ -85,12 +84,12 @@ template <class Callback> inline void Graph::tarjan(Callback cb) {
     IdVec trail;
     for (size_t id_x = 0, n = nodes_.size(); id_x != n; ++id_x) {
         auto &x = nodes_[id_x];
-        if (x.visited_ == prev_phase_()) {
+        if (x.visited == prev_phase_()) {
             unsigned index = 1;
             auto push = [&stack, &trail, &index, this](size_t id_x) {
                 auto &x = nodes_[id_x];
-                x.visited_ = ++index;
-                x.finished_ = x.out.begin();
+                x.visited = ++index;
+                x.finished = x.out.begin();
                 stack.emplace_back(id_x);
                 trail.emplace_back(id_x);
             };
@@ -99,24 +98,24 @@ template <class Callback> inline void Graph::tarjan(Callback cb) {
                 auto id_y = stack.back();
                 auto &y = nodes_[id_y];
                 auto end = y.out.end();
-                for (; y.finished_ != end && nodes_[*y.finished_].visited_ != prev_phase_(); ++y.finished_) {
+                for (; y.finished != end && nodes_[*y.finished].visited != prev_phase_(); ++y.finished) {
                 }
-                if (y.finished_ != end) {
-                    push(*y.finished_++);
+                if (y.finished != end) {
+                    push(*y.finished++);
                 } else {
                     stack.pop_back();
                     bool root = true;
                     for (auto id_z : y.out) {
                         auto &z = nodes_[id_z];
-                        if (z.visited_ != phase_ && z.visited_ < y.visited_) {
+                        if (z.visited != phase_ && z.visited < y.visited) {
                             root = false;
-                            y.visited_ = z.visited_;
+                            y.visited = z.visited;
                         }
                     }
                     if (root) {
                         do {
                             scc.emplace_back(trail.back());
-                            nodes_[trail.back()].visited_ = phase_;
+                            nodes_[trail.back()].visited = phase_;
                             trail.pop_back();
                         } while (scc.back() != id_y);
                         cb(scc);

@@ -93,7 +93,7 @@ class Transformer {
         for (auto const &elem : vec) {
             auto transformed = transform(elem);
             if (transformed && !ret.has_value()) {
-                ret = Util::copy_n(vec, n);
+                ret = Util::copy_prefix(vec, n);
             }
             if (ret.has_value()) {
                 ret->emplace_back(std::move(transformed).value_or(elem));

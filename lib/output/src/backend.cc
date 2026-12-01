@@ -1726,7 +1726,7 @@ class OutputBackend : public OutputStm, OutputTheory {
     auto do_num(Number const &val) -> size_t override { return theory_->num(num_to_int(val)); }
 
     auto do_fun(String name, IndexSpan args) -> size_t override {
-        return theory_->fun(name, Util::to_vec<TheoryData::IdVec>(args.begin(), args.end(), uid_to_id));
+        return theory_->fun(name, Util::to_vec<TheoryData::IdVec>(args, uid_to_id));
     }
 
     auto do_tup(TheoryTermTupleType type, IndexSpan args) -> size_t override {

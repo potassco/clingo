@@ -110,7 +110,7 @@ class Evaluate {
                 return false;
             }
             if (arg_eval != sym) {
-                ret = Util::copy_n(args, n);
+                ret = Util::copy_prefix(args, n);
             }
             if (ret.has_value()) {
                 ret->emplace_back(arg_eval.value());

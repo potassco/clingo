@@ -90,7 +90,7 @@ template <class T> class ResultVec {
     void remove() {
         assert(!complete());
         if (!result_) {
-            result_ = Util::copy_n(source_, std::distance(source_.begin(), current_));
+            result_ = Util::copy_prefix(source_, std::distance(source_.begin(), current_));
         }
         ++current_;
     }
@@ -98,7 +98,7 @@ template <class T> class ResultVec {
     template <class... Args> void replace(Args &&...args) {
         assert(!complete());
         if (!result_) {
-            result_ = Util::copy_n(source_, std::distance(source_.begin(), current_));
+            result_ = Util::copy_prefix(source_, std::distance(source_.begin(), current_));
         }
         result_->emplace_back(std::forward<Args>(args)...);
         ++current_;
@@ -114,7 +114,7 @@ template <class T> class ResultVec {
     //! Append fresh elements.
     template <class... Args> void append(Args &&...args) {
         if (!result_) {
-            result_ = Util::copy_n(source_, std::distance(source_.begin(), current_));
+            result_ = Util::copy_prefix(source_, std::distance(source_.begin(), current_));
         }
         result_->emplace_back(std::forward<Args>(args)...);
     }
@@ -128,7 +128,7 @@ template <class T> class ResultVec {
     //! Append fresh elements.
     template <class It> void extend(It begin, It end) {
         if (!result_) {
-            result_ = Util::copy_n(source_, std::distance(source_.begin(), current_));
+            result_ = Util::copy_prefix(source_, std::distance(source_.begin(), current_));
         }
         result_->insert(result_->end(), begin, end);
     }

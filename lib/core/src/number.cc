@@ -67,7 +67,7 @@ void mp_int_ref_free(mp_int_ref a) {
 }
 
 auto bigint_to_repr(mp_int_ref a, bool fast = false) -> uint64_t {
-    if (mp_small inum = 0; !fast && mp_int_to_int(&a->num, &inum) == MP_OK && Util::check_cast<int32_t>(inum)) {
+    if (mp_small inum = 0; !fast && mp_int_to_int(&a->num, &inum) == MP_OK && std::in_range<int32_t>(inum)) {
         mp_int_ref_free(a);
         return int_to_repr(static_cast<int32_t>(inum));
     }

@@ -5,7 +5,6 @@ set(header-group-clingo-util
     "include/clingo/util/checked_math.hh"
     "include/clingo/util/compiler.hh"
     "include/clingo/util/enum.hh"
-    "include/clingo/util/enumerate.hh"
     "include/clingo/util/graph.hh"
     "include/clingo/util/hash.hh"
     "include/clingo/util/immutable_array.hh"
