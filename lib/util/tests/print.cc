@@ -43,7 +43,7 @@ TEST_CASE("output buffer", "[base]") {
         REQUIRE(out.empty());
     }
     SECTION("fill and quote") {
-        out << fill(3, '-') << p_quoted("a\"b\n") << p_range(std::vector<int>{1, 2, 3});
+        out << p_fill(3, '-') << p_quoted("a\"b\n") << p_range(std::vector<int>{1, 2, 3});
         REQUIRE(out.view() == R"(---"a\"b\n"1,2,3)");
     }
 }

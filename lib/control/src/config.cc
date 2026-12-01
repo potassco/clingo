@@ -372,7 +372,7 @@ void ClingoConfig::str_(Util::OutputBuffer &out, KeyType key, size_t first_inden
     int arr_len = 0;
     auto val_info = ValueFlags::none;
     key_info(key, &map_keys, &arr_len, &val_info);
-    auto fi = [&, first = true]() mutable { return Util::fill(std::exchange(first, false) ? first_indent : indent); };
+    auto fi = [&, first = true]() mutable { return Util::p_fill(std::exchange(first, false) ? first_indent : indent); };
     if (intersects(val_info, ValueFlags::get)) {
         auto val = get_value(key);
         if (val) {

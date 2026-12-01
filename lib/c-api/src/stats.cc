@@ -193,7 +193,7 @@ class ToString {
   private:
     void str_(Key key, size_t first_indent, size_t indent) const {
         auto fi = [&, first = true]() mutable {
-            return Util::fill(std::exchange(first, false) ? first_indent : indent);
+            return Util::p_fill(std::exchange(first, false) ? first_indent : indent);
         };
         switch (stats_->type(key)) {
             case Potassco::AbstractStatistics::Type::value: {

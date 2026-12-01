@@ -14,7 +14,6 @@
 #include <streambuf>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -312,70 +311,51 @@ struct PrintSelf {
     template <class Out> void operator()(Out &out, auto const &x) { out << x; }
 };
 
-//! Wrapper for range with a separator and a mapper for printing.
-template <class It, class F> class PrintRange {
-  public:
-    //! Print the range with the given separator.
-    template <class A>
-    PrintRange(It first, It last, char const *sep, A &&fun)
-        : first_{first}, last_{last}, sep_{sep}, fun_{std::forward<A>(fun)} {}
+//! Helper to print a range with a separator and a function printing elements.
+template <class It, class F> struct PrintRange {
+    //! The beginning of the range.
+    It first;
+    //! The end of the range.
+    It last;
+    //! The separator.
+    char const *sep;
+    //! The function printing an element.
+    [[no_unique_address]] F fun;
+
     //! Output the range.
     template <class Out> friend auto operator<<(Out &out, PrintRange rng) -> Out & {
-        if (rng.first_ != rng.last_) {
-            rng.fun_(out, *rng.first_);
-            for (++rng.first_; rng.first_ != rng.last_; ++rng.first_) {
-                out << rng.sep_;
-                rng.fun_(out, *rng.first_);
+        if (rng.first != rng.last) {
+            rng.fun(out, *rng.first);
+            for (++rng.first; rng.first != rng.last; ++rng.first) {
+                out << rng.sep;
+                rng.fun(out, *rng.first);
             }
         }
         return out;
     }
-
-  private:
-    It first_;
-    It last_;
-    char const *sep_;
-    [[no_unique_address]] F fun_;
 };
 
-template <class It, class F> PrintRange(It, It, char const *, F &&) -> PrintRange<It, std::unwrap_ref_decay_t<F>>;
+//! Deduction guide storing the function by value.
+template <class It, class F> PrintRange(It, It, char const *, F) -> PrintRange<It, F>;
 
-//! Helper to inject a function to print something.
-template <class F> class PrintFun {
-  public:
-    //! Construct the helper.
-    //!
-    //! NOTE: The tag prevents the forwarding constructor from taking over copy
-    //! construction.
-    template <class A> PrintFun([[maybe_unused]] int tag, A &&fun) : fun_{std::forward<A>(fun)} {}
-    //! Call the function while outputting.
-    template <class Out> friend auto operator<<(Out &out, PrintFun x) -> Out & {
-        x.fun_(out);
-        return out;
-    }
+//! Helper to print a string in quotes.
+struct PrintQuoted {
+    //! The string to print.
+    std::string_view str;
+    //! Whether to print the string as part of a format string.
+    bool fstring;
 
-  private:
-    F fun_;
-};
-
-template <class F> PrintFun(int, F &&) -> PrintFun<std::unwrap_ref_decay_t<F>>;
-
-//! Helper to print something in quotes.
-class PrintQuoted {
-  public:
-    //! Construct the helper.
-    PrintQuoted(std::string_view str, bool fstring) : str_{str}, fstring_{fstring} {}
-    //! Output quoted.
+    //! Output the quoted string.
     template <class Out> friend auto operator<<(Out &out, PrintQuoted x) -> Out & {
-        if (!x.fstring_) {
+        if (!x.fstring) {
             out << '"';
         }
-        for (auto c : x.str_) {
+        for (auto c : x.str) {
             if (c == '\\') {
                 out << "\\\\";
-            } else if (x.fstring_ && c == '{') {
+            } else if (x.fstring && c == '{') {
                 out << "{{";
-            } else if (x.fstring_ && c == '}') {
+            } else if (x.fstring && c == '}') {
                 out << "}}";
             } else if (c == '\n') {
                 out << "\\n";
@@ -389,41 +369,34 @@ class PrintQuoted {
                 out << c;
             }
         }
-        if (!x.fstring_) {
+        if (!x.fstring) {
             out << '"';
         }
         return out;
     }
+};
 
-  private:
-    std::string_view str_;
-    bool fstring_ = false;
+//! Helper to print a character a fixed number of times.
+struct PrintFill {
+    //! The number of characters.
+    size_t n;
+    //! The character.
+    char c;
+
+    //! Output the characters.
+    friend auto operator<<(OutputBuffer &out, PrintFill x) -> OutputBuffer & {
+        std::ranges::fill(out.extend(static_cast<std::ptrdiff_t>(x.n)), x.c);
+        return out;
+    }
 };
 
 } // namespace Detail
 
-//! Helper to fill an output buffer with a fixed number of characters.
-class fill {
-  public:
-    //! The constructor.
-    explicit fill(size_t n, char c = ' ') : n_{n}, c_{c} {}
-    //! Operator to print the fill helper.
-    friend auto operator<<(CppClingo::Util::OutputBuffer &out, fill const &x) -> CppClingo::Util::OutputBuffer & {
-        std::ranges::fill(out.extend(static_cast<std::ptrdiff_t>(x.n_)), x.c_);
-        return out;
-    }
+// NOTE: The helpers below refer to their arguments instead of copying them.
+// They are meant to be used within the expression printing them, like in
+// `out << p_range(vec)`.
 
-  private:
-    size_t n_;
-    char c_;
-};
-
-//! Print with a function.
-template <class F> auto p_fun(F &&fun) {
-    return Detail::PrintFun(0, std::forward<F>(fun));
-}
-
-//! Print a range with a separator.
+//! Print a range with a separator using the given function to print elements.
 template <class T, class F> auto p_range(T const &rng, char const *sep, F &&fun) {
     using std::begin, std::end;
     return Detail::PrintRange{begin(rng), end(rng), sep, std::forward<F>(fun)};
@@ -434,7 +407,7 @@ template <class T> auto p_range(T const &rng) {
     return p_range(rng, ",", Detail::PrintSelf{});
 }
 
-//! Print a range separated by comma.
+//! Print a range separated by comma using the given function to print elements.
 template <class T, class F> auto p_range(T const &rng, F &&fun) {
     return p_range(rng, ",", std::forward<F>(fun));
 }
@@ -445,8 +418,16 @@ template <class T> auto p_range(T const &rng, char const *sep) {
 }
 
 //! Quote and print the given string.
+//!
+//! This is the inverse of unquote(). If fstring is true, braces are doubled
+//! instead of adding quotes.
 inline auto p_quoted(std::string_view str, bool fstring = false) {
     return Detail::PrintQuoted{str, fstring};
+}
+
+//! Print the given character n times to an output buffer.
+inline auto p_fill(size_t n, char c = ' ') {
+    return Detail::PrintFill{n, c};
 }
 
 //! @}
