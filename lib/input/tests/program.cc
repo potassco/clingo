@@ -80,6 +80,15 @@ TEST_CASE("rewrite_negated_params") {
     // negated identifiers in atom positions are not replaced
     REQUIRE(rewrite_program({"#const c = 3.", "#program p(n).", "-c :- s.", "-n :- s.", ":- -c, -n."}) ==
             SV{"#const c=3. [default]", "#program p(n).", "-c :- s.", "-n :- s.", " :- -c; -n."});
+    // theory atom names are not identifiers but their arguments may contain some
+    REQUIRE(rewrite_program({"#theory x { t { }; &n/0: t, any; &a/1: t, any }.", "#program p(n).", "&n { } :- s(n).",
+                             "&a(n) { } :- s(n)."}) == SV{"#theory x {\n  t { };\n  &n/0: t, any;\n  &a/1: t, any\n}.",
+                                                          "#program p(n).", "&n :- s(n).", "&a(n) :- s(n)."});
+    // identifiers in theory terms are not used as parameter names
+    REQUIRE(rewrite_program({"#theory x { t { }; &b/0: t, any }.", "#program a(x,y).", "&b { x } :- s(y).",
+                             "#program a(y,z).", "&b { x } :- s(z)."}) ==
+            SV{"#theory x {\n  t { };\n  &b/0: t, any\n}.", "#program a(__p_0,y).", "&b { __p_0 } :- s(y).",
+               "&b { x } :- s(y)."});
     // parameters in theory terms
     REQUIRE(rewrite_program({"#theory x { t { }; &a/0: t, any }.", "#program p(n).", "&a { n; f(n) } :- s(n)."}) ==
             SV{"#theory x {\n  t { };\n  &a/0: t, any\n}.", "#program p(n).", "&a { n; f(n) } :- s(n)."});

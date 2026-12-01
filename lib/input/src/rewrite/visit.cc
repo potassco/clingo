@@ -155,8 +155,7 @@ void Visitor::do_visit(HdLitDisjunction const &lit) const {
 }
 
 void Visitor::do_visit(HdLitSetAggregate const &lit) const {
-    visit(lit.elems());
-    visit(lit.lhs(), lit.rhs());
+    visit(lit.lhs(), lit.elems(), lit.rhs());
 }
 
 void Visitor::do_visit(HdLitAggregateElement const &elem) const {
@@ -186,8 +185,7 @@ void Visitor::do_visit(BdLitConjunction const &lit) const {
 }
 
 void Visitor::do_visit(BdLitSetAggregate const &lit) const {
-    visit(lit.elems());
-    visit(lit.lhs(), lit.rhs());
+    visit(lit.lhs(), lit.elems(), lit.rhs());
 }
 
 void Visitor::do_visit(BdLitAggregateElement const &elem) const {

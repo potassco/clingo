@@ -26,59 +26,50 @@ class VisitVariables final : public Visitor {
 
     void do_visit(CondLit const &cond_lit) const override {
         if (ctx == VariableContext::all) {
-            visit(cond_lit.cond(), cond_lit.lit());
+            visit(cond_lit.lit(), cond_lit.cond());
         }
     }
 
-    // aggregate
+    // aggregates
 
-    template <bool HasSign> void visit_set_aggregate(SetAggregate<HasSign> const &lit) const {
+    //! Visit an aggregate whose elements are local.
+    void visit_aggregate(auto const &lit) const {
+        visit(lit.lhs());
         if (ctx == VariableContext::all) {
             visit(lit.elems());
         }
-        visit(lit.lhs(), lit.rhs());
+        visit(lit.rhs());
     }
 
-    void do_visit(HdLitSetAggregate const &lit) const override { visit_set_aggregate(lit); }
+    void do_visit(HdLitSetAggregate const &lit) const override { visit_aggregate(lit); }
 
-    void do_visit(BdLitSetAggregate const &lit) const override { visit_set_aggregate(lit); }
+    void do_visit(BdLitSetAggregate const &lit) const override { visit_aggregate(lit); }
+
+    void do_visit(HdLitAggregate const &lit) const override { visit_aggregate(lit); }
+
+    void do_visit(BdLitAggregate const &lit) const override { visit_aggregate(lit); }
 
     // theory
 
     template <bool HasSign> void visit_theory_atom(TheoryAtom<HasSign> const &atom) const {
+        visit(atom.name());
         if (ctx == VariableContext::all) {
             visit(atom.elems());
         }
-        visit(atom.name(), atom.rhs());
+        visit(atom.rhs());
     }
 
     void do_visit(HdLitTheoryAtom const &atom) const override { visit_theory_atom(atom); }
 
     void do_visit(BdLitTheoryAtom const &atom) const override { visit_theory_atom(atom); }
 
-    // head literal
-
-    void do_visit(HdLitAggregate const &lit) const override {
-        if (ctx == VariableContext::all) {
-            visit(lit.elems());
-        }
-        visit(lit.lhs(), lit.rhs());
-    }
-
     // body literal
 
-    void do_visit(BdLitAggregate const &lit) const override {
-        if (ctx == VariableContext::all) {
-            visit(lit.elems());
-        }
-        visit(lit.lhs(), lit.rhs());
-    }
-
     void do_visit(BdLitSort const &lit) const override {
+        visit(lit.lhs());
         if (ctx == VariableContext::all) {
             visit(lit.elems());
         }
-        visit(lit.lhs());
     }
 
     // statement

@@ -402,7 +402,27 @@ class Collect final : public Visitor {
 
     // theory
 
-    void do_visit([[maybe_unused]] TheoryTerm const &term) const override {}
+    void do_visit(TheoryTermSymbol const &term) const override { collect(term.value()); }
+
+    void do_visit(TheoryTermFunction const &term) const override {
+        if (term.args().empty()) {
+            ids_->emplace(term.name());
+        } else {
+            visit(term.args());
+        }
+    }
+
+    template <bool HasSign> void visit_theory_atom(TheoryAtom<HasSign> const &atom) const {
+        // NOTE: only the arguments of theory atom names can contain identifiers
+        if (!is_identifier(atom.name())) {
+            visit(atom.name());
+        }
+        visit(atom.elems(), atom.rhs());
+    }
+
+    void do_visit(HdLitTheoryAtom const &atom) const override { visit_theory_atom(atom); }
+
+    void do_visit(BdLitTheoryAtom const &atom) const override { visit_theory_atom(atom); }
 
     // literal
 
