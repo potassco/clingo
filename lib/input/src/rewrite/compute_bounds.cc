@@ -616,8 +616,8 @@ class ComputeBounds {
                 return {false, StmRule{stm.loc(), HdLitSimple{LitBool{stm.loc(), Sign::none, true}}, {}}};
             }
         }
-        if (res_body_nested) {
-            res_body.as_optional() = std::move(res_body_nested).as_optional();
+        if (res_body_nested.has_value()) {
+            res_body.replace_all(std::move(res_body_nested).value());
         }
 
         return {true, std::invoke(std::forward<F>(fun), std::move(res_body))};

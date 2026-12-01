@@ -99,14 +99,16 @@ concept ValidArguments = (is_valid_argument<Args>(Rec::attributes()) && ...) && 
 
 //! Select the argument with the given tag among the given arguments.
 //!
-//! If Opt is true, the arguments are supposed to be wrapped in optionals.
-//! If the argument is not found or not engaged, it is taken from the given record.
+//! If Opt is true, the arguments are supposed to be wrapped in optionals
+//! (or similar types providing has_value() and value()). If the argument is
+//! not found or not engaged, it is taken from the given record.
 template <auto tag, bool Opt, class Rec, class Arg, class... Args>
 auto select_value(Rec const &rec, Arg &arg, Args &...args) -> decltype(auto) {
     if constexpr (tag == Arg::tag) {
         if constexpr (Opt) {
             using M = std::decay_t<decltype(rec.template get_value<tag>())>;
-            return arg.val ? M{*std::forward<typename Arg::Val>(arg.val)} : M{rec.template get_value<tag>()};
+            return arg.val.has_value() ? M{std::forward<typename Arg::Val>(arg.val).value()}
+                                       : M{rec.template get_value<tag>()};
         } else {
             return std::forward<typename Arg::Val>(arg.val);
         }

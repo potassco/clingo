@@ -78,7 +78,7 @@ auto shift(TheoryElementArray const &elems) {
 
 class ShiftHead {
   public:
-    explicit ShiftHead(Util::ResultVec<BdLit, false> &body) : body_{&body} {}
+    explicit ShiftHead(Util::ResultVec<BdLit> &body) : body_{&body} {}
     // protect ourselves -> no unintended overloads
 
     template <class T> auto operator()(T const &x) const -> std::optional<T> = delete;
@@ -118,7 +118,7 @@ class ShiftHead {
                         if (const auto *blit = std::get_if<LitBool>(res_lit ? &*res_lit : &x.lit()); blit != nullptr) {
                             res_elems.remove();
                             body_->append(BdLitConjunction{
-                                x.update(a_lit = NegateLiteral{}(*blit), a_cond = *std::move(res_cond)),
+                                x.update(a_lit = NegateLiteral{}(*blit), a_cond = std::move(res_cond).value()),
                             });
                         } else {
                             res_elems.update(x.rewrite(a_lit = std::move(res_lit), a_cond = std::move(res_cond)));
@@ -152,12 +152,12 @@ class ShiftHead {
     }
 
   private:
-    Util::ResultVec<BdLit, false> *body_;
+    Util::ResultVec<BdLit> *body_;
 };
 
 class ShiftBody {
   public:
-    explicit ShiftBody(Util::ResultVec<BdLit, false> &body) : body_{&body} {}
+    explicit ShiftBody(Util::ResultVec<BdLit> &body) : body_{&body} {}
 
     // protect ourselves -> no unintended overloads
 
@@ -196,12 +196,14 @@ class ShiftBody {
         bool assign_rhs = rhs && rhs->first == Relation::equal;
         bool has_assign = assign_lhs || assign_rhs;
         if (lit.sign() == Sign::none && has_assign && rhs) {
+            // NOTE: both aggregates share the elements
+            auto elems = res_elems.has_value() ? BdLitAggregateElementArray{std::move(res_elems).value()} : lit.elems();
             body_->remove();
             if (lit.lhs()) {
-                body_->append(lit.update(a_elems = *res_elems, a_rhs = std::nullopt));
+                body_->append(lit.update(a_elems = elems, a_rhs = std::nullopt));
             }
-            body_->append(lit.update(a_lhs = std::make_pair(rhs->second, flip(rhs->first)),
-                                     a_elems = *std::move(res_elems), a_rhs = std::nullopt));
+            body_->append(lit.update(a_lhs = std::make_pair(rhs->second, flip(rhs->first)), a_elems = std::move(elems),
+                                     a_rhs = std::nullopt));
         } else {
             body_->update(lit.rewrite(a_elems = std::move(res_elems)));
         }
@@ -218,7 +220,7 @@ class ShiftBody {
     void operator()(BdLitTheoryAtom const &atom) const { body_->update(atom.rewrite(a_elems = shift(atom.elems()))); }
 
   private:
-    Util::ResultVec<BdLit, false> *body_;
+    Util::ResultVec<BdLit> *body_;
 };
 
 auto shift_body(BdLitArray const &body) {
@@ -346,11 +348,11 @@ struct UnpoolStatement {
     template <class S> [[nodiscard]] auto rewrite_with_body(S const &stm) const -> std::optional<StmVec> {
         auto build = [&stm](auto body) -> Stm { return stm.update(a_body = std::move(body)); };
         auto unpool = [&build](auto const &body) { return Util::transform_vec(UnpoolHeadBody{}(body), build); };
-        if (auto res_body = shift_body(stm.body()); res_body) {
-            if (auto res = unpool(*res_body); res) {
+        if (auto res_body = shift_body(stm.body()); res_body.has_value()) {
+            if (auto res = unpool(res_body.value()); res) {
                 return res;
             }
-            return Util::make_vec<Stm>(build(*std::move(res_body)));
+            return Util::make_vec<Stm>(build(std::move(res_body).value()));
         }
         return unpool(stm.body());
     }

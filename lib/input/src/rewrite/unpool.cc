@@ -409,13 +409,13 @@ class Unpool {
         if (auto res_pool = unpool_rewrite<HdLit>(lit, *this, a_elems); res_pool) {
             for (auto &lit : res_pool.value()) {
                 auto const &disj = std::get<HdLitDisjunction>(lit);
-                if (auto res_elems = unpool(disj.elems()); res_elems) {
+                if (auto res_elems = unpool(disj.elems()); res_elems.has_value()) {
                     lit = HdLitDisjunction{disj.loc(), std::move(res_elems).value()};
                 }
             }
             return res_pool;
         }
-        if (auto res_elems = unpool(lit.elems()); res_elems) {
+        if (auto res_elems = unpool(lit.elems()); res_elems.has_value()) {
             return Util::make_vec<HdLit>(HdLitDisjunction{lit.loc(), std::move(res_elems).value()});
         }
         return std::nullopt;
@@ -468,14 +468,14 @@ class Unpool {
         };
         if (auto res_pool = unpool_crossproduct(lits, *this); res_pool) {
             for (auto &lits : res_pool.value()) {
-                if (auto res_lits = unpool(lits); res_lits) {
+                if (auto res_lits = unpool(lits); res_lits.has_value()) {
                     lits = std::move(res_lits).value();
                 }
             }
             return std::vector<BdLitArray>{std::make_move_iterator(res_pool->begin()),
                                            std::make_move_iterator(res_pool->end())};
         }
-        if (auto res_lits = unpool(lits); res_lits) {
+        if (auto res_lits = unpool(lits); res_lits.has_value()) {
             return Util::make_vec<BdLitArray>(std::move(res_lits).value());
         }
         return std::nullopt;

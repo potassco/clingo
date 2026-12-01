@@ -1,12 +1,13 @@
 #pragma once
 
 #include <clingo/util/algorithm.hh>
-#include <clingo/util/immutable_array.hh>
 
+#include <cassert>
+#include <concepts>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <span>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -38,35 +39,41 @@ template <class E, class S = bool> struct ResultState {
     std::optional<E> value = std::nullopt;
 };
 
-//! Helper to update a vector of elements.
+//! Helper to update a sequence of elements copying it only on change.
 //!
-//! Flag UseSpan can be set to false when using an immutable_array.
-//! This uses the efficient copying of the array in case there was no change.
-template <class T, bool UseSpan = true> class ResultVec {
+//! The helper keeps a cursor into the source sequence. Each source element
+//! has to be handled by exactly one of keep(), update(), replace(), or
+//! remove() in order (or all remaining ones by keep_all() or replace_all()).
+//! Fresh elements can be added in between with append() and extend(). The
+//! source is only copied once the first change happens.
+//!
+//! The source is accessed via a span, so it has to outlive the helper.
+template <class T> class ResultVec {
   public:
     //! The value type.
     using ValueType = T;
     //! A span of values.
     using Span = std::span<ValueType const>;
-    //! An array of values.
-    using Array = Util::immutable_array<ValueType>;
     //! A vector of values.
     using Vector = std::vector<ValueType>;
-    //! The (reference to the) source values.
-    using Source = std::conditional_t<UseSpan, Span, Array const &>;
-    //! A constant iterator to the source values.
-    using Iterator = std::conditional_t<UseSpan, typename Span::iterator, typename Array::const_iterator>;
-    //! The result values.
-    using Result = std::conditional_t<UseSpan, Vector, Array>;
 
     //! Construct a result vec to track changes to the given source.
-    explicit ResultVec(Source source) : source_{source}, current_{source_.begin()} {}
+    //!
+    //! The source can be any contiguous range of values. It has to be a
+    //! borrowed range (an lvalue or a view like a span) because only a view of
+    //! it is stored.
+    template <class R>
+        requires std::ranges::contiguous_range<R> && std::ranges::sized_range<R> && std::ranges::borrowed_range<R> &&
+                     std::same_as<std::ranges::range_value_t<R>, ValueType>
+    // NOTE: parentheses because spans get an initializer list constructor with C++26
+    explicit ResultVec(R &&source) : source_(std::forward<R>(source)), current_{source_.begin()} {}
 
     //! Get current element.
     [[nodiscard]] auto current() const -> ValueType const & { return *current_; }
 
     //! Keep the current element.
     void keep() {
+        assert(!complete());
         if (result_) {
             result_->emplace_back(*current_);
         }
@@ -81,6 +88,7 @@ template <class T, bool UseSpan = true> class ResultVec {
     }
     //! Remove the current element.
     void remove() {
+        assert(!complete());
         if (!result_) {
             result_ = Util::copy_n(source_, std::distance(source_.begin(), current_));
         }
@@ -88,6 +96,7 @@ template <class T, bool UseSpan = true> class ResultVec {
     }
     //! Replace the current element.
     template <class... Args> void replace(Args &&...args) {
+        assert(!complete());
         if (!result_) {
             result_ = Util::copy_n(source_, std::distance(source_.begin(), current_));
         }
@@ -109,6 +118,13 @@ template <class T, bool UseSpan = true> class ResultVec {
         }
         result_->emplace_back(std::forward<Args>(args)...);
     }
+    //! Replace all remaining elements by the given ones.
+    //!
+    //! This drops the elements processed so far as well.
+    void replace_all(Vector values) {
+        result_ = std::move(values);
+        current_ = source_.end();
+    }
     //! Append fresh elements.
     template <class It> void extend(It begin, It end) {
         if (!result_) {
@@ -126,48 +142,35 @@ template <class T, bool UseSpan = true> class ResultVec {
         return source_;
     }
     //! Move out the new vector or return a copy of the old one.
-    [[nodiscard]] auto value() && -> Result {
+    //!
+    //! If there was a change, all source elements must have been handled.
+    [[nodiscard]] auto value() && -> Vector {
+        assert(!result_ || complete());
         if (result_) {
             return *std::move(result_);
         }
-        if constexpr (UseSpan) {
-            return {source_.begin(), source_.end()};
-        } else {
-            return source_;
-        }
+        return {source_.begin(), source_.end()};
     }
     //! Check if the old vector has been updated.
     [[nodiscard]] auto has_value() const -> bool { return result_.has_value(); }
-    //! Return a reference to the updated vector if there was a change.
-    [[nodiscard]] auto as_optional() & -> std::optional<Vector> & { return result_; }
-    //! Move out the updated vector.
-    [[nodiscard]] auto as_optional() && -> std::optional<Vector> { return std::move(result_); }
-
-    //! Get a const reference to the current vector.
+    //! Move out the updated vector if there was a change.
     //!
-    //! This returns a reference to the old vector if it does not have a new one.
-    [[nodiscard]] auto operator*() const & -> Span { return value(); }
-    //! Move out the new vector or return a copy of the old one.
-    [[nodiscard]] auto operator*() && -> Result { return std::move(*this).value(); }
-    //! Check if the old vector has been updated.
-    explicit operator bool() const { return has_value(); }
+    //! If there was a change, all source elements must have been handled.
+    [[nodiscard]] auto as_optional() && -> std::optional<Vector> {
+        assert(!result_ || complete());
+        return std::move(result_);
+    }
     //! Check if all elements have been processed.
     [[nodiscard]] auto complete() const { return current_ == source_.end(); }
 
   private:
-    Source source_;
+    Span source_;
     std::optional<Vector> result_;
-    Iterator current_;
+    Span::iterator current_;
 };
 
-//! Deduction guide to construct from a std::vector.
-template <class T> ResultVec(std::vector<T> const &) -> ResultVec<T, true>;
-
-//! Deduction guide to construct from a std::span.
-template <class T> ResultVec(std::span<T const> const &) -> ResultVec<T, true>;
-
-//! Deduction guide to construct from an immutable array.
-template <class T> ResultVec(immutable_array<T> const &) -> ResultVec<T, false>;
+//! Deduction guide to construct from a contiguous range.
+template <std::ranges::contiguous_range R> ResultVec(R &&) -> ResultVec<std::ranges::range_value_t<R>>;
 
 //! @}
 

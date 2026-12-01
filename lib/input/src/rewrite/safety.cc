@@ -237,7 +237,8 @@ template <class Lit> using NodeVec = std::vector<Node<Lit>>;
                                [&provided](auto const &var) { return var.starts_with("$") || provided.contains(var); });
 }
 
-template <class Span> using PrepareResult = std::pair<decltype(Util::ResultVec{std::declval<Span>()}), VariableSet>;
+template <class Span>
+using PrepareResult = std::pair<decltype(Util::ResultVec{std::declval<Span const &>()}), VariableSet>;
 
 template <class Span>
 [[nodiscard]] auto prepare_lits(Logger &log, Span const &lits, VariableSet const &global, VariableSet const &bound,
@@ -453,8 +454,8 @@ class CheckGlobal {
             }
             res_body_nested.update(std::move(res_lit));
         }
-        if (res_body_nested) {
-            res_body.as_optional() = std::move(res_body_nested).as_optional();
+        if (res_body_nested.has_value()) {
+            res_body.replace_all(std::move(res_body_nested).value());
         }
         return build(provided, std::move(res_body));
     }

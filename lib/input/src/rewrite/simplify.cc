@@ -1177,7 +1177,7 @@ class SimplifyLiteral {
         }
         if (state == state_fixed) {
             if (lits.size() != 1 || value.has_value()) {
-                res_lits.as_optional() = Util::make_vec<Lit>(std::move(value).value_or(lit));
+                res_lits.replace_all(Util::make_vec<Lit>(std::move(value).value_or(lit)));
             }
             state_lits = state_fixed;
         } else if (state == state_empty) {
@@ -1658,8 +1658,8 @@ class SimplifyHeadLiteral {
                         res_elems.update(std::move(res_elem));
                     } else if (state == state_fixed) {
                         if (lit.elems().size() != 1 || res_elem) {
-                            res_elems.as_optional() =
-                                Util::make_vec<HdLitDisjunctionElement>(std::move(res_elem).value_or(elem));
+                            res_elems.replace_all(
+                                Util::make_vec<HdLitDisjunctionElement>(std::move(res_elem).value_or(elem)));
                         }
                         state_elems = state_fixed;
                     }
@@ -1760,7 +1760,7 @@ class SimplifyBodyLiteral {
         }
         if (state_lit == TruthValue::bot) {
             if (body.size() != 1) {
-                res_body.as_optional() = Util::make_vec<BdLit>(BdLitSimple{LitBool{location(lit), Sign::none, false}});
+                res_body.replace_all(Util::make_vec<BdLit>(BdLitSimple{LitBool{location(lit), Sign::none, false}}));
             }
             state_body = TruthValue::bot;
         } else if (state_lit == TruthValue::unknown) {

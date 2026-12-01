@@ -35,6 +35,7 @@ set(test-group
     "tests/index_sequence.cc"
     "tests/interval_set.cc"
     "tests/record.cc"
+    "tests/result.cc"
     "tests/small_vector.cc")
 source_group("${ide_test_group}" FILES ${test-group})
 set(test
