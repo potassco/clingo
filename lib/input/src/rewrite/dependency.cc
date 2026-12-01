@@ -47,7 +47,7 @@ class AddDepend {
     }
 
     template <class T>
-        requires Util::is_among_v<T, LitComparison, LitBool>
+        requires Util::is_among<T, LitComparison, LitBool>
     void operator()([[maybe_unused]] T const &lit, [[maybe_unused]] DependencyType type) const {}
 
     void operator()(Lit const &lit, DependencyType type) const {
@@ -80,7 +80,7 @@ class AddDepend {
     }
 
     template <class T>
-        requires Util::is_among_v<T, HdLitSetAggregate, HdLitAggregate, HdLitTheoryAtom>
+        requires Util::is_among<T, HdLitSetAggregate, HdLitAggregate, HdLitTheoryAtom>
     void operator()(T const &lit) const {
         *normal_ = false;
         for (auto const &elem : lit.elems()) {
@@ -134,13 +134,12 @@ class AddDepend {
     void operator()(BdLit const &lit) const { std::visit(*this, lit); }
 
     template <class T>
-        requires Util::is_among_v<T, StmTheory, StmOptimize, StmShowNothing, StmShowSig, StmProjectSig, StmDefined,
-                                  StmScript, StmInclude, StmProgram, StmConst, StmParts, StmComment>
+        requires Util::is_among<T, StmTheory, StmOptimize, StmShowNothing, StmShowSig, StmProjectSig, StmDefined,
+                                StmScript, StmInclude, StmProgram, StmConst, StmParts, StmComment>
     void operator()([[maybe_unused]] T const &stm) const {}
 
     template <class T>
-        requires Util::is_among_v<T, StmRule, StmWeakConstraint, StmShow, StmProject, StmExternal, StmEdge,
-                                  StmHeuristic>
+        requires Util::is_among<T, StmRule, StmWeakConstraint, StmShow, StmProject, StmExternal, StmEdge, StmHeuristic>
     void operator()(T const &stm) const {
         if constexpr (Util::matches<T, StmRule>) {
             std::visit(*this, stm.head());
@@ -170,15 +169,15 @@ class AddProvide {
     }
 
     template <class T> void operator()(T const &lit) const {
-        if constexpr (Util::is_among_v<T, HdLitSetAggregate, HdLitAggregate>) {
+        if constexpr (Util::is_among<T, HdLitSetAggregate, HdLitAggregate>) {
             for (auto const &elem : lit.elems()) {
                 operator()(elem.lit());
             }
         } else {
-            static_assert(Util::is_among_v<T, LitComparison, LitBool, HdLitTheoryAtom, StmWeakConstraint, StmShow,
-                                           StmProject, StmEdge, StmHeuristic, StmTheory, StmOptimize, StmShowNothing,
-                                           StmShowSig, StmProjectSig, StmDefined, StmScript, StmInclude, StmProgram,
-                                           StmConst, StmParts, StmComment>);
+            static_assert(
+                Util::is_among<T, LitComparison, LitBool, HdLitTheoryAtom, StmWeakConstraint, StmShow, StmProject,
+                               StmEdge, StmHeuristic, StmTheory, StmOptimize, StmShowNothing, StmShowSig, StmProjectSig,
+                               StmDefined, StmScript, StmInclude, StmProgram, StmConst, StmParts, StmComment>);
         }
     }
 

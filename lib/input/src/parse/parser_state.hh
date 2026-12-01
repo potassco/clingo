@@ -6,7 +6,7 @@
 #include <clingo/core/backend.hh>
 #include <clingo/core/logger.hh>
 
-#include <clingo/util/macro.hh>
+#include <clingo/util/compiler.hh>
 #include <clingo/util/string.hh>
 
 #include "lexer_state.hh"

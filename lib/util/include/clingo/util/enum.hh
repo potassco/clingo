@@ -12,6 +12,9 @@ namespace CppClingo {
 //! Opt-in macro for enabling bit operations for a given enum type.
 //!
 //! Use CLINGO_ENABLE_BITSET_ENUM(E) to enable bitwise operators on the underlying type of enum E.
+//! Besides `~`, `|`, `&`, and `^`, operator `-` computes the set difference
+//! `a & ~b`, and function `intersects(a, b)` checks whether `a & b` is not
+//! empty.
 //!
 //! @note If E is a class-local enum, CLINGO_ENABLE_BITSET_ENUM(E, friend) can be
 //! used to enable bitwise operators from within the class definition.

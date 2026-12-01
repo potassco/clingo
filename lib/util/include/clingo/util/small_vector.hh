@@ -1,7 +1,7 @@
 #pragma once
 
+#include <clingo/util/compiler.hh>
 #include <clingo/util/hash.hh>
-#include <clingo/util/macro.hh>
 
 #include <algorithm>
 #include <cassert>

@@ -375,11 +375,11 @@ struct UnpoolStatement {
     }
 
     template <class S> auto operator()([[maybe_unused]] S const &stm) const -> std::optional<StmVec> {
-        if constexpr (Util::is_among_v<S, StmWeakConstraint, StmShow, StmProject, StmExternal, StmEdge, StmHeuristic>) {
+        if constexpr (Util::is_among<S, StmWeakConstraint, StmShow, StmProject, StmExternal, StmEdge, StmHeuristic>) {
             return rewrite_with_body(stm);
         } else {
-            static_assert(Util::is_among_v<S, StmTheory, StmShowNothing, StmShowSig, StmProjectSig, StmDefined,
-                                           StmScript, StmInclude, StmProgram, StmConst, StmParts, StmComment>);
+            static_assert(Util::is_among<S, StmTheory, StmShowNothing, StmShowSig, StmProjectSig, StmDefined, StmScript,
+                                         StmInclude, StmProgram, StmConst, StmParts, StmComment>);
             return std::nullopt;
         }
     }

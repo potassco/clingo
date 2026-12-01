@@ -296,7 +296,12 @@
 //! @{
 //! @}
 
-//! @defgroup util_enum Helpers for enumurations
+//! @defgroup util_compiler Compiler Support
+//! Macros to disable compiler warnings locally and compiler specific functions.
+//! @{
+//! @}
+
+//! @defgroup util_enum Helpers for enumerations
 //! Currently, just provides a macro to create bitsets.
 //! @{
 //! @}

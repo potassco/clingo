@@ -1,7 +1,7 @@
 #include <clingo/ground/literal.hh>
 #include <clingo/ground/matcher.hh>
 
-#include <clingo/util/macro.hh>
+#include <clingo/util/compiler.hh>
 #include <clingo/util/print.hh>
 
 #include <typeindex>

@@ -154,10 +154,10 @@ template <class T> auto print_spec(T &out, FormatSpec const &spec) -> T & {
     for (auto const &x : spec.accessors) {
         std::visit(
             [&out]<class U>(U const &acc) {
-                if constexpr (Util::is_among_v<U, size_t>) {
+                if constexpr (Util::is_among<U, size_t>) {
                     out << "[" << acc << "]";
                 } else {
-                    static_assert(Util::is_among_v<U, SharedString>);
+                    static_assert(Util::is_among<U, SharedString>);
                     out << "." << *acc;
                 }
             },

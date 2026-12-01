@@ -186,13 +186,13 @@ class Evaluate {
         for (auto const &field : term.elems()) {
             if (!std::visit(
                     [&res]<class T>(T const &x) {
-                        if constexpr (Util::is_among_v<T, FormatFieldLiteral>) {
+                        if constexpr (Util::is_among<T, FormatFieldLiteral>) {
                             res += x.value().view();
                             return true;
                         } else if constexpr (std::is_same_v<T, FormatFieldExpression>) {
                             return false;
                         } else {
-                            static_assert(Util::is_among_v<T, void>);
+                            static_assert(Util::is_among<T, void>);
                         }
                     },
                     field)) {

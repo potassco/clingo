@@ -1879,8 +1879,8 @@ class SimplifyStatement {
     }
 
     template <class T> auto operator()([[maybe_unused]] T const &stm) const -> SimplifyResult<Stm> {
-        static_assert(Util::is_among_v<T, StmTheory, StmShowNothing, StmShowSig, StmProjectSig, StmDefined, StmScript,
-                                       StmInclude, StmProgram, StmProgram, StmConst, StmParts, StmComment>);
+        static_assert(Util::is_among<T, StmTheory, StmShowNothing, StmShowSig, StmProjectSig, StmDefined, StmScript,
+                                     StmInclude, StmProgram, StmProgram, StmConst, StmParts, StmComment>);
         return {TruthValue::unknown};
     }
 

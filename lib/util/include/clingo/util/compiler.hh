@@ -2,9 +2,27 @@
 
 #include <utility>
 
-#if __clang__
-#define CLINGO_IGNORE_UNUSED_FUNCTION_B
-#define CLINGO_IGNORE_UNUSED_FUNCTION_E
+//! @addtogroup util_compiler
+//! @{
+
+//! @def CLINGO_IGNORE_ZERO_SIZED_ARRAY_B
+//! Begin a region where warnings about zero-sized arrays are disabled.
+//! @def CLINGO_IGNORE_ZERO_SIZED_ARRAY_E
+//! End a region started with CLINGO_IGNORE_ZERO_SIZED_ARRAY_B.
+//! @def CLINGO_IGNORE_PAR_EQ_B
+//! Begin a region where warnings about equality comparisons in extra parentheses are disabled.
+//! @def CLINGO_IGNORE_PAR_EQ_E
+//! End a region started with CLINGO_IGNORE_PAR_EQ_B.
+//! @def CLINGO_IGNORE_NON_TEMPLATE_FRIEND_B
+//! Begin a region where warnings about friend declarations of non-template functions in templates are disabled.
+//! @def CLINGO_IGNORE_NON_TEMPLATE_FRIEND_E
+//! End a region started with CLINGO_IGNORE_NON_TEMPLATE_FRIEND_B.
+//! @def CLINGO_IGNORE_UNION_B
+//! Begin a region where warnings about anonymous structs in unions are disabled.
+//! @def CLINGO_IGNORE_UNION_E
+//! End a region started with CLINGO_IGNORE_UNION_B.
+
+#ifdef __clang__
 #define CLINGO_IGNORE_ZERO_SIZED_ARRAY_B                                                                               \
     _Pragma("clang diagnostic push") _Pragma("clang diagnostic ignored \"-Wzero-length-array\"")
 #define CLINGO_IGNORE_ZERO_SIZED_ARRAY_E _Pragma("clang diagnostic pop")
@@ -17,10 +35,7 @@
     _Pragma("clang diagnostic push") _Pragma("clang diagnostic ignored \"-Wgnu-anonymous-struct\"")                    \
         _Pragma("clang diagnostic ignored \"-Wnested-anon-types\"")
 #define CLINGO_IGNORE_UNION_E _Pragma("clang diagnostic pop")
-#elif __GNUC__
-#define CLINGO_IGNORE_UNUSED_FUNCTION_B                                                                                \
-    _Pragma("GCC diagnostic push") _Pragma("GCC diagnostic ignored \"-Wunused-function\"")
-#define CLINGO_IGNORE_UNUSED_FUNCTION_E _Pragma("GCC diagnostic pop")
+#elif defined(__GNUC__)
 #define CLINGO_IGNORE_ZERO_SIZED_ARRAY_B _Pragma("GCC diagnostic push") _Pragma("GCC diagnostic ignored \"-Wpedantic\"")
 #define CLINGO_IGNORE_ZERO_SIZED_ARRAY_E _Pragma("GCC diagnostic pop")
 #define CLINGO_IGNORE_PAR_EQ_B
@@ -31,8 +46,6 @@
 #define CLINGO_IGNORE_UNION_B _Pragma("GCC diagnostic push") _Pragma("GCC diagnostic ignored \"-Wpedantic\"")
 #define CLINGO_IGNORE_UNION_E _Pragma("GCC diagnostic pop")
 #else
-#define CLINGO_IGNORE_UNUSED_FUNCTION_B
-#define CLINGO_IGNORE_UNUSED_FUNCTION_E
 #define CLINGO_IGNORE_ZERO_SIZED_ARRAY_B
 #define CLINGO_IGNORE_ZERO_SIZED_ARRAY_E
 #define CLINGO_IGNORE_PAR_EQ_B
@@ -59,3 +72,5 @@ using std::unreachable;
 #endif
 
 } // namespace CppClingo::Util
+
+//! @}

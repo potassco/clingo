@@ -170,7 +170,7 @@ class ParseHelper {
                     if constexpr (Util::matches<T, Input::StmInclude>) {
                         // enqueue include
                         includes_.emplace_back(dir, std::move(val));
-                    } else if constexpr (Util::is_among_v<T, Input::StmScript>) {
+                    } else if constexpr (Util::is_among<T, Input::StmScript>) {
                         // execute script statements
                         if (exec_ != nullptr) {
                             exec_->exec(val.loc(), *log_, val.type().view(), val.value().view());
@@ -179,9 +179,9 @@ class ParseHelper {
                         // disable base injection
                         ensure_base = false;
                         is_base = val.name() == "base" && val.args().empty();
-                    } else if constexpr (!Util::is_among_v<T, Input::StmShowNothing, Input::StmShowSig,
-                                                           Input::StmProjectSig, Input::StmDefined, Input::StmConst,
-                                                           Input::StmTheory, Input::StmParts, Input::StmComment>) {
+                    } else if constexpr (!Util::is_among<T, Input::StmShowNothing, Input::StmShowSig,
+                                                         Input::StmProjectSig, Input::StmDefined, Input::StmConst,
+                                                         Input::StmTheory, Input::StmParts, Input::StmComment>) {
                         // inject base part before non-meta statements
                         if (!is_base && ensure_base) {
                             cb_(Input::StmProgram{location(val), store_->string_ref("base"), StringSpan{}});

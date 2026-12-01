@@ -36,10 +36,10 @@ auto UnprocessedProgram::empty() const -> bool {
 void UnprocessedProgram::add(SymbolStore &store, Stm stm) {
     std::visit(
         [&]<class T>(T const &stm) {
-            if constexpr (Util::is_among_v<T, StmShowNothing, StmShowSig, StmScript, StmProjectSig, StmDefined,
-                                           StmConst, StmTheory, StmParts>) {
+            if constexpr (Util::is_among<T, StmShowNothing, StmShowSig, StmScript, StmProjectSig, StmDefined, StmConst,
+                                         StmTheory, StmParts>) {
                 meta_stms_.emplace_back(std::move(stm));
-            } else if constexpr (Util::is_among_v<T, StmInclude, StmComment>) {
+            } else if constexpr (Util::is_among<T, StmInclude, StmComment>) {
                 // ignore
             } else if constexpr (Util::matches<T, StmProgram>) {
                 parts_.emplace_back(stm);
@@ -77,15 +77,15 @@ void Program::join(Logger &log, SymbolStore &store, UnprocessedProgram const &pr
         CppClingo::Input::analyze(stm, provide_, depend_);
         std::visit(
             [&, this]<class T>(T const &stm) {
-                if constexpr (Util::is_among_v<T, StmTheory>) {
+                if constexpr (Util::is_among<T, StmTheory>) {
                     thy_stms_.emplace_back(stm);
-                } else if constexpr (Util::is_among_v<T, StmConst>) {
+                } else if constexpr (Util::is_among<T, StmConst>) {
                     const_stms.emplace_back(stm);
-                } else if constexpr (Util::is_among_v<T, StmScript>) {
+                } else if constexpr (Util::is_among<T, StmScript>) {
                     script_stms_.emplace_back(stm);
-                } else if constexpr (Util::is_among_v<T, StmDefined>) {
+                } else if constexpr (Util::is_among<T, StmDefined>) {
                     defined_stms_.emplace_back(stm);
-                } else if constexpr (Util::is_among_v<T, StmParts>) {
+                } else if constexpr (Util::is_among<T, StmParts>) {
                     if (!default_parts_ || default_parts_->type() < stm.type()) {
                         default_parts_ = stm;
                     } else if (default_parts_ && default_parts_->type() == stm.type()) {

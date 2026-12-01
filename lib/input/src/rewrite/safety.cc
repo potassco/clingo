@@ -488,13 +488,13 @@ class CheckGlobal {
     }
 
     template <class T> auto operator()(T const &stm) const -> Util::ResultState<Stm> {
-        if constexpr (Util::is_among_v<T, StmWeakConstraint, StmShow, StmExternal, StmEdge>) {
+        if constexpr (Util::is_among<T, StmWeakConstraint, StmShow, StmExternal, StmEdge>) {
             return handle_body(stm);
-        } else if constexpr (Util::is_among_v<T, StmProject, StmHeuristic>) {
+        } else if constexpr (Util::is_among<T, StmProject, StmHeuristic>) {
             return handle_body(stm, &stm.atom());
         } else {
-            static_assert(Util::is_among_v<T, StmTheory, StmShowNothing, StmShowSig, StmProjectSig, StmDefined,
-                                           StmScript, StmInclude, StmProgram, StmConst, StmParts, StmComment>);
+            static_assert(Util::is_among<T, StmTheory, StmShowNothing, StmShowSig, StmProjectSig, StmDefined, StmScript,
+                                         StmInclude, StmProgram, StmConst, StmParts, StmComment>);
             return {true};
         }
     }

@@ -94,7 +94,7 @@ struct CheckType {
     }
 
     template <class T> auto operator()([[maybe_unused]] T const &x) const -> bool {
-        static_assert(Util::is_among_v<T, TermVariable, TermTuple, TermAbs, TermFormatString>);
+        static_assert(Util::is_among<T, TermVariable, TermTuple, TermAbs, TermFormatString>);
         return false;
     }
 
@@ -116,10 +116,10 @@ struct AlwaysNumeric {
     }
 
     template <class T> auto operator()([[maybe_unused]] T const &term) const -> bool {
-        if constexpr (Util::is_among_v<T, TermAbs, TermBinary>) {
+        if constexpr (Util::is_among<T, TermAbs, TermBinary>) {
             return true;
         } else {
-            static_assert(Util::is_among_v<T, TermVariable, TermFunction, TermFormatString>);
+            static_assert(Util::is_among<T, TermVariable, TermFunction, TermFormatString>);
             return false;
         }
     }
@@ -139,10 +139,10 @@ struct NeverNumeric {
     }
 
     template <class T> auto operator()([[maybe_unused]] T const &term) const -> bool {
-        if constexpr (Util::is_among_v<T, TermAbs, TermBinary, TermVariable>) {
+        if constexpr (Util::is_among<T, TermAbs, TermBinary, TermVariable>) {
             return false;
         } else {
-            static_assert(Util::is_among_v<T, TermFunction, TermFormatString>);
+            static_assert(Util::is_among<T, TermFunction, TermFormatString>);
             return true;
         }
     }
@@ -164,14 +164,14 @@ struct IsMatchable {
     auto operator()(TermBinary const &term) const -> bool { return is_linear(term); }
 
     template <class T> auto operator()(T const &term) const -> bool {
-        if constexpr (Util::is_among_v<T, Term, Argument, TupleElement>) {
+        if constexpr (Util::is_among<T, Term, Argument, TupleElement>) {
             return std::visit(*this, term);
-        } else if constexpr (Util::is_among_v<T, TermAbs, TermFormatString>) {
+        } else if constexpr (Util::is_among<T, TermAbs, TermFormatString>) {
             return false;
-        } else if constexpr (Util::is_among_v<T, TermSymbol, Projection, TermVariable>) {
+        } else if constexpr (Util::is_among<T, TermSymbol, Projection, TermVariable>) {
             return true;
         } else {
-            static_assert(Util::is_among_v<T, void>);
+            static_assert(Util::is_among<T, void>);
             return false;
         }
     }
@@ -179,15 +179,15 @@ struct IsMatchable {
 
 struct IsTest {
     template <class T> auto operator()([[maybe_unused]] T const &lit) const -> bool {
-        if constexpr (Util::is_among_v<T, Lit, BdLit>) {
+        if constexpr (Util::is_among<T, Lit, BdLit>) {
             return std::visit(*this, lit);
-        } else if constexpr (Util::is_among_v<T, Lit, BdLitSimple>) {
+        } else if constexpr (Util::is_among<T, Lit, BdLitSimple>) {
             return operator()(lit.lit());
-        } else if constexpr (Util::is_among_v<T, LitBool, LitComparison>) {
+        } else if constexpr (Util::is_among<T, LitBool, LitComparison>) {
             return true;
         } else {
-            static_assert(Util::is_among_v<T, BdLitConjunction, BdLitSetAggregate, BdLitAggregate, BdLitSort,
-                                           BdLitTheoryAtom, LitSymbolic>);
+            static_assert(Util::is_among<T, BdLitConjunction, BdLitSetAggregate, BdLitAggregate, BdLitSort,
+                                         BdLitTheoryAtom, LitSymbolic>);
             return false;
         }
     }
@@ -195,13 +195,13 @@ struct IsTest {
 
 struct IsAtom {
     template <class T> auto operator()([[maybe_unused]] T const &lit) const -> bool {
-        if constexpr (Util::is_among_v<T, LitBool, LitComparison, HdLitSetAggregate, BdLitSetAggregate, HdLitAggregate,
-                                       HdLitTheoryAtom, BdLitConjunction, BdLitAggregate, BdLitSort, BdLitTheoryAtom>) {
+        if constexpr (Util::is_among<T, LitBool, LitComparison, HdLitSetAggregate, BdLitSetAggregate, HdLitAggregate,
+                                     HdLitTheoryAtom, BdLitConjunction, BdLitAggregate, BdLitSort, BdLitTheoryAtom>) {
             return false;
-        } else if constexpr (Util::is_among_v<T, HdLitSimple, BdLitSimple>) {
+        } else if constexpr (Util::is_among<T, HdLitSimple, BdLitSimple>) {
             return operator()(lit.lit());
         } else {
-            static_assert(Util::is_among_v<T, Lit, HdLit, BdLit>);
+            static_assert(Util::is_among<T, Lit, HdLit, BdLit>);
             return std::visit(*this, lit);
         }
     }
@@ -238,7 +238,7 @@ struct IsClassical {
     }
 
     template <class T> auto operator()([[maybe_unused]] T const &lit) const -> bool {
-        static_assert(Util::is_among_v<T, HdLitAggregate, HdLitSetAggregate, HdLitTheoryAtom>);
+        static_assert(Util::is_among<T, HdLitAggregate, HdLitSetAggregate, HdLitTheoryAtom>);
         return true;
     }
 };
@@ -265,13 +265,13 @@ class IsFact {
         for (auto const &field : term.elems()) {
             if (!std::visit(
                     [&res]<class T>(T const &x) {
-                        if constexpr (Util::is_among_v<T, FormatFieldLiteral>) {
+                        if constexpr (Util::is_among<T, FormatFieldLiteral>) {
                             res += x.value().view();
                             return true;
                         } else if constexpr (std::is_same_v<T, FormatFieldExpression>) {
                             return false;
                         } else {
-                            static_assert(Util::is_among_v<T, void>);
+                            static_assert(Util::is_among<T, void>);
                         }
                     },
                     field)) {

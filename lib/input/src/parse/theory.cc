@@ -1,7 +1,7 @@
 
 #include "parser_state.hh"
 
-#include <clingo/util/macro.hh>
+#include <clingo/util/compiler.hh>
 
 namespace CppClingo::Input::Parse {
 

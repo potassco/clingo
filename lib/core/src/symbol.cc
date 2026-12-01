@@ -1,7 +1,7 @@
 #include <algorithm>
 #include <clingo/core/symbol.hh>
 
-#include <clingo/util/macro.hh>
+#include <clingo/util/compiler.hh>
 #include <clingo/util/print.hh>
 #include <clingo/util/unordered_set.hh>
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <clingo/util/macro.hh>
+#include <clingo/util/compiler.hh>
 #include <clingo/util/record.hh>
 
 namespace CppClingo::Input {

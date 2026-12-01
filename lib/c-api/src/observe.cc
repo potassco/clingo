@@ -11,7 +11,7 @@
 #include "control.hh" // IWYU pragma: keep
 #include "lib.hh"
 
-#include <clingo/util/macro.hh>
+#include <clingo/util/compiler.hh>
 
 #include <filesystem>
 #include <fstream>

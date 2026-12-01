@@ -15,16 +15,16 @@ class StopFlag {
     //! Prevent copying.
     StopFlag(StopFlag const &other) = delete;
     //! Prevent moving.
-    StopFlag(StopFlag &&other) noexcept = delete;
+    StopFlag(StopFlag &&other) = delete;
     //! Prevent copying.
     auto operator=(StopFlag const &other) -> StopFlag & = delete;
     //! Prevent moving.
-    auto operator=(StopFlag &&other) noexcept -> StopFlag & = delete;
+    auto operator=(StopFlag &&other) -> StopFlag & = delete;
 
     //! Set the stop flag.
     void request_stop() noexcept { state_.store(true, std::memory_order_relaxed); }
     //! Test whether stopping has been requested.
-    [[nodiscard]] auto stop_requested() noexcept -> bool { return state_.load(std::memory_order_relaxed); }
+    [[nodiscard]] auto stop_requested() const noexcept -> bool { return state_.load(std::memory_order_relaxed); }
 
   private:
     std::atomic<bool> state_ = false;

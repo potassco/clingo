@@ -26,13 +26,13 @@ struct CheckSyntax {
     // expressions that can be ignored
 
     template <class T> auto operator()([[maybe_unused]] T const &x) const -> bool {
-        static_assert(Util::is_among_v<T, StmScript, StmInclude, StmProgram, StmComment, StmShowNothing, StmShowSig,
-                                       StmTheory, StmDefined, StmParts, StmProjectSig>);
+        static_assert(Util::is_among<T, StmScript, StmInclude, StmProgram, StmComment, StmShowNothing, StmShowSig,
+                                     StmTheory, StmDefined, StmParts, StmProjectSig>);
         return true;
     }
 
     template <class T> auto operator()([[maybe_unused]] T const &x, [[maybe_unused]] SyntaxCheck check) const -> bool {
-        static_assert(Util::is_among_v<T, LitBool, TheoryTerm, TermSymbol, FormatFieldLiteral>);
+        static_assert(Util::is_among<T, LitBool, TheoryTerm, TermSymbol, FormatFieldLiteral>);
         return true;
     }
 

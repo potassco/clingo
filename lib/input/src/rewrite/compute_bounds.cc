@@ -636,12 +636,12 @@ class ComputeBounds {
     }
 
     template <class T> auto operator()([[maybe_unused]] T const &stm) -> Util::ResultState<Stm> {
-        if constexpr (Util::is_among_v<T, StmWeakConstraint, StmShow, StmProject, StmExternal, StmEdge, StmHeuristic>) {
+        if constexpr (Util::is_among<T, StmWeakConstraint, StmShow, StmProject, StmExternal, StmEdge, StmHeuristic>) {
             return compute_bounds_body(
                 stm, [&](auto res_body) -> std::optional<Stm> { return stm.rewrite(a_body = std::move(res_body)); });
         } else {
-            static_assert(Util::is_among_v<T, StmTheory, StmProjectSig, StmDefined, StmShowNothing, StmShowSig,
-                                           StmScript, StmInclude, StmProgram, StmConst, StmParts, StmComment>);
+            static_assert(Util::is_among<T, StmTheory, StmProjectSig, StmDefined, StmShowNothing, StmShowSig, StmScript,
+                                         StmInclude, StmProgram, StmConst, StmParts, StmComment>);
             return {true};
         }
     }

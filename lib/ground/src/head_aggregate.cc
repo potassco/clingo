@@ -1,6 +1,6 @@
 #include <clingo/ground/head_aggregate.hh>
 
-#include <clingo/util/macro.hh>
+#include <clingo/util/compiler.hh>
 #include <clingo/util/print.hh>
 
 #include <functional>
