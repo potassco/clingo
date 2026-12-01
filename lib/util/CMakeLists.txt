@@ -37,7 +37,8 @@ set(test-group
     "tests/print.cc"
     "tests/record.cc"
     "tests/result.cc"
-    "tests/small_vector.cc")
+    "tests/small_vector.cc"
+    "tests/string.cc")
 source_group("${ide_test_group}" FILES ${test-group})
 set(test
     ${test-group})

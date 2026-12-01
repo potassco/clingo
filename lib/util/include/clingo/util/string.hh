@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <stdexcept>
 #include <string_view>
 
@@ -11,6 +12,7 @@ namespace Detail {
 
 // NOLINTBEGIN(readability-magic-numbers)
 
+//! Get the value of a hexadecimal digit.
 inline auto hex_val(char c) -> uint32_t {
     if (c >= '0' && c <= '9') {
         return c - '0';
@@ -24,8 +26,10 @@ inline auto hex_val(char c) -> uint32_t {
     throw std::invalid_argument("invalid hex character");
 }
 
-inline auto encode_utf8(uint32_t cp, auto out) -> void {
-    if (cp > 0x10FFFF) {
+//! Write the UTF-8 encoding of the given code point advancing the output iterator.
+void encode_utf8(uint32_t cp, auto &out) {
+    // NOTE: surrogates are reserved for UTF-16 and cannot be encoded in UTF-8
+    if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
         throw std::invalid_argument("invalid unicode code point");
     }
     if (cp <= 0x7F) {
@@ -45,7 +49,10 @@ inline auto encode_utf8(uint32_t cp, auto out) -> void {
     }
 }
 
-inline auto parse_unicode_escape(auto it, auto ie, auto out) -> auto {
+//! Parse the braced hex digits of a unicode escape advancing the output iterator.
+//!
+//! Returns an iterator to the closing brace.
+auto parse_unicode_escape(auto it, auto ie, auto &out) {
     uint32_t cp = 0;
     if (it == ie || *it != '{') {
         throw std::runtime_error("expected '{' at the beginning of unicode escape");
@@ -79,10 +86,10 @@ inline auto parse_unicode_escape(auto it, auto ie, auto out) -> auto {
 //! Supports the escape sequences \\n, \\t, \\r, \\\\, \\", and \\u{...} with
 //! up to six hex digits. If fstring is true, braces have to be doubled.
 //! Throws std::runtime_error or std::invalid_argument on invalid input.
-void unquote(std::string_view in, auto out, bool fstring = false) {
+//! Returns the output iterator past the last written character.
+auto unquote(std::string_view in, auto out, bool fstring = false) {
     auto escape = '\0';
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-    for (auto it = in.begin(), ie = in.end(); it != ie; ++it) {
+    for (auto it = in.begin(), ie = in.end(); it != ie; it = std::next(it)) {
         char c = *it;
         if (escape == '{' || escape == '}') {
             if (c == escape) {
@@ -94,8 +101,7 @@ void unquote(std::string_view in, auto out, bool fstring = false) {
         } else if (escape == '\\') {
             switch (c) {
                 case 'u': {
-                    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-                    it = Detail::parse_unicode_escape(it + 1, ie, out);
+                    it = Detail::parse_unicode_escape(std::next(it), ie, out);
                     break;
                 }
                 case 'n': {
@@ -129,6 +135,10 @@ void unquote(std::string_view in, auto out, bool fstring = false) {
             *out++ = c;
         }
     }
+    if (escape != '\0') {
+        throw std::runtime_error("incomplete escape sequence");
+    }
+    return out;
 }
 
 //! @}

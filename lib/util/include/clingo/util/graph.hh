@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cassert>
 #include <cstddef>
 #include <vector>
 
@@ -19,7 +20,10 @@ class Graph {
 
     //! Compute the strongly connected components of the graph.
     //!
-    //! The components are reported in topological order.
+    //! A component is reported after all components reachable from it. If
+    //! edges point from nodes to the nodes they depend on, dependencies are
+    //! reported first. The graph can be extended and the function called
+    //! again afterward.
     template <class Callback> void tarjan(Callback cb);
     //! Ensure that the graph holds at least n nodes.
     void ensure_size(size_t n);
@@ -41,12 +45,16 @@ class Graph {
   private:
     //! Node class to capture edges and state information.
     struct Node {
-        explicit Node(size_t visited) : visited(visited) {}
+        explicit Node(size_t visited) : visited{visited} {}
         //! The outgoing edges of the node.
         IdVec out;
-        //! An iterator pointing to the last element not yet processed.
+        //! An iterator pointing to the first outgoing edge not yet processed.
         IdVec::iterator finished;
-        //! A counter when this node has been visited.
+        //! The state of the node during the search.
+        //!
+        //! Values 0 and 1 mark unvisited and finished nodes depending on the
+        //! phase. Values from 2 are the position at which the node was
+        //! visited, which is lowered to the smallest position reachable from it.
         size_t visited;
     };
 
@@ -75,17 +83,18 @@ inline void Graph::add_edge(size_t u, size_t v) {
 }
 
 inline auto Graph::has_loop(size_t u) const -> bool {
+    assert(u < nodes_.size());
     return std::ranges::find(nodes_[u].out, u) != nodes_[u].out.end();
 }
 
-template <class Callback> inline void Graph::tarjan(Callback cb) {
+template <class Callback> void Graph::tarjan(Callback cb) {
     IdVec scc;
     IdVec stack;
     IdVec trail;
     for (size_t id_x = 0, n = nodes_.size(); id_x != n; ++id_x) {
         auto &x = nodes_[id_x];
         if (x.visited == prev_phase_()) {
-            unsigned index = 1;
+            size_t index = 1;
             auto push = [&stack, &trail, &index, this](size_t id_x) {
                 auto &x = nodes_[id_x];
                 x.visited = ++index;
