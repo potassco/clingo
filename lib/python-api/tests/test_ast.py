@@ -323,7 +323,7 @@ class TestAST:
         assert x.elements == [a, b]
         assert str(a) == "+ - p(1,2)"
         assert str(b) == "* q"
-        assert str(x) == "(+ - p(1,2) * q)"
+        assert str(x) == "+ - p(1,2) * q"
 
     def test_boolean(self):
         """
@@ -1028,9 +1028,10 @@ class TestAST:
         """
         Test that printing and parsing statements preserves them.
 
-        The printer uses as few parentheses as possible. Hence, parsing the
-        printed statement yields the same AST unless the original statement
-        contains redundant parentheses, which are kept as tuples.
+        The printer uses as few parentheses as possible except for operands
+        starting with an operator. Hence, parsing the printed statement yields
+        the same AST unless the original statement contains redundant
+        parentheses, which are kept as tuples, or such operands.
         """
         stms = [
             "p((a,)).",
@@ -1066,14 +1067,18 @@ class TestAST:
             "#minimize { X@2,Y: q(X,Y) }.",
             ":~ q(X). [X@1,X]",
             "&a { (a,b); {a,b}; [a,b]; f(a) }.",
+            "&b(1) { 1 + 2, - 3: q } = - 4.",
+            "&a { f(1 + 2); (1 + 2) * 3; - (- 3) }.",
+            "&a { f((1 + 2) * 3, (a, b + c)); [x + y]; {- z} }.",
         ]
         for stm in stms:
             parsed = ast.parse_statement(self.lib, stm)
             printed = str(parsed)
             assert ast.parse_statement(self.lib, printed) == parsed, stm
-        # redundant parentheses are dropped and added, which changes the AST
-        # but not the printed statement
-        for stm in ["p(--1).", "p(-(f(X))) :- q(X).", "&b(1) { 1 + 2, - 3: q } = 4."]:
+        # redundant parentheses are dropped and parentheses are added around
+        # operands starting with an operator, which changes the AST but not
+        # the printed statement
+        for stm in ["p(--1).", "p(-(f(X))) :- q(X)."]:
             printed = str(ast.parse_statement(self.lib, stm))
             assert str(ast.parse_statement(self.lib, printed)) == printed, stm
 

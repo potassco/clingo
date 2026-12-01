@@ -18,9 +18,10 @@ namespace CppClingo::Input {
 //! @{
 //!
 //! The output can be parsed again and yields an equivalent program. Terms are
-//! printed with as few parentheses as possible. Because the parser keeps
-//! parentheses as tuples, parsing the output yields the same AST unless the
-//! original input contained redundant parentheses.
+//! printed with as few parentheses as possible, except that operands starting
+//! with an operator are parenthesized for readability, like in 1-(-X). Because
+//! the parser keeps parentheses, parsing the output yields the same AST unless
+//! the original input contained redundant parentheses or such operands.
 
 //! @name Enumerations
 //! @{

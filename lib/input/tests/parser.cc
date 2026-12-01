@@ -169,10 +169,10 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("X") == "X");
         REQUIRE(parse("_") == "_");
         REQUIRE(parse(R"("x")") == R"("x")");
-        REQUIRE(parse("not 1") == "(not 1)");
-        REQUIRE(parse("1+1") == "(1 + 1)");
-        REQUIRE(parse("- + 1 + * 1 - 3") == "(- + 1 + * 1 - 3)");
-        REQUIRE(parse("+- *a -* + c") == "(+- * a -* + c)");
+        REQUIRE(parse("not 1") == "not 1");
+        REQUIRE(parse("1+1") == "1 + 1");
+        REQUIRE(parse("- + 1 + * 1 - 3") == "- + 1 + * 1 - 3");
+        REQUIRE(parse("+- *a -* + c") == "+- * a -* + c");
         REQUIRE(parse("f()") == "f");
         REQUIRE(parse("f(1)") == "f(1)");
         REQUIRE(parse("f(1,2)") == "f(1,2)");
@@ -319,7 +319,7 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("#sum{: a; 1: a; 1,2: a: b, c}") == "#sum { : a; 1: a; 1,2: a: b, c }");
         REQUIRE(parse("{1<2;1<2:a;a:b;a:b,c}") == "{ 1<2; 1<2: a; a: b; a: b, c }");
         // theory atoms
-        REQUIRE(parse("&p(X){43+-Y:a} <== 7") == "&p(X) { (43 +- Y): a } <== 7");
+        REQUIRE(parse("&p(X){43+-Y:a} <== 7") == "&p(X) { 43 +- Y: a } <== 7");
     }
 
     SECTION("parse_theory") {
@@ -366,7 +366,7 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("&p{[a]}") == "&p { [a] }");
         REQUIRE(parse("&p{[a,b]}") == "&p { [a,b] }");
         // unparsed
-        REQUIRE(parse("&p{+- *a -* + c}") == "&p { (+- * a -* + c) }");
+        REQUIRE(parse("&p{+- *a -* + c}") == "&p { +- * a -* + c }");
     }
     SECTION("statement") {
         auto parse = [&](char const *str) -> std::string {

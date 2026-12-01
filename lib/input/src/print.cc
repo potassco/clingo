@@ -265,6 +265,9 @@ template <class O> class Print {
         auto op = term.op();
         // No need to consider associativity/position because the unary priority is
         // different from all binary ones.
+        // NOTE: Operands starting with an operator are parenthesized for
+        // readability although the parser does not require it, for example,
+        // 1-(-X) instead of 1--X.
         if (no_leading_op_ || (priority(op) < prio_)) {
             lp = "(";
             rp = ")";
@@ -314,10 +317,11 @@ template <class O> class Print {
         if (is_theory_operator(term.name().view()) && 0 < n && n < 3) {
             *out_ << "(";
             if (n == 2) {
-                *out_ << term.args().front() << " ";
+                print_theory_operand_(term.args().front());
+                *out_ << " ";
             }
-            *out_ << term.name();
-            *out_ << " " << term.args().back();
+            *out_ << term.name() << " ";
+            print_theory_operand_(term.args().back());
             *out_ << ")";
         } else {
             *out_ << term.name();
@@ -330,20 +334,12 @@ template <class O> class Print {
     }
 
     void operator()(TheoryTermUnparsed const &term) const {
-        const auto &elems = term.elems();
-        bool needs_parens = elems.size() != 1 || !elems.front().ops().empty();
-        if (needs_parens) {
-            *out_ << "(";
-        }
-        apply_to_range_with(elems, " ", [this](auto const &elem) {
+        apply_to_range_with(term.elems(), " ", [this](auto const &elem) {
             for (auto const &op : elem.ops()) {
                 *out_ << op << " ";
             }
-            operator()(elem.term());
+            print_theory_operand_(elem.term());
         });
-        if (needs_parens) {
-            *out_ << ")";
-        }
     }
 
     // literals
@@ -729,6 +725,22 @@ template <class O> class Print {
     void operator()(StmComment const &stm) const { *out_ << stm.value(); }
 
   private:
+    //! Print a theory term that is the operand of an operator.
+    //!
+    //! NOTE: Only operator sequences in operand positions need parentheses;
+    //! everywhere else, for example, in function arguments or tuples, they
+    //! start a new scope and are printed without.
+    void print_theory_operand_(TheoryTerm const &term) const {
+        auto const *seq = std::get_if<TheoryTermUnparsed>(&term);
+        if (seq != nullptr && (seq->elems().size() != 1 || !seq->elems().front().ops().empty())) {
+            *out_ << "(";
+            operator()(*seq);
+            *out_ << ")";
+        } else {
+            operator()(term);
+        }
+    }
+
     O *out_;
     OperatorPosition pos_;
     unsigned int prio_;

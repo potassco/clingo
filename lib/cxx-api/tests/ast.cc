@@ -297,7 +297,7 @@ TEST_CASE_METHOD(Fixture, "ast theory term unparsed", "[cxx][ast][theory_term_un
     REQUIRE(std::ranges::equal(x.nodes(A::elements), std::array{a, b}));
     REQUIRE(a.to_string() == "+ - p(1,2)");
     REQUIRE(b.to_string() == "* q");
-    REQUIRE(x.to_string() == "(+ - p(1,2) * q)");
+    REQUIRE(x.to_string() == "+ - p(1,2) * q");
 }
 
 TEST_CASE_METHOD(Fixture, "ast literal boolean", "[cxx][ast][literal_boolean]") {

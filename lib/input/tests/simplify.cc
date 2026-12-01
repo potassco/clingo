@@ -297,13 +297,13 @@ TEST_CASE("simplify_body_aggregate") {
 
 TEST_CASE("simplify_head_theory") {
     REQUIRE(simplify_statement("&t(X+1..Y) { 1..X: X+1..Y>Z } >= f(1..X).") ==
-            "&t(__A_0) { (1 .. X): __A_1>Z, __A_1=X+1..Y } >= f((1 .. X)) :- __A_0=X+1..Y., U");
+            "&t(__A_0) { 1 .. X: __A_1>Z, __A_1=X+1..Y } >= f(1 .. X) :- __A_0=X+1..Y., U");
     REQUIRE(simplify_statement("&t { 1: #true; 2: #false }.") == "&t { 1 }., U");
 }
 
 TEST_CASE("simplify_body_theory") {
     REQUIRE(simplify_statement("p(X) :- &t(X+1..Y) { 1..X: X+1..Y>Z } >= f(1..X).") ==
-            "p(X) :- &t(__A_0) { (1 .. X): __A_1>Z, __A_1=X+1..Y } >= f((1 .. X)); __A_0=X+1..Y., U");
+            "p(X) :- &t(__A_0) { 1 .. X: __A_1>Z, __A_1=X+1..Y } >= f(1 .. X); __A_0=X+1..Y., U");
     REQUIRE(simplify_statement("p(X) :- &t { 1: #true; 2: #false }.") == "p(X) :- &t { 1 }., U");
 }
 
