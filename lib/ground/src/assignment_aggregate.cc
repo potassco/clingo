@@ -267,7 +267,7 @@ auto StateAssignAggr::ElementKey::span() const -> SymbolSpan {
 }
 
 auto StateAssignAggr::ElementKey::hash() const -> size_t {
-    return Util::value_hash_record<ElementKey>(n_, atom_idx_, span());
+    return Util::value_hash_combine(n_, atom_idx_, span());
 }
 
 auto operator==(StateAssignAggr::ElementKey const &a, StateAssignAggr::ElementKey const &b) -> bool {
@@ -543,7 +543,7 @@ auto LitAssignAggr::do_copy() const -> ULit {
 
 auto LitAssignAggr::do_hash() const -> size_t {
     // NOLINTNEXTLINE
-    return Util::value_hash_record<LitAssignAggr>(reinterpret_cast<uintptr_t>(this));
+    return Util::value_hash(reinterpret_cast<uintptr_t>(this));
 }
 
 auto LitAssignAggr::do_equal_to(Lit const &other) const -> bool {
@@ -748,7 +748,7 @@ auto LitAssignAggrStrat::do_domain_size([[maybe_unused]] EstimateSelector sel) c
 
 auto LitAssignAggrStrat::do_hash() const -> size_t {
     // NOLINTNEXTLINE
-    return Util::value_hash_record<LitAssignAggrStrat>(reinterpret_cast<uintptr_t>(this));
+    return Util::value_hash(reinterpret_cast<uintptr_t>(this));
 }
 
 auto LitAssignAggrStrat::do_equal_to(Lit const &other) const -> bool {

@@ -382,7 +382,7 @@ extern "C" auto clingo_position_column(clingo_position_t const *pos) -> size_t {
 
 extern "C" auto clingo_position_hash(clingo_position_t const *pos) -> size_t {
     const auto *p = cpp_cast(pos);
-    return CppClingo::Util::value_hash_record<CppClingo::Position>(p->file(), p->line(), p->column());
+    return CppClingo::Util::value_hash_combine(p->file(), p->line(), p->column());
 }
 
 extern "C" auto clingo_position_equal(clingo_position_t const *a, clingo_position_t const *b) -> bool {
@@ -448,8 +448,8 @@ extern "C" auto clingo_location_end(clingo_location_t const *loc) -> clingo_posi
 
 extern "C" auto clingo_location_hash(clingo_location_t const *loc) -> size_t {
     auto const *l = cpp_cast(loc);
-    return CppClingo::Util::value_hash_record<CppClingo::Location>(clingo_position_hash(c_cast(&l->begin())),
-                                                                   clingo_position_hash(c_cast(&l->end())));
+    return CppClingo::Util::value_hash_combine(clingo_position_hash(c_cast(&l->begin())),
+                                               clingo_position_hash(c_cast(&l->end())));
 }
 
 extern "C" auto clingo_location_equal(clingo_location_t const *a, clingo_location_t const *b) -> bool {

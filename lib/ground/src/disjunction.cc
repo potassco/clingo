@@ -468,7 +468,7 @@ auto LitDisjunction::do_copy() const -> ULit {
 
 auto LitDisjunction::do_hash() const -> size_t {
     // NOLINTNEXTLINE
-    return Util::value_hash_record<LitDisjunction>(reinterpret_cast<uintptr_t>(this));
+    return Util::value_hash(reinterpret_cast<uintptr_t>(this));
 }
 
 auto LitDisjunction::do_equal_to(Lit const &other) const -> bool {

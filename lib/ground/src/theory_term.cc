@@ -22,7 +22,7 @@ auto TheoryTermSymbol::do_copy() const -> UTheoryTerm {
 }
 
 auto TheoryTermSymbol::do_hash() const -> size_t {
-    return Util::value_hash_record<TheoryTermSymbol>(sym_);
+    return Util::value_hash(sym_);
 }
 
 auto TheoryTermSymbol::do_equal_to(TheoryTerm const &other) const -> bool {
@@ -59,7 +59,7 @@ auto TheoryTermVariable::do_copy() const -> UTheoryTerm {
 }
 
 auto TheoryTermVariable::do_hash() const -> size_t {
-    return Util::value_hash_record<TheoryTermVariable>(var_);
+    return Util::value_hash(var_);
 }
 
 auto TheoryTermVariable::do_equal_to(TheoryTerm const &other) const -> bool {
@@ -101,7 +101,7 @@ auto TheoryTermTuple::do_copy() const -> UTheoryTerm {
 }
 
 auto TheoryTermTuple::do_hash() const -> size_t {
-    return Util::value_hash_record<TheoryTermTuple>(args_);
+    return Util::value_hash(args_);
 }
 
 auto TheoryTermTuple::do_equal_to(TheoryTerm const &other) const -> bool {
@@ -150,7 +150,7 @@ auto TheoryTermFunction::do_copy() const -> UTheoryTerm {
 }
 
 auto TheoryTermFunction::do_hash() const -> size_t {
-    return Util::value_hash_record<TheoryTermFunction>(args_);
+    return Util::value_hash(args_);
 }
 
 auto TheoryTermFunction::do_equal_to(TheoryTerm const &other) const -> bool {

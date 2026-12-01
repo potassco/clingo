@@ -433,7 +433,7 @@ auto LitSortAggr::do_copy() const -> ULit {
 
 auto LitSortAggr::do_hash() const -> size_t {
     // NOLINTNEXTLINE
-    return Util::value_hash_record<LitSortAggr>(reinterpret_cast<uintptr_t>(this));
+    return Util::value_hash(reinterpret_cast<uintptr_t>(this));
 }
 
 auto LitSortAggr::do_equal_to(Lit const &other) const -> bool {
@@ -639,7 +639,7 @@ auto LitSortAggrStrat::do_domain_size([[maybe_unused]] EstimateSelector sel) con
 
 auto LitSortAggrStrat::do_hash() const -> size_t {
     // NOLINTNEXTLINE
-    return Util::value_hash_record<LitSortAggrStrat>(reinterpret_cast<uintptr_t>(this));
+    return Util::value_hash(reinterpret_cast<uintptr_t>(this));
 }
 
 auto LitSortAggrStrat::do_equal_to(Lit const &other) const -> bool {

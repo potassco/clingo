@@ -59,9 +59,6 @@ template <class T> class index_sequence {
         //! Compare two iterators.
         auto operator==(const iterator &other) const -> bool { return idx_ == other.idx_; }
 
-        //! Compare two iterators.
-        auto operator!=(const iterator &other) const -> bool { return !(*this == other); }
-
       private:
         using interval_iterator = small_vector<std::pair<size_t, T>, 1>::const_iterator;
 

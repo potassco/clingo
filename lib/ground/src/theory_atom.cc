@@ -84,7 +84,7 @@ auto StateTheory::ElementKey::span() const -> std::span<size_t const> {
 
 auto StateTheory::ElementKey::hash() const -> size_t {
     // NOLINTBEGIN
-    return Util::value_hash_record<ElementKey>(atom_idx_, size(), span());
+    return Util::value_hash_combine(atom_idx_, size(), span());
     // NOLINTEND
 }
 
@@ -300,7 +300,7 @@ auto LitMatchTheory::do_copy() const -> ULit {
 
 auto LitMatchTheory::do_hash() const -> size_t {
     // NOLINTNEXTLINE
-    return Util::value_hash_record<LitMatchTheory>(reinterpret_cast<uintptr_t>(this));
+    return Util::value_hash(reinterpret_cast<uintptr_t>(this));
 }
 
 auto LitMatchTheory::do_equal_to(Lit const &other) const -> bool {
@@ -418,7 +418,7 @@ auto LitBdTheory::do_copy() const -> ULit {
 
 auto LitBdTheory::do_hash() const -> size_t {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-    return Util::value_hash_record<LitBdTheory>(reinterpret_cast<uintptr_t>(state_));
+    return Util::value_hash(reinterpret_cast<uintptr_t>(state_));
 }
 
 auto LitBdTheory::do_equal_to(Lit const &other) const -> bool {

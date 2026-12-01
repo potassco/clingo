@@ -112,7 +112,7 @@ auto LitInterval::do_domain_size(EstimateSelector sel) const -> std::optional<do
 }
 
 auto LitInterval::do_hash() const -> size_t {
-    return Util::value_hash_record<LitInterval>(lhs_, lower_, upper_);
+    return Util::value_hash_combine(lhs_, lower_, upper_);
 }
 
 auto LitInterval::do_equal_to(Lit const &other) const -> bool {
@@ -201,9 +201,9 @@ auto LitComparison::do_domain_size(EstimateSelector sel) const -> std::optional<
 
 auto LitComparison::do_hash() const -> size_t {
     if (cmp_ == Relation::equal && *rhs_ < *lhs_) {
-        return Util::value_hash_record<LitComparison>(rhs_, cmp_, lhs_);
+        return Util::value_hash_combine(rhs_, cmp_, lhs_);
     }
-    return Util::value_hash_record<LitComparison>(lhs_, cmp_, rhs_);
+    return Util::value_hash_combine(lhs_, cmp_, rhs_);
 }
 
 auto LitComparison::do_equal_to(Lit const &other) const -> bool {
@@ -477,7 +477,7 @@ auto LitSymbolic::do_domain_size([[maybe_unused]] EstimateSelector sel) const ->
 }
 
 auto LitSymbolic::do_hash() const -> size_t {
-    return Util::value_hash_record<LitSymbolic>(sign_, atom_);
+    return Util::value_hash_combine(sign_, atom_);
 }
 
 auto LitSymbolic::do_equal_to(Lit const &other) const -> bool {
@@ -607,7 +607,7 @@ auto LitProject::do_domain_size([[maybe_unused]] EstimateSelector sel) const -> 
 }
 
 auto LitProject::do_hash() const -> size_t {
-    return Util::value_hash_record<LitProject>(sign_, atom_);
+    return Util::value_hash_combine(sign_, atom_);
 }
 
 auto LitProject::do_equal_to(Lit const &other) const -> bool {
@@ -705,7 +705,7 @@ auto LitTuple::do_copy() const -> ULit {
 
 auto LitTuple::do_hash() const -> size_t {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-    return Util::value_hash_record<LitTuple>(vars_, reinterpret_cast<uintptr_t>(syms_));
+    return Util::value_hash_combine(vars_, reinterpret_cast<uintptr_t>(syms_));
 }
 
 auto LitTuple::do_equal_to(Lit const &other) const -> bool {

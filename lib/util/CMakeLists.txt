@@ -30,6 +30,7 @@ set(header
 # [[[test: tests
 set(ide_test_group "Test Files")
 set(test-group
+    "tests/hash.cc"
     "tests/immutable_value.cc"
     "tests/index_sequence.cc"
     "tests/interval_set.cc"

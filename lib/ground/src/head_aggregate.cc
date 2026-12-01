@@ -275,7 +275,7 @@ auto StateHdAggr::ElementKey::span() const -> SymbolSpan {
 }
 
 auto StateHdAggr::ElementKey::hash() const -> size_t {
-    return Util::value_hash_record<ElementKey>(size(), atom_idx_, span());
+    return Util::value_hash_combine(size(), atom_idx_, span());
 }
 
 auto operator==(StateHdAggr::ElementKey const &a, StateHdAggr::ElementKey const &b) -> bool {
@@ -707,7 +707,7 @@ auto LitHdAggr::do_copy() const -> ULit {
 
 auto LitHdAggr::do_hash() const -> size_t {
     // NOLINTNEXTLINE
-    return Util::value_hash_record<LitHdAggr>(reinterpret_cast<uintptr_t>(this));
+    return Util::value_hash(reinterpret_cast<uintptr_t>(this));
 }
 
 auto LitHdAggr::do_equal_to(Lit const &other) const -> bool {

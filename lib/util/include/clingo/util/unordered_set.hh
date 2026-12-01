@@ -1,8 +1,8 @@
 #pragma once
 
-#include <tsl/hopscotch_set.h>
-
 #include <clingo/util/hash.hh>
+
+#include <tsl/hopscotch_set.h>
 
 namespace CppClingo::Util {
 

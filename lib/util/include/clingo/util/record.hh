@@ -3,8 +3,10 @@
 #include <clingo/util/hash.hh>
 
 #include <array>
+#include <compare>
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <type_traits>
 #include <utility>
 
@@ -218,7 +220,7 @@ template <class Rec> class Base {
     //! Compute the hash of the record.
     [[nodiscard]] auto hash() const -> size_t {
         return [&]<auto... Tags>(std::index_sequence<Tags...>) {
-            return value_hash_record<Rec>(get_value<Tags>()...);
+            return value_hash_combine(get_value<Tags>()...);
         }(comparison_sequence<Rec>());
     }
 };

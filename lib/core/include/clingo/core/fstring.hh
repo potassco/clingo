@@ -88,8 +88,8 @@ struct FormatSpec {
     friend auto operator<<(Util::OutputBuffer &out, FormatSpec const &spec) -> Util::OutputBuffer &;
     //! Compute the hash of the format specification.
     [[nodiscard]] auto hash() const -> size_t {
-        return Util::value_hash_record<FormatSpec>(accessors, width, fill, type, grouping, conversion, align, sign,
-                                                   alternate_form);
+        return Util::value_hash_combine(accessors, width, fill, type, grouping, conversion, align, sign,
+                                        alternate_form);
     }
 
     //! The vector of accessors.

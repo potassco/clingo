@@ -11,6 +11,7 @@
 #include <clingo/input/rewrite/substitute.hh>
 
 #include <clingo/util/algorithm.hh>
+#include <clingo/util/optional.hh>
 #include <clingo/util/type_traits.hh>
 
 #include <algorithm>
@@ -160,8 +161,6 @@ class ASTVec {
 
 // {{{ nodes
 
-template <class T> constexpr bool is_optional_v = false;
-template <class T> constexpr bool is_optional_v<std::optional<T>> = true;
 template <class T> constexpr bool is_immutable_v = false;
 template <class T> constexpr bool is_immutable_v<CppClingo::Util::immutable_value<T>> = true;
 template <class... T> auto as_variant_(std::variant<T...> const &x) -> std::variant<T...>;
@@ -514,7 +513,7 @@ template <class U, class T> auto make_ast(std::shared_ptr<U> owner, T const &x) 
     } else if constexpr (is_immutable_v<T>) {
         return make_ast(std::move(owner), *x);
     } else {
-        static_assert(is_optional_v<T>, "unexpected AST type");
+        static_assert(CppClingo::Util::is_optional<T>, "unexpected AST type");
         return x ? make_ast(std::move(owner), *x) : nullptr;
     }
 }
@@ -591,7 +590,7 @@ template <class T, class A, class... B> auto convert_accepted(clingo_ast_t const
 }
 
 template <class T> auto convert(clingo_ast_t const *ast) -> T {
-    if constexpr (is_optional_v<T>) {
+    if constexpr (CppClingo::Util::is_optional<T>) {
         return ast != nullptr ? T{convert<typename T::value_type>(ast)} : T{};
     } else if constexpr (is_immutable_v<T>) {
         return CppClingo::Util::make_immutable<typename T::element_type>(convert<typename T::element_type>(ast));
@@ -784,9 +783,7 @@ template <class T> void clingo_ast::print(T &out) const {
 
 auto clingo_ast::hash() const -> size_t {
     using namespace CppClingo::Input;
-    return visit([this](auto &x) {
-        return CppClingo::Util::hash_mix(CppClingo::Util::value_hash_record<clingo_ast>(type_, x));
-    });
+    return visit([this](auto &x) { return CppClingo::Util::hash_mix(CppClingo::Util::value_hash_combine(type_, x)); });
 }
 
 auto clingo_ast::equal(clingo_ast_t const &other) const -> bool {

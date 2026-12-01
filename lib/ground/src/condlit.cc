@@ -397,7 +397,7 @@ auto LitCondLit::do_copy() const -> ULit {
 
 auto LitCondLit::do_hash() const -> size_t {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-    return Util::value_hash_record<LitCondLit>(type(), reinterpret_cast<uintptr_t>(&state()));
+    return Util::value_hash_combine(type(), reinterpret_cast<uintptr_t>(&state()));
 }
 
 auto LitCondLit::do_equal_to(Lit const &other) const -> bool {
@@ -544,7 +544,7 @@ auto LitCondLitStrat::do_copy() const -> ULit {
 
 auto LitCondLitStrat::do_hash() const -> size_t {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-    return Util::value_hash_record<LitCondLitStrat>(reinterpret_cast<uintptr_t>(state_));
+    return Util::value_hash(reinterpret_cast<uintptr_t>(state_));
 }
 
 auto LitCondLitStrat::do_equal_to(Lit const &other) const -> bool {

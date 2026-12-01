@@ -1,7 +1,5 @@
 #pragma once
 
-#include <clingo/util/hash.hh>
-
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
@@ -266,13 +264,6 @@ template <class T, class... Ts> auto make_immutable_array(Ts &&...args) -> immut
     res.reserve(sizeof...(Ts));
     (res.emplace_back(std::forward<Ts>(args)), ...);
     return immutable_array(std::move(res));
-}
-
-//! Compute the hash of an immutable array.
-//!
-//! @related immutable_array
-template <class T> auto value_hash(immutable_array<T> const &x) -> size_t {
-    return value_hash_range(x);
 }
 
 //! @}

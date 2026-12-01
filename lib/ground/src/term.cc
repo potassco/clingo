@@ -117,7 +117,7 @@ auto TermProjection::do_copy() const -> UTerm {
 }
 
 auto TermProjection::do_hash() const -> size_t {
-    return Util::value_hash_record<TermProjection>();
+    return 0;
 }
 
 auto TermProjection::do_equal_to([[maybe_unused]] Term const &other) const -> bool {
@@ -170,7 +170,7 @@ auto TermSymbol::do_copy() const -> UTerm {
 }
 
 auto TermSymbol::do_hash() const -> size_t {
-    return Util::value_hash_record<TermSymbol>(*sym_);
+    return Util::value_hash(*sym_);
 }
 
 auto TermSymbol::do_equal_to(Term const &other) const -> bool {
@@ -550,7 +550,7 @@ auto TermFormatString::do_copy() const -> UTerm {
 }
 
 auto TermFormatString::do_hash() const -> size_t {
-    return Util::value_hash_record<TermFormatString>(elems_);
+    return Util::value_hash(elems_);
 }
 
 auto TermFormatString::do_equal_to(Term const &other) const -> bool {
@@ -606,7 +606,7 @@ auto TermVariable::do_copy() const -> UTerm {
 }
 
 auto TermVariable::do_hash() const -> size_t {
-    return Util::value_hash_record<TermSymbol>(var_);
+    return Util::value_hash(var_);
 }
 
 auto TermVariable::do_equal_to(Term const &other) const -> bool {
@@ -800,7 +800,7 @@ auto TermLinear::do_copy() const -> UTerm {
 }
 
 auto TermLinear::do_hash() const -> size_t {
-    return Util::value_hash_record<TermSymbol>(var_, m_, n_);
+    return Util::value_hash_combine(var_, m_, n_);
 }
 
 auto TermLinear::do_equal_to(Term const &other) const -> bool {
@@ -947,7 +947,7 @@ auto TermUnary::do_copy() const -> UTerm {
 }
 
 auto TermUnary::do_hash() const -> size_t {
-    return Util::value_hash_record<TermUnary>(op_, *rhs_);
+    return Util::value_hash_combine(op_, *rhs_);
 }
 
 auto TermUnary::do_equal_to(Term const &other) const -> bool {
@@ -1153,7 +1153,7 @@ auto TermBinary::do_copy() const -> UTerm {
 }
 
 auto TermBinary::do_hash() const -> size_t {
-    return Util::value_hash_record<TermBinary>(*lhs_, op_, *rhs_);
+    return Util::value_hash_combine(*lhs_, op_, *rhs_);
 }
 
 auto TermBinary::do_equal_to(Term const &other) const -> bool {
@@ -1252,7 +1252,7 @@ auto TermTuple::do_copy() const -> UTerm {
 }
 
 auto TermTuple::do_hash() const -> size_t {
-    return Util::value_hash_record<TermTuple>(args_);
+    return Util::value_hash(args_);
 }
 
 auto TermTuple::do_equal_to(Term const &other) const -> bool {
@@ -1350,7 +1350,7 @@ auto TermFunction::do_copy() const -> UTerm {
 }
 
 auto TermFunction::do_hash() const -> size_t {
-    return Util::value_hash_record<TermFunction>(name_, args_);
+    return Util::value_hash_combine(name_, args_);
 }
 
 auto TermFunction::do_equal_to(Term const &other) const -> bool {

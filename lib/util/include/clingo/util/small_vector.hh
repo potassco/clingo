@@ -1,10 +1,8 @@
 #pragma once
 
-#include <clingo/util/compiler.hh>
-#include <clingo/util/hash.hh>
-
 #include <algorithm>
 #include <cassert>
+#include <clingo/util/compiler.hh>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -391,13 +389,6 @@ class small_vector {
     };
     CLINGO_IGNORE_UNION_E
 };
-
-//! Compute the hash of a small vector.
-//!
-//! @related small_vector
-template <class T, size_t N> auto value_hash(small_vector<T, N> const &x) -> size_t {
-    return value_hash_range(x);
-}
 
 //! @}
 

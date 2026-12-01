@@ -304,7 +304,7 @@ auto StateBdAggr::ElementKey::span() const -> SymbolSpan {
 }
 
 auto StateBdAggr::ElementKey::hash() const -> size_t {
-    return Util::value_hash_record<ElementKey>(n_, atom_idx_, span());
+    return Util::value_hash_combine(n_, atom_idx_, span());
 }
 
 auto operator==(StateBdAggr::ElementKey const &a, StateBdAggr::ElementKey const &b) -> bool {
@@ -644,7 +644,7 @@ auto LitBdAggr::do_copy() const -> ULit {
 
 auto LitBdAggr::do_hash() const -> size_t {
     // NOLINTNEXTLINE
-    return Util::value_hash_record<LitBdAggr>(reinterpret_cast<uintptr_t>(this));
+    return Util::value_hash(reinterpret_cast<uintptr_t>(this));
 }
 
 auto LitBdAggr::do_equal_to(Lit const &other) const -> bool {
@@ -847,7 +847,7 @@ auto LitBdAggrStrat::do_copy() const -> ULit {
 
 auto LitBdAggrStrat::do_hash() const -> size_t {
     // NOLINTNEXTLINE
-    return Util::value_hash_record<LitBdAggrStrat>(reinterpret_cast<uintptr_t>(this));
+    return Util::value_hash(reinterpret_cast<uintptr_t>(this));
 }
 
 auto LitBdAggrStrat::do_equal_to(Lit const &other) const -> bool {
