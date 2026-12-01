@@ -2,9 +2,11 @@
 
 #include <clingo/util/hash.hh>
 
+#include <algorithm>
 #include <array>
 #include <compare>
 #include <cstddef>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <type_traits>
@@ -24,7 +26,7 @@ template <auto T, auto C, class V> struct AttributeValue {
     //! The type of the stored value.
     using Val = V;
     //! Construct a bound attribute.
-    constexpr explicit AttributeValue(Val val) : val(std::forward<Val>(val)) {}
+    constexpr explicit AttributeValue(Val value) : val(std::forward<Val>(value)) {}
     //! The value of the attribute.
     Val val;
 };
@@ -36,6 +38,11 @@ template <auto T, bool C = true> struct AttributeName {
     //! Whether the attribute is relevant for comparison.
     static constexpr auto compare = C;
     //! Helper to bind an attribute to a value.
+    //!
+    //! Like std::forward_as_tuple(), the bound attribute refers to the value,
+    //! so binding a temporary is only valid within the same full expression,
+    //! for example, as an argument of Base::update(). Member pointers are
+    //! stored by value.
     // NOLINTNEXTLINE(cppcoreguidelines-c-copy-assignment-signature)
     template <class Val> constexpr auto operator=(Val &&val) const {
         if constexpr (std::is_member_pointer_v<std::decay_t<Val>>) {
@@ -66,7 +73,7 @@ template <class... Attrs> struct Attributes : AttributeLeaf<static_cast<size_t>(
         constexpr auto n = (size_t{0} + ... + (Attrs::compare ? 1 : 0));
         auto tags = std::array<size_t, n>{};
         [[maybe_unused]] auto i = size_t{0};
-        ((Attrs::compare ? (tags[i++] = Attrs::tag, 0) : 0), ...);
+        ((Attrs::compare ? (tags[i++] = static_cast<size_t>(Attrs::tag), 0) : 0), ...);
         return tags;
     }
 };
@@ -82,22 +89,25 @@ constexpr auto is_valid_argument([[maybe_unused]] Attributes<Attrs...> const &at
     return ((std::remove_cvref_t<Arg>::tag == Attrs::tag) || ...);
 }
 
-//! Check if an argument is unique.
-template <class Arg, class... Args> constexpr auto is_unique_argument() {
-    return ((Arg::tag != Args::tag) && ...);
-}
-
-//! Check if all arguments are unique.
-template <class Arg, class... Args> constexpr auto check_unique_arguments() {
-    if constexpr (sizeof...(Args) > 0) {
-        return is_unique_argument<Arg, Args...>() && check_unique_arguments<Args...>();
+//! Check if all arguments have distinct tags.
+template <class... Args> constexpr auto check_unique_arguments() -> bool {
+    auto tags = std::array<size_t, sizeof...(Args)>{static_cast<size_t>(std::remove_cvref_t<Args>::tag)...};
+    for (auto it = tags.begin(); it != tags.end(); ++it) {
+        if (std::find(std::next(it), tags.end(), *it) != tags.end()) {
+            return false;
+        }
     }
     return true;
 }
 
-//! Concept requiring arguments to be valid.
+//! Concept requiring valid arguments with distinct tags.
 template <class Rec, class... Args>
 concept ValidArguments = (is_valid_argument<Args>(Rec::attributes()) && ...) && check_unique_arguments<Args...>();
+
+//! Select the value with the given tag from the record if there are no arguments left.
+template <auto tag, bool Opt, class Rec> auto select_value(Rec const &rec) -> decltype(auto) {
+    return rec.template get_value<tag>();
+}
 
 //! Select the argument with the given tag among the given arguments.
 //!
@@ -109,13 +119,12 @@ auto select_value(Rec const &rec, Arg &arg, Args &...args) -> decltype(auto) {
     if constexpr (tag == Arg::tag) {
         if constexpr (Opt) {
             using M = std::decay_t<decltype(rec.template get_value<tag>())>;
-            return arg.val.has_value() ? M{std::forward<typename Arg::Val>(arg.val).value()}
-                                       : M{rec.template get_value<tag>()};
+            // NOTE: parentheses because M might have an initializer list constructor
+            return arg.val.has_value() ? M(std::forward<typename Arg::Val>(arg.val).value())
+                                       : M(rec.template get_value<tag>());
         } else {
             return std::forward<typename Arg::Val>(arg.val);
         }
-    } else if constexpr (sizeof...(args) == 0) {
-        return rec.template get_value<tag>();
     } else {
         return select_value<tag, Opt>(rec, args...);
     }
@@ -123,8 +132,8 @@ auto select_value(Rec const &rec, Arg &arg, Args &...args) -> decltype(auto) {
 
 //! Update a record by returning a copy with the given arguments updated.
 //!
-//! If Opt is true, the arguments are supposed to be wrapped in optionals.
-//! If the argument is not engaged, it is taken from the given record.
+//! Without arguments, this is a copy of the record. If Opt is true, the arguments are supposed to be wrapped in
+//! optionals. If the argument is not engaged, it is taken from the given record.
 // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward)
 template <bool Opt = false, typename Rec, typename... Args> auto update_record(Rec const &x, Args &&...args) -> Rec {
     return [&]<class... Attrs>([[maybe_unused]] Attributes<Attrs...> const &attrs) {
@@ -135,7 +144,8 @@ template <bool Opt = false, typename Rec, typename... Args> auto update_record(R
 //! Rewrite a record by returning a copy with the given arguments updated.
 //!
 //! Requires that arguments are passed as optionals (or similar).
-//! At least one argument has to be engaged, to produce a result.
+//! At least one argument has to be engaged to produce a result, so there is
+//! no result without arguments.
 template <class Rec, class... Args> auto rewrite_record(Rec const &x, Args &&...args) -> std::optional<Rec> {
     if ((!args.val.has_value() && ...)) {
         return std::nullopt;
@@ -205,13 +215,13 @@ template <class Rec> class Base {
         return rewrite_record(*static_cast<Rec const *>(this), std::forward<Args>(args)...);
     }
 
-    //! Equality compare to records.
+    //! Check if two records are equal.
     [[nodiscard]] auto equal(Base const &other) const -> bool {
         return [&]<auto... Tags>(std::index_sequence<Tags...>) {
             return Comp::equal<Base, Tags...>(*this, other);
         }(comparison_sequence<Rec>());
     }
-    //! Compare to records.
+    //! Compare two records.
     [[nodiscard]] auto compare(Base const &other) const -> std::strong_ordering {
         return [&]<auto... Tags>(std::index_sequence<Tags...>) {
             return Comp::compare<Base, Tags...>(*this, other);
