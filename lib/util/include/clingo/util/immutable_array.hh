@@ -36,7 +36,10 @@ template <typename T> class immutable_array {
     //! The pointer type.
     using const_pointer = T const *;
     //! The const iterator type.
-    using const_iterator = T const *;
+    //!
+    //! NOTE: Span iterators compile to pointers but, unlike pointers, do not
+    //! count as pointer arithmetic when incremented or offset.
+    using const_iterator = std::span<T const>::iterator;
 
     //! Construct an empty array.
     constexpr immutable_array() noexcept = default;
@@ -140,13 +143,10 @@ template <typename T> class immutable_array {
     }
 
     //! Get an iterator pointing to the beginning of the array.
-    [[nodiscard]] auto begin() const noexcept -> const_iterator { return data(); }
+    [[nodiscard]] auto begin() const noexcept -> const_iterator { return std::span<T const>{data(), size()}.begin(); }
 
     //! Get an iterator pointing to the end of the array.
-    [[nodiscard]] auto end() const noexcept -> const_iterator {
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-        return data() + size();
-    }
+    [[nodiscard]] auto end() const noexcept -> const_iterator { return std::span<T const>{data(), size()}.end(); }
 
     //! Check if the array is empty.
     [[nodiscard]] auto empty() const noexcept -> bool { return data_ == nullptr; }
