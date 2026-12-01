@@ -164,7 +164,7 @@ auto parse_show(ParserState &state) -> std::optional<Stm> {
                     state.mark_stms();
                     state.consume();
                 }
-                return StmShowSig{loc, sign, name, arity, value};
+                return StmShowSig{loc, name, sign, arity, value};
             }
             return StmShow{state.loc(), *std::move(term), {}};
         }
@@ -290,7 +290,7 @@ auto parse_defined(ParserState &state) -> std::optional<Stm> {
         // consume dot
         state.mark_stms();
         state.consume();
-        return StmDefined{loc, sign, name, *arity};
+        return StmDefined{loc, name, sign, *arity};
     }
     return std::nullopt;
 }
@@ -329,7 +329,7 @@ auto parse_project(ParserState &state) -> std::optional<Stm> {
             // consume dot
             state.mark_stms();
             state.consume();
-            return StmProjectSig{loc, sign, name, *arity};
+            return StmProjectSig{loc, name, sign, *arity};
         }
         return std::nullopt;
     }

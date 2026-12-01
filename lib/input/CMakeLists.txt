@@ -103,6 +103,7 @@ set(test-group
     "tests/program.cc"
     "tests/project.cc"
     "tests/project_anonymous.cc"
+    "tests/records.cc"
     "tests/rewrite_anonymous.cc"
     "tests/safety.cc"
     "tests/simplify.cc"

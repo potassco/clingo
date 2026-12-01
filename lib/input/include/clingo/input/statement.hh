@@ -138,7 +138,7 @@ class TheoryRGuardDefinition : public Expression<TheoryRGuardDefinition> {
   public:
     //! The record attributes.
     static constexpr auto attributes() {
-        return Util::Record::Attributes{a_ops = &TheoryRGuardDefinition::ops, a_term = &TheoryRGuardDefinition::term_};
+        return Util::Record::Attributes{a_ops = &TheoryRGuardDefinition::ops, a_term = &TheoryRGuardDefinition::term};
     }
     //! Construct a right guard definition.
     explicit TheoryRGuardDefinition(StringSpan ops, String term) : ops_{ops.begin(), ops.end()}, term_{term} {}
@@ -379,7 +379,7 @@ class StmShowSig : public Expression<StmShowSig> {
     }
 
     //! Construct a show signature statement.
-    explicit StmShowSig(Location loc, bool sign, String name, int arity, bool value)
+    explicit StmShowSig(Location loc, String name, bool sign, int arity, bool value)
         : loc_{loc}, name_{name}, arity_{arity}, sign_{sign}, value_{value} {}
 
     //! The location of the statement.
@@ -459,7 +459,7 @@ class StmProjectSig : public Expression<StmProjectSig> {
     }
 
     //! Construct a project signature statement.
-    explicit StmProjectSig(Location loc, bool sign, String name, int arity)
+    explicit StmProjectSig(Location loc, String name, bool sign, int arity)
         : loc_{loc}, sign_{sign}, name_{name}, arity_{arity} {}
 
     //! The location of the statement.
@@ -490,7 +490,7 @@ class StmDefined : public Expression<StmDefined> {
     }
 
     //! Construct a defined statement.
-    explicit StmDefined(Location loc, bool sign, String name, int arity)
+    explicit StmDefined(Location loc, String name, bool sign, int arity)
         : loc_{loc}, sign_{sign}, name_{name}, arity_{arity} {}
 
     //! The location of the statement.

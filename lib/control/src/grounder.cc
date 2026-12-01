@@ -453,7 +453,7 @@ void Grounder::show(Input::SharedSig const &sig) {
     auto prg = Input::UnprocessedProgram{};
     auto pos = Position{impl_->store->static_string("<cmd>"), 1, 1};
     auto loc = Location{pos, pos};
-    prg.add(*impl_->store, Input::StmShowSig{loc, get<2>(sig), *get<0>(sig), static_cast<int>(get<1>(sig)), true});
+    prg.add(*impl_->store, Input::StmShowSig{loc, *get<0>(sig), get<2>(sig), static_cast<int>(get<1>(sig)), true});
     impl_->prg.join(*impl_->log, *impl_->store, prg);
 }
 

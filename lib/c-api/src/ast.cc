@@ -814,9 +814,9 @@ template <int Tag> struct CtorOrder {
 
 // clang-format off
 ORDER(statement_optimize, A(location), A(optimize_type), A(elements))
-ORDER(statement_show_signature, A(location), A(sign), A(name), A(arity), A(value))
-ORDER(statement_project_signature, A(location), A(sign), A(name), A(arity))
-ORDER(statement_defined, A(location), A(sign), A(name), A(arity))
+ORDER(statement_show_signature, A(location), A(name), A(sign), A(arity), A(value))
+ORDER(statement_project_signature, A(location), A(name), A(sign), A(arity))
+ORDER(statement_defined, A(location), A(name), A(sign), A(arity))
 ORDER(statement_heuristic, A(location), A(atom), A(body), A(weight), A(priority), A(modifier))
 ORDER(statement_include, A(location), A(include_type), A(value))
 ORDER(statement_script, A(location), A(script_type), A(value))
