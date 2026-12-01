@@ -3,7 +3,7 @@
 namespace CppClingo::Input {
 
 // clang-format off
-// NOLINTBEGIN(cppcoreguidelines-macro-usage)
+// NOLINTBEGIN(cppcoreguidelines-macro-usage,bugprone-macro-parentheses)
 #define CLINGO_DEFINE_VARIANT(Name)                                                                                    \
     Name::Name(Name const &other) = default;                                                                           \
     Name::Name(Name &&other) noexcept = default;                                                                       \
@@ -13,7 +13,7 @@ namespace CppClingo::Input {
     auto Name::hash() const -> size_t { return Util::value_hash(base()); }                                             \
     auto operator==(Name const &a, Name const &b) -> bool { return a.base() == b.base(); }                             \
     auto operator<=>(Name const &a, Name const &b) -> std::strong_ordering { return a.base() <=> b.base(); }
-// NOLINTEND(cppcoreguidelines-macro-usage)
+// NOLINTEND(cppcoreguidelines-macro-usage,bugprone-macro-parentheses)
 // clang-format on
 
 CLINGO_DEFINE_VARIANT(Term)

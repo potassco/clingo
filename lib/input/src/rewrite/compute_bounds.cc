@@ -5,6 +5,7 @@
 
 #include <clingo/util/result.hh>
 #include <clingo/util/type_traits.hh>
+#include <span>
 #include <utility>
 
 namespace CppClingo::Input {
@@ -430,9 +431,11 @@ class ComputeBounds {
         -> std::pair<bool, decltype(Util::ResultVec{lits})> {
 
         auto res_lits = Util::ResultVec{lits};
+        // NOTE: a local view helps the static analyzer to see that both loops below iterate the same elements
+        auto view = std::span{lits};
 
         // add inequalities to solver
-        for (auto const &lit : lits) {
+        for (auto const &lit : view) {
             ExtractInequalities{slv}(lit);
         }
 
@@ -449,7 +452,7 @@ class ComputeBounds {
         BoundStateMap states;
         states.resize(dom.size());
         states.reserve(dom.size());
-        for (auto const &lit : lits) {
+        for (auto const &lit : view) {
             Lit const *slit = nullptr;
             if constexpr (std::is_same_v<typename Span::value_type, BdLit>) {
                 if (auto sblit = std::get_if<BdLitSimple>(&lit); sblit != nullptr) {

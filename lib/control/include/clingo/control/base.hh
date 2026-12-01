@@ -11,8 +11,6 @@
 
 #include <potassco/theory_data.h>
 
-#include <clasp/claspfwd.h>
-
 #include <cstddef>
 #include <functional>
 #include <stdexcept>

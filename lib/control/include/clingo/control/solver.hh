@@ -23,7 +23,6 @@
 
 #include <potassco/basic_types.h>
 
-#include <clasp/claspfwd.h>
 #include <clasp/util/misc_types.h>
 
 #include <cstdio>

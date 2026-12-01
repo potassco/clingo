@@ -482,7 +482,7 @@ TEST_CASE("c-api-lifetime") {
         clingo_control_t *ctl = nullptr;
         REQUIRE(clingo_control_new(lib, nullptr, 0, &ctl));
         clingo_lib_release(lib);
-        auto prg = std::string_view{"{ p(\"a long string\") }. #show r(\"another long string\") : p(_). #show p/1."};
+        auto prg = std::string_view{R"({ p("a long string") }. #show r("another long string") : p(_). #show p/1.)"};
         REQUIRE(clingo_control_parse_string(ctl, prg.data(), prg.size()));
         auto part = clingo_part_t{"base", 4, nullptr, 0};
         REQUIRE(clingo_control_ground(ctl, &part, 1, nullptr, nullptr));
@@ -513,7 +513,7 @@ TEST_CASE("c-api-import") {
         auto make = [](clingo_lib_t *lib) {
             auto args = std::vector<clingo_symbol_t>(4);
             auto id = clingo_symbol_t{};
-            REQUIRE(clingo_symbol_create_string(lib, "x", 1, &args[0]));
+            REQUIRE(clingo_symbol_create_string(lib, "x", 1, args.data()));
             REQUIRE(clingo_symbol_create_id(lib, "b", 1, true, &id));
             auto tup = std::array<clingo_symbol_t, 2>{clingo_symbol_create_number(1), id};
             REQUIRE(clingo_symbol_create_tuple(lib, tup.data(), tup.size(), &args[1]));
@@ -639,6 +639,7 @@ TEST_CASE("c-api-file-names") {
         // location, keeps the released library alive
         auto value = clingo_ast_value_t{};
         value.type = clingo_ast_value_type_location;
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access)
         value.location = loc;
         clingo_ast_t *ast = nullptr;
         REQUIRE(clingo_ast_construct(lib, clingo_ast_type_projection, &value, 1, &ast));

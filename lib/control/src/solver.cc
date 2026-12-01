@@ -1312,9 +1312,9 @@ auto Solver::solve(USolveEventHandler handler, PrgLitSpan assumptions, SolveMode
                 // NOLINTNEXTLINE
                 static_cast<ModelImpl *>(impl_->mdl_.get())->set_model(nullptr);
             }
-            // NOLINTNEXTLINE
-            return std::make_unique<SolveHandleImpl>(impl_->lock_, impl_->grd_.log(),
-                                                     static_cast<ModelImpl &>(*impl_->mdl_), mode, std::move(handler),
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
+            auto &mdl = static_cast<ModelImpl &>(*impl_->mdl_);
+            return std::make_unique<SolveHandleImpl>(impl_->lock_, impl_->grd_.log(), mdl, mode, std::move(handler),
                                                      [impl = impl_.get()] { impl->simplify_(); });
         }
     }

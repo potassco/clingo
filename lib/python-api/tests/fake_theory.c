@@ -1,4 +1,4 @@
-#if defined __EMSCRIPTEN__
+#ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #define FAKE_VISIBILITY_DEFAULT EMSCRIPTEN_KEEPALIVE
 #elif defined _WIN32 || defined __CYGWIN__
@@ -167,7 +167,7 @@ bool fake_theory_create(clingo_lib_t *lib, clingo_theory_t *theory) {
         return false;
     }
 
-    memset(theory, 0, sizeof(*theory));
+    *theory = (clingo_theory_t){0};
     theory->self = d;
     theory->destroy = fake_destroy;
     theory->lookup_symbol = fake_lookup_symbol;

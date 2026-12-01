@@ -49,7 +49,7 @@ TEST_CASE("immutable_array") {
 
     SECTION("access") {
         REQUIRE(empty.empty());
-        REQUIRE(empty.size() == 0);
+        REQUIRE(empty.size() == 0); // NOLINT(readability-container-size-empty)
         REQUIRE(empty.begin() == empty.end());
         REQUIRE(immutable_array<int>{std::vector<int>{}}.empty());
         REQUIRE(arr.size() == 3);
@@ -57,7 +57,7 @@ TEST_CASE("immutable_array") {
         REQUIRE(std::vector<int>(arr.begin(), arr.end()) == std::vector<int>{1, 2, 3});
     }
     SECTION("compare") {
-        REQUIRE(empty == immutable_array<int>{});
+        REQUIRE(empty == immutable_array<int>{}); // NOLINT(readability-container-size-empty)
         REQUIRE(arr == immutable_array<int>{1, 2, 3});
         REQUIRE(arr != empty);
         REQUIRE(empty < arr);
