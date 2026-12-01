@@ -1024,6 +1024,59 @@ class TestAST:
         stm = "a; b: c :- d: e."
         assert str(ast.parse_statement(self.lib, stm)) == stm
 
+    def test_print_roundtrip(self):
+        """
+        Test that printing and parsing statements preserves them.
+
+        The printer uses as few parentheses as possible. Hence, parsing the
+        printed statement yields the same AST unless the original statement
+        contains redundant parentheses, which are kept as tuples.
+        """
+        stms = [
+            "p((a,)).",
+            "p(()).",
+            "p(-(1)).",
+            "p(-X**2) :- q(X).",
+            "p((-X)**2) :- q(X).",
+            "p(X**Y**Z) :- q(X,Y,Z).",
+            "p((X**Y)**Z) :- q(X,Y,Z).",
+            "p(1-(2-3)).",
+            "p((1+2)*3).",
+            "p(X/Y\\Z) :- q(X,Y,Z).",
+            "p(X&Y?Z^W) :- q(X,Y,Z,W).",
+            "p(|X|) :- q(X).",
+            "p(~X) :- q(X).",
+            "-p(X) :- q(X).",
+            "p(f(1..2,3)).",
+            "p((1;2),(3,4)).",
+            'p("a\\"b\\\\c\\nd").',
+            'p(f"x{X}y{{z}}") :- q(X).',
+            "p(#inf;#sup).",
+            "p(a) :- not q, not not r, 1 < 2.",
+            "p(a) :- 1 < X < 3, q(X).",
+            ":- #count { X: q(X); Y: r(Y) } >= 2.",
+            ":- not #min { X: q(X) } != 2.",
+            "{ p(X): q(X); r } = 1.",
+            "#count { X: p(X): q(X) } = 1 :- s.",
+            "p(X): q(X); r(X): s(X) :- t(X).",
+            ":- q(X): r(X), s(X).",
+            "#show -p/2.",
+            "#external p(X): q(X). [true]",
+            "#heuristic p(X): q(X). [1@2, level]",
+            "#minimize { X@2,Y: q(X,Y) }.",
+            ":~ q(X). [X@1,X]",
+            "&a { (a,b); {a,b}; [a,b]; f(a) }.",
+        ]
+        for stm in stms:
+            parsed = ast.parse_statement(self.lib, stm)
+            printed = str(parsed)
+            assert ast.parse_statement(self.lib, printed) == parsed, stm
+        # redundant parentheses are dropped and added, which changes the AST
+        # but not the printed statement
+        for stm in ["p(--1).", "p(-(f(X))) :- q(X).", "&b(1) { 1 + 2, - 3: q } = 4."]:
+            printed = str(ast.parse_statement(self.lib, stm))
+            assert str(ast.parse_statement(self.lib, printed)) == printed, stm
+
     def test_rewrite(self):
         """
         Test rewriting of statements.
