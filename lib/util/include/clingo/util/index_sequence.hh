@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cstddef>
 #include <iterator>
+#include <span>
 #include <utility>
 
 namespace CppClingo::Util {
@@ -105,9 +106,14 @@ template <class T> class index_sequence {
     //! The run of the last access is cached to speed up nearby accesses.
     [[nodiscard]] auto operator[](size_t index) const -> T {
         assert(index < size() && last_ < values_.size());
-        auto l = last_ > 0 ? values_[last_ - 1].first : size_t{0};
-        auto r = values_[last_].first;
+        auto runs = std::span{values_.data(), values_.size()};
+        auto l = last_ > 0 ? runs[last_ - 1].first : size_t{0};
+        auto r = runs[last_].first;
         assert(l < r);
+        // NOTE: indices are typically accessed in order and hit the cached run
+        if (l <= index && index < r) [[likely]] {
+            return runs[last_].second + static_cast<T>(index - l);
+        }
         auto ib = index < l ? values_.begin() : values_.begin() + last_;
         auto ie = index < r ? values_.begin() + last_ + 1 : values_.end();
         auto it = std::upper_bound(ib, ie, index, [](auto const &a, auto const &b) { return a < b.first; });
