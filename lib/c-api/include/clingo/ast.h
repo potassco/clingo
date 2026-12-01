@@ -651,6 +651,10 @@ clingo_ast_rewrite_context_get_project_mode(clingo_ast_rewrite_context_t *contex
 
 //! Rewrite the given statement.
 //!
+//! The statement is checked like a parsed statement first. Invalid statements
+//! are reported via the logger of the library and the function fails with
+//! ::clingo_result_runtime.
+//!
 //! @note The returned statements have to be freed using clingo_ast_array_free().
 //!
 //! @param[in] context the context object
@@ -678,6 +682,10 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_program_new(clingo_lib_t *lib, clingo_prog
 //! @param[in] program the program object (may be NULL)
 CLINGO_VISIBILITY_DEFAULT void clingo_program_free(clingo_program_t *program);
 //! Adds a statement to the program.
+//!
+//! The statement is checked like a parsed statement. Invalid statements are
+//! reported via the logger of the library and the function fails with
+//! ::clingo_result_runtime.
 //!
 //! @param[in] program the target program
 //! @param[in] statement the statement to add

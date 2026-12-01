@@ -7,6 +7,7 @@
 
 #include <clingo/input/parser.hh>
 #include <clingo/input/rewrite.hh>
+#include <clingo/input/rewrite/check_syntax.hh>
 
 #include <clingo/input/rewrite/substitute.hh>
 
@@ -1558,6 +1559,10 @@ extern "C" auto clingo_ast_rewrite(clingo_ast_rewrite_context_t *context, clingo
         *result_size = 0;
         auto stms = StmVec{};
         auto stm = convert<Stm>(statement);
+        // NOTE: statements constructed via the API are not checked by the parser
+        if (!check_statement(lib->log, stm)) {
+            return fail_with(clingo_result_runtime, "invalid statement");
+        }
         rewrite(context->ctx, stm, stms);
         ASTVec res{stms.size()};
         int i = 0;
@@ -1601,7 +1606,12 @@ extern "C" void clingo_program_free(clingo_program_t *program) {
 extern "C" auto clingo_program_add(clingo_program_t *program, clingo_ast_t *statement) -> bool {
     CLINGO_TRY {
         require(not_null(program, statement));
-        program->program.add(*program->lib->store, convert<CppClingo::Input::Stm>(statement));
+        auto stm = convert<CppClingo::Input::Stm>(statement);
+        // NOTE: statements constructed via the API are not checked by the parser
+        if (!CppClingo::Input::check_statement(program->lib->log, stm)) {
+            return fail_with(clingo_result_runtime, "invalid statement");
+        }
+        program->program.add(*program->lib->store, std::move(stm));
     }
     CLINGO_CATCH;
 }

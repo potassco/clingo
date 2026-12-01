@@ -1082,6 +1082,24 @@ class TestAST:
             printed = str(ast.parse_statement(self.lib, stm))
             assert str(ast.parse_statement(self.lib, printed)) == printed, stm
 
+    def test_invalid_statement(self):
+        """
+        Test that constructed statements are checked like parsed ones.
+        """
+        messages = []
+        lib = Library(logger=lambda code, msg: messages.append(msg))
+        value = ast.parse_term(lib, "X")
+        stm = statements.StatementConst(
+            lib, value.location, "n", value, statements.Precedence.Default
+        )
+        with pytest.raises(RuntimeError, match="invalid statement"):
+            ast.Program(lib).add(stm)
+        assert any("variables not permitted" in msg for msg in messages)
+        messages.clear()
+        with pytest.raises(RuntimeError, match="invalid statement"):
+            list(ast.rewrite_statement(ast.RewriteContext(lib), stm))
+        assert any("variables not permitted" in msg for msg in messages)
+
     def test_rewrite(self):
         """
         Test rewriting of statements.
