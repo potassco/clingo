@@ -8,21 +8,26 @@ namespace CppClingo::Input {
 
 namespace {
 
-template <class C> auto check_true([[maybe_unused]] Logger &log, [[maybe_unused]] C const &expr) -> bool {
-    return true;
-}
+//! Accept any parsed expression.
+constexpr auto check_true = []([[maybe_unused]] Logger &log, [[maybe_unused]] auto const &expr) { return true; };
 
+//! Parse an expression that has to span the whole input and check it.
+//!
+//! NOTE: The expression is only checked once the whole input has been
+//! consumed to avoid diagnostics about partially parsed input.
 template <class P, class C>
 auto parse_expr(Parse::ParserState &state, Parse::Condition cond, P parse, C check)
     -> std::invoke_result_t<P, Parse::ParserState &> {
     auto lock = GCLock{state.store()};
     state.condition(cond);
     state.consume();
-    if (auto lit = std::invoke(parse, state); lit && std::invoke(check, state.log(), *lit)) {
+    if (auto res = std::invoke(parse, state)) {
         if (!state.branch(Parse::TokenType::end)) {
             return state.expected<std::nullopt>(Parse::TokenType::end);
         }
-        return lit;
+        if (std::invoke(check, state.log(), *res)) {
+            return res;
+        }
     }
     return std::nullopt;
 }
@@ -48,19 +53,17 @@ void Parser::init(std::string_view in, String file) {
 }
 
 auto Parser::parse_symbol() -> std::optional<SharedSymbol> {
-    return parse_expr(*impl_, Parse::Condition::normal, Parse::parse_symbol, check_true<SharedSymbol>);
+    return parse_expr(*impl_, Parse::Condition::normal, Parse::parse_symbol, check_true);
 }
 
 auto Parser::parse_const_def() -> std::optional<std::pair<SharedString, SharedSymbol>> {
-    return parse_expr(*impl_, Parse::Condition::normal, Parse::parse_const_def,
-                      check_true<std::pair<SharedString, SharedSymbol>>);
+    return parse_expr(*impl_, Parse::Condition::normal, Parse::parse_const_def, check_true);
 }
 
 auto Parser::parse_program_parts() -> std::optional<ProgramParamVec> {
     return parse_expr(
         *impl_, Parse::Condition::normal,
-        [](Parse::ParserState &state) { return Parse::parse_program_parts(state, Parse::TokenType::end); },
-        check_true<ProgramParamVec>);
+        [](Parse::ParserState &state) { return Parse::parse_program_parts(state, Parse::TokenType::end); }, check_true);
 }
 
 auto Parser::parse_term() -> std::optional<Term> {
@@ -68,7 +71,7 @@ auto Parser::parse_term() -> std::optional<Term> {
 }
 
 auto Parser::parse_theory_term() -> std::optional<TheoryTerm> {
-    return parse_expr(*impl_, Parse::Condition::theory, Parse::parse_theory_term, check_true<TheoryTerm>);
+    return parse_expr(*impl_, Parse::Condition::theory, Parse::parse_theory_term, check_true);
 }
 
 auto Parser::parse_literal() -> std::optional<Lit> {

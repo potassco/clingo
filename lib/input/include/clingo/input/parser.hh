@@ -13,6 +13,10 @@
 #include <clingo/core/symbol.hh>
 
 #include <istream>
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <utility>
 
 namespace CppClingo::Input {
 
@@ -73,8 +77,9 @@ class Parser {
     //! Scan statements.
     //!
     //! If no statement is returned, the end of input has been reached. The
-    //! Boolean indicates a parse error. Note that the functions tries to
-    //! recover from errors and might still be able to continue parsing.
+    //! Boolean is false if errors occurred since the last call. Note that the
+    //! function tries to recover from errors and might still be able to
+    //! continue parsing.
     auto scan() -> std::pair<std::optional<Stm>, bool>;
 
   private:
