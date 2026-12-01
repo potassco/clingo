@@ -15,6 +15,8 @@
 #include <clingo/util/hash.hh>
 #include <clingo/util/ordered_map.hh>
 
+#include <span>
+
 namespace CppClingo::Ground {
 
 //! @addtogroup ground_bdcondlit
@@ -91,10 +93,33 @@ struct StateCondLitElem {
     uint64_t premise_is_fact_ : 1;
 };
 
+//! Hash for the keys of conditional literal elements.
+//!
+//! A key consists of an atom index followed by the values of the local
+//! variables. The number of local variables is fixed.
+//!
+//! NOTE: The index is stored as the representation of a symbol, which is not
+//! a valid symbol and must not be hashed like one.
+class CondLitElemHash {
+  public:
+    //! Initialize with the size of the keys including the index.
+    explicit CondLitElemHash(size_t size) : size_{size} {}
+    //! Get the hash of the key.
+    auto operator()(Symbol const *key) const -> size_t {
+        auto syms = std::span{key, size_};
+        return Util::hash_combine(Util::value_hash(Symbol::to_rep(syms.front())), Util::value_hash(syms.subspan(1)));
+    }
+
+  private:
+    size_t size_;
+};
+
 //! A map from an atom + local variables to an element of a conditional literal.
 //!
-//! We can use here that the number of local variables is fixed.
-using MapElemCondLit = Util::ordered_map<Symbol const *, StateCondLitElem, Util::array_hash, Util::array_equal_to>;
+//! NOTE: Util::array_equal_to compares keys with Symbol's operator==, which
+//! only compares representations and never dereferences them. Unlike
+//! hashing, this is also valid for the atom index at the front of a key.
+using MapElemCondLit = Util::ordered_map<Symbol const *, StateCondLitElem, CondLitElemHash, Util::array_equal_to>;
 
 //! Capture (the state of) a conditional literal.
 //!
@@ -263,7 +288,7 @@ class StateCondLit : public State {
                  bool has_conclusion, bool sp_premise, bool domain)
         : local_{std::move(local)}, global_{std::move(global)}, mbr_{&mbr},
           atoms_{0, Util::array_hash{global_.size()}, Util::array_equal_to{global_.size()}},
-          elems_{0, Util::array_hash{local_.size() + 1}, Util::array_equal_to{local_.size() + 1}}, base_empty_{atoms_},
+          elems_{0, CondLitElemHash{local_.size() + 1}, Util::array_equal_to{local_.size() + 1}}, base_empty_{atoms_},
           base_premise_{elems_}, base_lit_{atoms_}, index_{index}, has_conclusion_{has_conclusion},
           sp_premise_{sp_premise}, domain_{domain} {
         temp_syms_.reserve(std::max(global_.size(), local_.size() + 1));

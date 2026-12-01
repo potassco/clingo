@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <cstddef>
 #include <cstring>
 #include <mutex>
 
@@ -299,6 +300,7 @@ template <class T> class RefCounted {
         return data_;
     }
     auto hash() const -> size_t { return hash_; }
+    static constexpr auto hash_offset() -> size_t { return offsetof(RefCounted, hash_); }
     void compute_hash(size_t n) {
         if constexpr (std::is_same_v<T, char>) {
             hash_ = std::hash<std::string_view>{}(std::string_view(data(), n));
@@ -325,6 +327,7 @@ template <class T> class RefCounted {
 };
 
 using SymbolArray = RefCounted<Symbol>;
+static_assert(SymbolArray::hash_offset() == SymbolRep::HASH_OFFSET);
 
 //! Compute the hash of a symbol array consisting of an optional head symbol followed by the given symbols.
 //!
@@ -432,6 +435,7 @@ class KeySymbolArray {
 };
 
 using CharArray = RefCounted<char>;
+static_assert(CharArray::hash_offset() == SymbolRep::HASH_OFFSET);
 
 //! A view of a string to look up keys without constructing them.
 class CharArrayView {

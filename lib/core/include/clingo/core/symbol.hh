@@ -290,6 +290,8 @@ constexpr auto EXT_TYPE_MASK = static_cast<uint64_t>((1 << EXT_TYPE_SIZE) - 1);
 constexpr uint64_t SMALL_NUM_MASK = 0xFFFFFFFF;
 //! The position of the value in the representation of small numbers.
 constexpr uint64_t SMALL_NUM_SHIFT = 32;
+//! The offset of the cached hash in the representations of strings, tuples, and functions.
+constexpr uint64_t HASH_OFFSET = sizeof(size_t);
 
 //! The types of symbols stored in the lower bits of their representation.
 // NOLINTNEXTLINE(performance-enum-size,cppcoreguidelines-use-enum-class)
@@ -355,7 +357,24 @@ class Symbol {
     [[nodiscard]] auto has_classical_sign() const -> bool;
 
     //! Compute the hash of the symbol.
-    [[nodiscard]] auto hash() const -> size_t { return CppClingo::Util::value_hash(rep_); }
+    //!
+    //! The hash depends only on the structure of the symbol and not on where
+    //! it is stored. Strings, tuples, and functions cache their structural
+    //! hash in their representation.
+    [[nodiscard]] auto hash() const -> size_t {
+        auto type = rep_ & SymbolRep::TYPE_MASK;
+        auto ptr = rep_ & ~SymbolRep::TYPE_MASK;
+        // NOTE: all types between REP_STR and REP_FUN store a hash
+        if (type - SymbolRep::REP_STR <= SymbolRep::REP_FUN - SymbolRep::REP_STR && ptr != 0) [[likely]] {
+            // NOTE: the cached hash is already mixed, the type distinguishes symbols sharing a representation
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
+            return *reinterpret_cast<size_t const *>(ptr + SymbolRep::HASH_OFFSET) ^ type;
+        }
+        if (type == SymbolRep::REP_BIGINT) {
+            return num().hash();
+        }
+        return CppClingo::Util::value_hash(rep_);
+    }
 
     //! Get the signature of the symbol.
     //!
