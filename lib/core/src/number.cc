@@ -1111,7 +1111,7 @@ auto operator<<(Util::OutputBuffer &out, Number const &num) -> Util::OutputBuffe
     } else {
         auto *z = repr_to_bigint(num.repr_);
         auto len = mp_int_string_len(&z->num, BASE);
-        auto target = out.reserve(len);
+        auto target = out.extend(len);
         handle_error(mp_int_to_string(&z->num, BASE, target.data(), static_cast<int>(len)));
         out.trim_zero(len);
     }
@@ -1124,7 +1124,7 @@ void append(Util::OutputBuffer &out, Number const &num, int base) {
     } else {
         auto *z = repr_to_bigint(num.repr_);
         auto len = mp_int_string_len(&z->num, base);
-        auto target = out.reserve(len);
+        auto target = out.extend(len);
         handle_error(mp_int_to_string(&z->num, base, target.data(), static_cast<int>(len)));
         out.trim_zero(len);
     }

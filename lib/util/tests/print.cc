@@ -1,0 +1,80 @@
+#include <clingo/util/print.hh>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstdio>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace CppClingo::Util::Test {
+
+// NOLINTBEGIN(readability-magic-numbers)
+
+TEST_CASE("output buffer", "[base]") {
+    auto out = OutputBuffer{};
+    SECTION("append") {
+        out << "a" << 'b' << std::string_view{"c"} << 42 << -7 << 1.5;
+        out.append(255, 16);
+        REQUIRE(out.view() == "abc42-71.5ff");
+        out.pop();
+        REQUIRE(out.view() == "abc42-71.5f");
+    }
+    SECTION("extend") {
+        out << "ab";
+        auto span = out.extend(2);
+        span[0] = 'c';
+        span[1] = 'd';
+        REQUIRE(out.view() == "abcd");
+    }
+    SECTION("release") {
+        out << "abc";
+        auto vec = out.release();
+        REQUIRE(vec == std::vector<char>{'a', 'b', 'c', '\0'});
+        REQUIRE(out.empty());
+    }
+    SECTION("fill and quote") {
+        out << fill(3, '-') << p_quoted("a\"b\n") << p_range(std::vector<int>{1, 2, 3});
+        REQUIRE(out.view() == R"(---"a\"b\n"1,2,3)");
+    }
+}
+
+TEST_CASE("output stream", "[base]") {
+    auto stream = OutputStream{nullptr};
+    SECTION("output is visible through the buffer") {
+        stream << "a" << 1 << ' ' << 2.5;
+        REQUIRE(stream.buffer().view() == "a1 2.5");
+    }
+    SECTION("large output") {
+        auto expected = std::string{};
+        for (int i = 0; i < 10000; ++i) {
+            stream << i << ' ';
+            expected += std::to_string(i);
+            expected += ' ';
+        }
+        REQUIRE(stream.buffer().view() == expected);
+    }
+    SECTION("output to a file") {
+        auto file = std::unique_ptr<FILE, decltype(&std::fclose)>{std::tmpfile(), &std::fclose};
+        REQUIRE(file != nullptr);
+        auto expected = std::string{};
+        {
+            auto fstream = OutputStream{file.get()};
+            for (int i = 0; i < 10000; ++i) {
+                fstream << i << '\n';
+                expected += std::to_string(i);
+                expected += '\n';
+            }
+            fstream.flush();
+            REQUIRE(fstream.buffer().empty());
+        }
+        REQUIRE(std::fseek(file.get(), 0, SEEK_SET) == 0);
+        auto content = std::string(expected.size() + 1, '\0');
+        content.resize(std::fread(content.data(), 1, content.size(), file.get()));
+        REQUIRE(content == expected);
+    }
+}
+
+// NOLINTEND(readability-magic-numbers)
+
+} // namespace CppClingo::Util::Test

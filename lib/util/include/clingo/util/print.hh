@@ -3,13 +3,18 @@
 #include <algorithm>
 #include <cassert>
 #include <charconv>
+#include <concepts>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <ostream>
 #include <span>
 #include <streambuf>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace CppClingo::Util {
@@ -43,9 +48,11 @@ class OutputBuffer {
         }
     }
 
-    //! Flush the buffer if it has a predefined minimum size.
+    //! Write the buffer to the file if it has a predefined minimum size.
     //!
-    //! This function is a noop if there is no associated file.
+    //! Unlike std::endl, this neither outputs a newline nor flushes the file.
+    //! It should be called at points where output may be written. This
+    //! function is a noop if there is no associated file.
     void endl() {
         constexpr auto n = 8192;
         if (out_ != nullptr && size_ > n) {
@@ -57,7 +64,7 @@ class OutputBuffer {
     //! Get the number of bytes currently stored in the buffer.
     [[nodiscard]] auto size() const -> size_t { return static_cast<size_t>(size_); }
 
-    //! Check if the buffer is currently emtpy.
+    //! Check if the buffer is currently empty.
     [[nodiscard]] auto empty() const -> bool { return size_ == 0; }
 
     //! Get a string view of the current buffer content.
@@ -84,6 +91,8 @@ class OutputBuffer {
     }
 
     //! Empty the buffer and return a vector with the previous content.
+    //!
+    //! The content in the vector is terminated by a null character.
     auto release() -> std::vector<char> {
         buf_.resize(size_);
         buf_.emplace_back('\0');
@@ -117,10 +126,18 @@ class OutputBuffer {
     void push_back(char c) { append(c); }
 
     //! Pop a char from the buffer.
-    void pop() { --size_; }
+    void pop() {
+        assert(size_ > 0);
+        --size_;
+    }
 
     //! Append an integral to the buffer.
-    template <std::integral T> void append(T num, int base = 10) { // NOLINT
+    //!
+    //! NOTE: Booleans are excluded because std::to_chars does not support them.
+    template <std::integral T>
+        requires(!std::same_as<T, bool>)
+    void append(T num, int base = 10) { // NOLINT(readability-magic-numbers)
+        // NOTE: enough room for any integer up to 128 bits in base 2
         constexpr auto n = 256;
         auto *end = ensure_(n);
         auto res = std::to_chars(end, limit_(), num, base);
@@ -129,14 +146,15 @@ class OutputBuffer {
 
     //! Append n bytes at the end of the buffer.
     //!
-    //! The returned span should be filled by the calling code.
-    auto reserve(std::ptrdiff_t n) -> std::span<char> {
+    //! Unlike reserve() of standard containers, this increases the size. The
+    //! returned span should be filled by the calling code.
+    auto extend(std::ptrdiff_t n) -> std::span<char> {
         auto *begin = ensure_(n);
         size_ += n;
         return {begin, std::next(begin, n)};
     }
 
-    //! Trim trailing zeros.
+    //! Remove everything from the first null character among the last len bytes.
     //!
     //! @note Workaround for mp_int_string_len providing too high length values.
     void trim_zero(std::ptrdiff_t len) {
@@ -148,7 +166,9 @@ class OutputBuffer {
     }
 
     //! Append the given integral to the buffer.
-    template <std::integral T> friend auto operator<<(OutputBuffer &out, T num) -> OutputBuffer & {
+    template <std::integral T>
+        requires(!std::same_as<T, bool>)
+    friend auto operator<<(OutputBuffer &out, T num) -> OutputBuffer & {
         out.append(num);
         return out;
     }
@@ -170,8 +190,9 @@ class OutputBuffer {
         static constexpr std::ptrdiff_t n = 32;
         auto *begin = out.ensure_(n);
         auto *end = std::next(begin, n);
-        auto [res, ec] = std::to_chars(begin, end, value);
-        out.size_ += std::distance(begin, res);
+        // NOTE: the shortest representation of a double always fits
+        auto res = std::to_chars(begin, end, value);
+        out.size_ += std::distance(begin, res.ptr);
         return out;
     }
 
@@ -184,14 +205,20 @@ class OutputBuffer {
   private:
     auto limit_() -> char * { return std::next(buf_.data(), static_cast<std::ptrdiff_t>(buf_.size())); }
 
+    //! Ensure that n more bytes fit and return a pointer to the end of the content.
     auto ensure_(std::ptrdiff_t n) -> char * {
-        auto m = size_ + n;
-        assert(n >= 0 && m >= 0);
-        if (buf_.size() < static_cast<size_t>(m)) {
-            buf_.reserve(2 * static_cast<size_t>(m));
-            buf_.resize(buf_.capacity());
+        assert(n >= 0);
+        // NOTE: the check is kept separate from growing so that it can be inlined
+        if (static_cast<size_t>(size_ + n) > buf_.size()) [[unlikely]] {
+            grow_(static_cast<size_t>(size_ + n));
         }
         return std::next(buf_.data(), size_);
+    }
+
+    //! Grow the buffer to hold at least m bytes.
+    void grow_(size_t m) {
+        buf_.reserve(2 * m);
+        buf_.resize(buf_.capacity());
     }
 
     std::vector<char> buf_;
@@ -282,6 +309,9 @@ template <class It, class F> PrintRange(It, It, char const *, F &&) -> PrintRang
 template <class F> class PrintFun {
   public:
     //! Construct the helper.
+    //!
+    //! NOTE: The tag prevents the forwarding constructor from taking over copy
+    //! construction.
     template <class A> PrintFun([[maybe_unused]] int tag, A &&fun) : fun_{std::forward<A>(fun)} {}
     //! Call the function while outputting.
     template <class Out> friend auto operator<<(Out &out, PrintFun x) -> Out & {
@@ -337,14 +367,14 @@ class PrintQuoted {
 
 } // namespace Detail
 
-//! Helper for iostreams to fill with a fixed number of characters.
+//! Helper to fill an output buffer with a fixed number of characters.
 class fill {
   public:
     //! The constructor.
     explicit fill(size_t n, char c = ' ') : n_{n}, c_{c} {}
     //! Operator to print the fill helper.
     friend auto operator<<(CppClingo::Util::OutputBuffer &out, fill const &x) -> CppClingo::Util::OutputBuffer & {
-        std::ranges::fill(out.reserve(static_cast<std::ptrdiff_t>(x.n_)), x.c_);
+        std::ranges::fill(out.extend(static_cast<std::ptrdiff_t>(x.n_)), x.c_);
         return out;
     }
 

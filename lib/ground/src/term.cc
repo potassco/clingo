@@ -243,7 +243,7 @@ auto insert_sep(Util::OutputBuffer &tmp, size_t start, char sep, FormatSpec::Typ
         return;
     }
     auto seps = (digits - 1) / width;
-    tmp.reserve(static_cast<ptrdiff_t>(seps));
+    tmp.extend(static_cast<ptrdiff_t>(seps));
 
     auto span = tmp.span();
     auto jt = span.rbegin();
@@ -259,7 +259,7 @@ auto insert_sep(Util::OutputBuffer &tmp, size_t start, char sep, FormatSpec::Typ
 
 auto insert_prefix(Util::OutputBuffer &buf, size_t &start, std::string_view prefix) {
     size_t digits = buf.size() - start;
-    buf.reserve(std::ssize(prefix));
+    buf.extend(std::ssize(prefix));
     auto span = buf.span();
     auto num = span.subspan(start, digits);
     std::ranges::copy_backward(num, buf.span().end());
@@ -433,7 +433,7 @@ auto TermFormatString::do_eval(EvalContext const &ctx) const -> std::optional<Sy
                             auto padding =
                                 static_cast<ptrdiff_t>(tmp_.size() < spec.width ? spec.width - tmp_.size() : 0);
                             auto digits = tmp_.size() - start;
-                            tmp_.reserve(padding);
+                            tmp_.extend(padding);
                             auto span = tmp_.span();
                             std::ranges::copy_backward(span.subspan(start, digits), span.end());
                             std::ranges::fill(span.subspan(start, padding), spec.fill.value_or(' '));

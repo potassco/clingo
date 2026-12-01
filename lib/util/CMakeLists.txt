@@ -34,6 +34,7 @@ set(test-group
     "tests/immutable_value.cc"
     "tests/index_sequence.cc"
     "tests/interval_set.cc"
+    "tests/print.cc"
     "tests/record.cc"
     "tests/result.cc"
     "tests/small_vector.cc")
