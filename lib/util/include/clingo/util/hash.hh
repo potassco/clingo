@@ -48,7 +48,10 @@ concept value_pointer = !has_hash<T> && !std::ranges::range<T> && requires(T con
 
 } // namespace Detail
 
-//! Perturb the given seed.
+//! Mix the bits of the given hash.
+//!
+//! This should be applied to poorly distributed hashes, like the ones
+//! std::hash computes for integers and pointers.
 inline auto hash_mix(size_t h) -> size_t;
 
 //! Combine the given hashes.
@@ -195,20 +198,23 @@ inline auto hash_combine(size_t a) -> size_t {
 }
 
 inline auto hash_combine(size_t seed, size_t h) -> size_t {
+    // NOTE: This is the block step of MurmurHash3. The new hash is mixed
+    // before it is added to the seed, so that also poorly distributed hashes
+    // affect all bits of the result.
     // NOLINTBEGIN
     if constexpr (sizeof(size_t) == sizeof(uint64_t)) {
-        seed *= 0x87c37b91114253d5;
-        seed = std::rotr(seed, 31);
-        seed *= 0x4cf5ad432745937f;
+        h *= 0x87c37b91114253d5;
+        h = std::rotl(h, 31);
+        h *= 0x4cf5ad432745937f;
         seed ^= h;
-        seed = std::rotr(seed, 27);
+        seed = std::rotl(seed, 27);
         seed = (seed * 5) + 0x52dce729;
     } else {
-        seed *= 0xcc9e2d51;
-        seed = std::rotr(seed, 17);
-        seed *= 0x1b873593;
+        h *= 0xcc9e2d51;
+        h = std::rotl(h, 15);
+        h *= 0x1b873593;
         seed ^= h;
-        seed = std::rotr(seed, 19);
+        seed = std::rotl(seed, 13);
         seed = (seed * 5) + 0xe6546b64;
     }
     return seed;
@@ -222,6 +228,8 @@ template <class... T> auto hash_combine(size_t a, size_t b, T... c) -> size_t {
 } // namespace Detail
 
 inline auto hash_mix(size_t h) -> size_t {
+    // NOTE: This is the finalization step of MurmurHash3 (fmix64 and fmix32),
+    // which makes every input bit affect every output bit.
     // NOLINTBEGIN
     if constexpr (sizeof(size_t) == sizeof(uint64_t)) {
         h ^= h >> 33;
