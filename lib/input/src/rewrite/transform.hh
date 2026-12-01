@@ -5,14 +5,13 @@
 
 #include <clingo/input/program.hh>
 
-#include <clingo/util/algorithm.hh>
 #include <clingo/util/immutable_value.hh>
 #include <clingo/util/optional.hh>
+#include <clingo/util/result.hh>
 
 #include <optional>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 namespace CppClingo::Input {
 
@@ -88,19 +87,11 @@ class Transformer {
     //! Transform an array.
     template <class U>
     [[nodiscard]] auto transform(Util::immutable_array<U> const &vec) const -> std::optional<Util::immutable_array<U>> {
-        size_t n = 0;
-        std::optional<std::vector<std::remove_const_t<U>>> ret;
+        auto res = Util::ResultVec{vec};
         for (auto const &elem : vec) {
-            auto transformed = transform(elem);
-            if (transformed && !ret.has_value()) {
-                ret = Util::copy_prefix(vec, n);
-            }
-            if (ret.has_value()) {
-                ret->emplace_back(std::move(transformed).value_or(elem));
-            }
-            ++n;
+            res.update(transform(elem));
         }
-        return ret;
+        return std::move(res).as_optional();
     }
 
     //! Transform the given attributes of a record.
@@ -109,7 +100,7 @@ class Transformer {
             auto args =
                 std::make_tuple(std::optional<std::decay_t<decltype(expr.template get_value<Attr::tag>())>>{}...);
             ((std::get<Indices>(args) = transform(expr.template get_value<Attr::tag>())), ...);
-            return expr.rewrite((attrs = std::move(get<Indices>(args)))...);
+            return expr.rewrite((attrs = std::move(std::get<Indices>(args)))...);
         }(std::index_sequence_for<Attr...>());
     }
 

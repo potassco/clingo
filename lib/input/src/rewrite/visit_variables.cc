@@ -32,8 +32,6 @@ class VisitVariables final : public Visitor {
 
     // aggregate
 
-    void do_visit(SetAggregateElement const &elem) const override { visit(elem.lit(), elem.cond()); }
-
     template <bool HasSign> void visit_set_aggregate(SetAggregate<HasSign> const &lit) const {
         if (ctx == VariableContext::all) {
             visit(lit.elems());

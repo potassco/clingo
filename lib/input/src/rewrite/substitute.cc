@@ -2,6 +2,7 @@
 #include "visit.hh"
 
 #include <clingo/input/rewrite/analyze.hh>
+#include <clingo/input/rewrite/evaluate.hh>
 #include <clingo/input/rewrite/simplify.hh>
 #include <clingo/input/rewrite/substitute.hh>
 #include <clingo/input/rewrite/visit_variables.hh>
@@ -12,9 +13,21 @@ namespace CppClingo::Input {
 
 namespace {
 
+//! Check if the function term is an identifier.
+[[nodiscard]] auto is_identifier(TermFunction const &fun) -> bool {
+    return !fun.external() && fun.pool().size() == 1 && fun.pool().front().elems().empty();
+}
+
+//! Check if the term is a possibly classically negated identifier.
+//!
+//! Such terms are atoms when used as literals and must not be replaced by
+//! parameters or constants.
 [[nodiscard]] auto is_identifier(Term const &term) -> bool {
+    if (auto const *un = std::get_if<TermUnary>(&term); un != nullptr && un->op() == UnaryOperator::minus) {
+        return is_identifier(*un->rhs());
+    }
     if (auto const *fun = std::get_if<TermFunction>(&term); fun != nullptr) {
-        return !fun->external() && fun->pool().size() == 1 && fun->pool().front().elems().empty();
+        return is_identifier(*fun);
     }
     if (auto const *sym = std::get_if<TermSymbol>(&term); sym != nullptr) {
         return sym->value().type() == SymbolType::function && sym->value().args().empty();
@@ -87,43 +100,43 @@ class MapParams final : public Transformer {
         return TermArrayType{std::move(tuple)};
     }
 
+    //! Negate a term/theory term.
+    template <bool plain_term>
+    [[nodiscard]] auto negate(Location const &loc, std::conditional_t<plain_term, Term, TheoryTerm> term) const
+        -> std::conditional_t<plain_term, Term, TheoryTerm> {
+        if constexpr (plain_term) {
+            return TermUnary{loc, UnaryOperator::minus, std::move(term)};
+        } else {
+            return TheoryTermFunction{loc, ctx_->store().string_ref("-"), Util::make_vec<TheoryTerm>(std::move(term))};
+        }
+    }
+
     //! Transform a symbol into a term/theory term.
     template <bool plain_term>
     [[nodiscard]] auto map_symbol(Location const &loc, Symbol const &sym) const
         -> std::optional<std::variant<std::conditional_t<plain_term, Term, TheoryTerm>, Symbol>> {
         using TermType = std::conditional_t<plain_term, Term, TheoryTerm>;
+        using TermSymbolType = std::conditional_t<plain_term, TermSymbol, TheoryTermSymbol>;
         using TermVariableType = std::conditional_t<plain_term, TermVariable, TheoryTermVariable>;
         switch (sym.type()) {
             case SymbolType::function: {
                 if (sym.args().empty()) {
                     if (auto param = ctx_->is_param(sym.name()); param) {
-                        return TermVariableType{loc, var(param.value())};
+                        auto ret = TermType{TermVariableType{loc, var(param.value())}};
+                        if (sym.has_sign()) {
+                            return negate<plain_term>(loc, std::move(ret));
+                        }
+                        return ret;
                     }
                     if (auto value = ctx_->is_const(sym.name()); value) {
-                        if (sym.has_sign()) {
-                            switch (sym.type()) {
-                                case SymbolType::function: {
-                                    return value->flip_classical_sign();
-                                }
-                                case SymbolType::number: {
-                                    return ctx_->store().num_ref(-value->num());
-                                }
-                                case SymbolType::inf:
-                                case SymbolType::sup:
-                                case SymbolType::string:
-                                case SymbolType::tuple: {
-                                    break;
-                                }
-                            }
-                            if constexpr (plain_term) {
-                                // NOTE: this will evaluated as empty pool later
-                                return TermUnary{loc, UnaryOperator::minus, TermSymbol{loc, *value}};
-                            } else {
-                                return TheoryTermFunction{loc, ctx_->store().string_ref("-"),
-                                                          Util::make_vec<TheoryTerm>(TheoryTermSymbol{loc, *value})};
-                            }
+                        if (!sym.has_sign()) {
+                            return *value;
                         }
-                        return *value;
+                        if (auto res = evaluate(ctx_->store(), UnaryOperator::minus, *value); res) {
+                            return *res;
+                        }
+                        // NOTE: plain terms are evaluated as an empty pool later
+                        return negate<plain_term>(loc, TermSymbolType{loc, *value});
                     }
                     break;
                 }
@@ -142,7 +155,7 @@ class MapParams final : public Transformer {
                                         false,
                                     }};
                                     if (sym.has_sign()) {
-                                        ret = TermUnary{loc, UnaryOperator::minus, std::move(ret)};
+                                        return negate<plain_term>(loc, std::move(ret));
                                     }
                                     return ret;
                                 }
@@ -150,8 +163,7 @@ class MapParams final : public Transformer {
                                 if constexpr (std::is_same_v<T, TheoryTermArray>) {
                                     auto ret = TheoryTerm{TheoryTermFunction{loc, sym.name(), {std::move(tuple)}}};
                                     if (sym.has_sign()) {
-                                        ret = TheoryTermFunction{loc, ctx_->store().string_ref("-"),
-                                                                 Util::make_vec<TheoryTerm>(std::move(ret))};
+                                        return negate<plain_term>(loc, std::move(ret));
                                     }
                                     return ret;
                                 }
@@ -216,7 +228,7 @@ class MapParams final : public Transformer {
         if (term.pool().size() != 1) {
             throw std::runtime_error("unpool has to be called before substituting parameters");
         }
-        if (!term.pool().front().elems().empty() || term.external()) {
+        if (!is_identifier(term)) {
             return rewrite(term, a_pool);
         }
         if (auto param = ctx_->is_param(term.name()); param) {
@@ -329,8 +341,10 @@ class UnmapParams final : public Transformer {
 
     // theory
 
-    [[nodiscard]] auto do_transform([[maybe_unused]] TheoryTerm const &term) const
-        -> std::optional<TheoryTerm> override {
+    [[nodiscard]] auto do_transform(TheoryTermVariable const &term) const -> std::optional<TheoryTerm> override {
+        if (auto it = map_->find(term.name()); it != map_->end()) {
+            return TheoryTermSymbol{term.loc(), store_->fun_ref(*it.value(), {}, false)};
+        }
         return std::nullopt;
     }
 
@@ -379,7 +393,7 @@ class Collect final : public Visitor {
         if (term.pool().size() != 1) {
             throw std::runtime_error("unpool has to be called before substituting parameters");
         }
-        if (term.pool().front().elems().empty() && !term.external()) {
+        if (is_identifier(term)) {
             ids_->emplace(term.name());
         } else {
             visit(term.pool());
@@ -443,8 +457,8 @@ class AssignmentSubstituter final : public Transformer {
 
 class AssignmentRemover final : public Transformer {
   public:
-    explicit AssignmentRemover(Util::unordered_map<String, Term> &rep, StringSet *blocked = nullptr)
-        : blocked_{blocked}, rep_{&rep} {}
+    explicit AssignmentRemover(Util::unordered_map<String, Term> &rep, StringSet const &blocked)
+        : blocked_{&blocked}, rep_{&rep} {}
 
   private:
     using Transformer::do_transform;
@@ -503,7 +517,7 @@ class AssignmentRemover final : public Transformer {
     }
 
     [[nodiscard]] auto check(String name, Term const &rhs) const -> bool {
-        bool status = !rep_->contains(name) && (blocked_ == nullptr || !blocked_->contains(name));
+        bool status = !rep_->contains(name) && !blocked_->contains(name);
         auto visit = [&, this](auto const &term) {
             if (status) {
                 visit_variables(term, [&, this]([[maybe_unused]] auto const &loc, String var) {
@@ -519,7 +533,7 @@ class AssignmentRemover final : public Transformer {
         }
         return status;
     }
-    StringSet *blocked_;
+    StringSet const *blocked_;
     Util::unordered_map<String, Term> *rep_;
 };
 
@@ -544,22 +558,28 @@ class BlockedTheoryVars final : public Visitor {
     StringSet *vars_;
 };
 
+//! Remove assignments from the given expression and substitute the assigned
+//! variables.
+template <class T> auto remove_assignments(T const &x, StringSet const &blocked) -> std::optional<T> {
+    Util::unordered_map<String, Term> rep;
+    if (auto rem = AssignmentRemover{rep, blocked}.transform(x)) {
+        if (auto sub = AssignmentSubstituter{rep}.transform(*rem)) {
+            return sub;
+        }
+        return rem;
+    }
+    return std::nullopt;
+}
+
 class LocalRemover final : public Transformer {
   public:
-    explicit LocalRemover(StringSet &blocked) : blocked_{&blocked} {}
+    explicit LocalRemover(StringSet const &blocked) : blocked_{&blocked} {}
 
   private:
     using Transformer::do_transform;
 
     template <class T> [[nodiscard]] auto remove_local(T const &elem) const -> std::optional<T> {
-        Util::unordered_map<String, Term> rep;
-        if (auto elems_rem = AssignmentRemover{rep, blocked_}.transform(elem)) {
-            if (auto elems_sub = AssignmentSubstituter{rep}.transform(*elems_rem)) {
-                return elems_sub;
-            }
-            return elems_rem;
-        }
-        return std::nullopt;
+        return remove_assignments(elem, *blocked_);
     }
 
     [[nodiscard]] auto do_transform(HdLitDisjunctionElement const &elem) const
@@ -587,7 +607,6 @@ class LocalRemover final : public Transformer {
     }
 
     [[nodiscard]] auto do_transform(TheoryElement const &elem) const -> std::optional<TheoryElement> override {
-        Util::unordered_map<String, Term> rep;
         // NOTE: protect theory term variables because they cannot be
         // substituted by arbitrary terms
         auto blocked = *blocked_;
@@ -595,46 +614,28 @@ class LocalRemover final : public Transformer {
             visit_variables(term,
                             [&]([[maybe_unused]] Location const &loc, String const &var) { blocked.emplace(var); });
         }
-        if (auto elems_rem = AssignmentRemover{rep, &blocked}.transform(elem)) {
-            if (auto elems_sub = AssignmentSubstituter{rep}.transform(*elems_rem)) {
-                return elems_sub;
-            }
-            return elems_rem;
-        }
-        return std::nullopt;
+        return remove_assignments(elem, blocked);
     }
 
-    StringSet *blocked_;
+    StringSet const *blocked_;
 };
 
 auto substitute_one(RewriteContext &ctx, Stm const &stm) -> SimplifyResult<Stm> {
-    auto res_sub = std::optional<Stm>{};
-    Util::unordered_map<String, Term> rep;
     // NOTE: protect theory term variables because they cannot be
     // substituted by arbitrary terms
     StringSet blocked;
     BlockedTheoryVars{blocked}.visit(stm);
-    if (auto rem = AssignmentRemover{rep, &blocked}.transform(stm)) {
-        if (auto sub = AssignmentSubstituter{rep}.transform(*rem)) {
-            res_sub = std::move(sub);
-        } else {
-            res_sub = std::move(rem);
-        }
-        // Note that it might happen in (constructed) statements that a global
-        // variable becomes local during rewriting. Such statements are discarded
-        // here.
-        if (res_sub && !check_global(ctx.logger(), select_variables(stm, VariableContext::global), *res_sub)) {
+    auto res_sub = remove_assignments(stm, blocked);
+    if (res_sub) {
+        // NOTE: it might happen in (constructed) statements that a global
+        // variable becomes local during rewriting. Such statements are
+        // reported as errors here.
+        if (!check_global(ctx.logger(), select_variables(stm, VariableContext::global), *res_sub)) {
             ctx.set_error();
         }
     } else {
         VariableSet global = select_variables(stm, VariableContext::global);
-        if (auto rem = LocalRemover{global}.transform(stm)) {
-            if (auto sub = AssignmentSubstituter{rep}.transform(*rem)) {
-                res_sub = std::move(sub);
-            } else {
-                res_sub = std::move(rem);
-            }
-        }
+        res_sub = LocalRemover{global}.transform(stm);
     }
     auto res_smp = SimplifyResult<Stm>{TruthValue::unknown};
     if (res_sub) {

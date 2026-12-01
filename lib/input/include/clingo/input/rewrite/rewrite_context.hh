@@ -44,7 +44,7 @@ class TheoryTermParser {
     auto parse(Logger &log, TheoryTermUnparsed const &term) const -> TheoryTerm;
 
     //! Check if there was a parse error.
-    [[nodiscard]] auto has_error() const { return has_error_; }
+    [[nodiscard]] auto has_error() const -> bool { return has_error_; }
 
   private:
     using Table = Util::unordered_map<std::pair<SharedString, Arity>, std::pair<int, Associativity>>;
@@ -98,7 +98,7 @@ class TheoryAtomParser {
 //! A vector of term pairs where the second has been substituted by the first in some other term.
 using AuxTermVec = std::vector<std::pair<Term, Term>>;
 
-//! Map from identifiers to constants.
+//! The parameters of a program part (their index is their position).
 using ParamMap = Util::ordered_set<SharedString>;
 
 //! Helper to pass arguments to rewrite functions.
@@ -107,12 +107,7 @@ class RewriteContext {
     //! Helper to pop auxiliary variable assignments.
     struct pop_ {
         //! Pop the last variable term map pushed.
-        void operator()(RewriteContext *ctx) const {
-            if (ctx != nullptr) {
-                ctx->pop();
-                ctx = nullptr;
-            }
-        }
+        void operator()(RewriteContext *ctx) const { ctx->pop(); }
     };
     //! Helper to pop auxiliary variable assignments.
     using Guard = std::unique_ptr<RewriteContext, pop_>;
@@ -130,7 +125,7 @@ class RewriteContext {
     }
     //! Get the logger.
     [[nodiscard]] auto logger() const -> Logger & { return log_; }
-    //! Get the logger.
+    //! Get the rewrite options.
     [[nodiscard]] auto options() const -> RewriteOptions const & { return opts_; }
     //! Get the parser.
     [[nodiscard]] auto parser() const -> TheoryAtomParser const & { return parser_; }

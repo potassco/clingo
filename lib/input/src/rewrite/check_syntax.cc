@@ -26,13 +26,14 @@ struct CheckSyntax {
     // expressions that can be ignored
 
     template <class T> auto operator()([[maybe_unused]] T const &x) const -> bool {
-        static_assert(Util::is_among<T, StmScript, StmInclude, StmProgram, StmComment, StmShowNothing, StmShowSig,
-                                     StmTheory, StmDefined, StmParts, StmProjectSig>);
+        static_assert(
+            Util::is_among<T, StmScript, StmInclude, StmProgram, StmComment, StmShowNothing, StmShowSig, StmTheory,
+                           StmDefined, StmParts, StmProjectSig, TheoryTermSymbol, TheoryTermVariable>);
         return true;
     }
 
     template <class T> auto operator()([[maybe_unused]] T const &x, [[maybe_unused]] SyntaxCheck check) const -> bool {
-        static_assert(Util::is_among<T, LitBool, TheoryTerm, TermSymbol, FormatFieldLiteral>);
+        static_assert(Util::is_among<T, LitBool, TermSymbol, FormatFieldLiteral>);
         return true;
     }
 
@@ -113,7 +114,8 @@ struct CheckSyntax {
             CLINGO_REPORT_LOC(*log_, error, term.loc()) << "pools not permitted in this context";
             return false;
         }
-        return std::ranges::all_of(term.pool(), [this](auto const &term) { return operator()(term); });
+        check &= SyntaxCheck::is_const;
+        return std::ranges::all_of(term.pool(), [this, check](auto const &term) { return operator()(term, check); });
     }
 
     auto operator()(TermUnary const &term, SyntaxCheck check) const -> bool {
@@ -130,11 +132,30 @@ struct CheckSyntax {
         return operator()(*term.rhs(), check);
     }
 
-    auto operator()(TermBinary const &term, [[maybe_unused]] SyntaxCheck check) const -> bool {
-        return operator()(*term.lhs()) && operator()(*term.rhs());
+    auto operator()(TermBinary const &term, SyntaxCheck check) const -> bool {
+        check &= SyntaxCheck::is_const;
+        return operator()(*term.lhs(), check) && operator()(*term.rhs(), check);
     }
 
     // theory terms
+
+    auto operator()(TheoryTerm const &term) const -> bool { return std::visit(*this, term); }
+
+    auto operator()(TheoryTermTuple const &term) const -> bool { return std::ranges::all_of(term.elems(), *this); }
+
+    auto operator()(TheoryTermFunction const &term) const -> bool { return std::ranges::all_of(term.args(), *this); }
+
+    auto operator()(TheoryTermUnparsed const &term) const -> bool {
+        // NOTE: the parser only creates non-empty sequences with operators
+        // between consecutive terms but the API permits arbitrary ones
+        auto const &elems = term.elems();
+        if (elems.empty() ||
+            std::any_of(elems.begin() + 1, elems.end(), [](auto const &elem) { return elem.ops().empty(); })) {
+            CLINGO_REPORT_LOC(*log_, error, term.loc()) << "invalid unparsed theory term";
+            return false;
+        }
+        return std::ranges::all_of(elems, [this](auto const &elem) { return operator()(elem.term()); });
+    }
 
     // literals
 
@@ -197,7 +218,11 @@ struct CheckSyntax {
 
     template <bool HasSign> auto operator()(TheoryAtom<HasSign> const &atom) const -> bool {
         return operator()(atom.name()) &&
-               std::ranges::all_of(atom.elems(), [this](auto const &elem) { return this->operator()(elem.cond()); });
+               std::ranges::all_of(atom.elems(),
+                                   [this](auto const &elem) {
+                                       return std::ranges::all_of(elem.tuple(), *this) && this->operator()(elem.cond());
+                                   }) &&
+               (!atom.rhs() || operator()(atom.rhs()->term()));
     }
 
     // head literal

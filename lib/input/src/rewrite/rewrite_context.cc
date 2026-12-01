@@ -30,9 +30,10 @@ class ParseTheoryTerm final : public Transformer {
     }
 
     [[nodiscard]] auto do_transform(TheoryTermUnparsed const &term) const -> std::optional<TheoryTerm> override {
-        auto res = parser_->parse(*log_, term);
-        auto ret = transform(res);
-        return ret ? std::move(ret) : std::make_optional(std::move(res));
+        // NOTE: nested terms are parsed first so that the operators in the
+        // parsed term are not checked again
+        auto res = rewrite(term, a_elems);
+        return parser_->parse(*log_, res ? *res : term);
     }
 
     Logger *log_;
@@ -133,9 +134,11 @@ void TheoryTermParser::reduce_() const {
 }
 
 void TheoryAtomParser::add_theory(Logger &log, StmTheory const &stm) {
+    // NOTE: term parsers of earlier theory statements precede the ones added here
+    auto offset = term_parsers_.size();
     Util::ordered_set<String> term_defs;
     term_defs.reserve(stm.term_defs().size());
-    term_parsers_.reserve(stm.term_defs().size());
+    term_parsers_.reserve(offset + stm.term_defs().size());
     for (auto const &term_def : stm.term_defs()) {
         if (term_defs.insert(term_def.name()).second) {
             term_parsers_.emplace_back();
@@ -153,7 +156,7 @@ void TheoryAtomParser::add_theory(Logger &log, StmTheory const &stm) {
         if (auto const &rhs = atom_def.rhs(); rhs) {
             if (auto it = term_defs.find(rhs->term()); it != term_defs.end()) {
                 guard.emplace(SharedStringSet(rhs->ops().begin(), rhs->ops().end()),
-                              std::distance(term_defs.begin(), it));
+                              offset + std::distance(term_defs.begin(), it));
             } else {
                 CLINGO_REPORT_LOC(log, error, atom_def.loc()) << "term definition not found `" << rhs->term() << "`";
                 has_error_ = true;
@@ -162,7 +165,7 @@ void TheoryAtomParser::add_theory(Logger &log, StmTheory const &stm) {
         if (auto it = term_defs.find(atom_def.term()); it != term_defs.end()) {
             if (!atom_table_
                      .try_emplace(std::pair{atom_def.name(), static_cast<size_t>(atom_def.arity())}, atom_def.type(),
-                                  std::distance(term_defs.begin(), it), std::move(guard))
+                                  offset + std::distance(term_defs.begin(), it), std::move(guard))
                      .second) {
                 CLINGO_REPORT_LOC(log, error, atom_def.loc())
                     << "duplicate atom definition `" << atom_def.name() << "/" << atom_def.arity() << "`";
@@ -177,11 +180,10 @@ void TheoryAtomParser::add_theory(Logger &log, StmTheory const &stm) {
 
 //! Parse the given theory atom.
 template <bool has_sign>
-auto TheoryAtomParser::parse(Logger &log, TheoryAtom<has_sign> const &atom, bool fact) const
+auto TheoryAtomParser::parse(Logger &log, TheoryAtom<has_sign> const &atom, [[maybe_unused]] bool fact) const
     -> std::optional<TheoryAtom<has_sign>> {
     // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
     auto [name, arity, sign] = signature(atom.name()).value();
-    static_cast<void>(fact);
     if (sign) {
         throw std::runtime_error("invalid theory atom");
     }

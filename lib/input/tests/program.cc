@@ -25,6 +25,32 @@ auto rewrite_program(std::vector<char const *> const &stms) -> SV {
     return ret;
 }
 
+//! Parse and rewrite the given statements returning the reported messages.
+auto rewrite_messages(std::vector<char const *> const &stms) -> SV {
+    ParseHelper ph;
+    UnprocessedProgram upr;
+    for (auto const *str : stms) {
+        if (auto stm = ph.statement(str); stm) {
+            upr.add(ph.store(), *stm);
+        }
+    }
+    Program prg{RewriteOptions{}};
+    auto failed = false;
+    try {
+        prg.join(ph.logger(), ph.store(), upr);
+    } catch (rewrite_error const &) {
+        failed = true;
+    }
+    SV ret;
+    for (auto const &[code, msg] : ph.messages()) {
+        ret.emplace_back(msg);
+    }
+    if (failed) {
+        ret.emplace_back("rewriting failed");
+    }
+    return ret;
+}
+
 } // namespace
 
 TEST_CASE("rewrite_program") {
@@ -43,6 +69,44 @@ TEST_CASE("rewrite_program") {
     REQUIRE(
         rewrite_program({"#theory x { t { + : 0, binary, left }; &a/0: t, any }.", "&a{ x+y+z }."}) ==
         SV{"#theory x {\n  t { + : 0, binary, left };\n  &a/0: t, any\n}.", "#program base.", "&a { ((x + y) + z) }."});
+}
+
+TEST_CASE("rewrite_negated_params") {
+    // negated parameters and constants in facts
+    REQUIRE(rewrite_program({"#const c = 3.", "#const d = f.", "#const e = \"s\".", "#program p(n).", "a(-n).",
+                             "b(f(-n)).", "c(-c).", "d(-d).", "e(-e)."}) ==
+            SV{"#const c=3. [default]", "#const d=f. [default]", "#const e=\"s\". [default]", "#program p(n).",
+               "c(-3).", "d(-f).", "a(-n).", "b(f(-n)).", "e(-\"s\")."});
+    // negated identifiers in atom positions are not replaced
+    REQUIRE(rewrite_program({"#const c = 3.", "#program p(n).", "-c :- s.", "-n :- s.", ":- -c, -n."}) ==
+            SV{"#const c=3. [default]", "#program p(n).", "-c :- s.", "-n :- s.", " :- -c; -n."});
+    // parameters in theory terms
+    REQUIRE(rewrite_program({"#theory x { t { }; &a/0: t, any }.", "#program p(n).", "&a { n; f(n) } :- s(n)."}) ==
+            SV{"#theory x {\n  t { };\n  &a/0: t, any\n}.", "#program p(n).", "&a { n; f(n) } :- s(n)."});
+}
+
+TEST_CASE("rewrite_theory_errors") {
+    // operators of the second theory are found
+    REQUIRE(
+        rewrite_messages({"#theory x { s { + : 0, binary, left }; &a/0: s, any }.",
+                          "#theory y { t { * : 0, binary, left }; &b/0: t, any }.", "&a { 1 + 2 }.", "&b { 1 * 2 }."})
+            .empty());
+    // unknown operators are reported once
+    auto msgs = rewrite_messages({"#theory x { t { + : 0, binary, left }; &a/0: t, any }.", "&a { 1 ++ (2 ++ 3) }."});
+    REQUIRE(msgs.size() == 3);
+    REQUIRE(msgs[0].ends_with("cannot parse operator `++`"));
+    REQUIRE(msgs[1].ends_with("cannot parse operator `++`"));
+    REQUIRE(msgs[2] == "rewriting failed");
+}
+
+TEST_CASE("check_const") {
+    for (auto const *stm : {"#const n = X+1.", "#const n = |X|.", "#const n = -X."}) {
+        REQUIRE(rewrite_messages({stm}).size() == 1);
+    }
+    REQUIRE(rewrite_messages({"#const n = (1;2)+1."}) ==
+            SV{"<string>:1:12-17: error: pools not permitted in this context"});
+    REQUIRE(rewrite_messages({"#const n = @f(1)+1."}) ==
+            SV{"<string>:1:12-17: error: external functions not permitted in this context"});
 }
 
 TEST_CASE("rewrite_substitute") {

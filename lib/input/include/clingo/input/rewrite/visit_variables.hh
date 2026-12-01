@@ -19,8 +19,6 @@ namespace CppClingo::Input {
 //! @{
 
 //! Variable selection scopes.
-//!
-//! @see Statement::visit_variables()
 enum class VariableContext : uint8_t {
     global, //!< Visit variables occurring in global scope.
     all,    //!< Visit all variable occurrences.

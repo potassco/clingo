@@ -103,7 +103,7 @@ template <class T> class ResultVec {
         result_->emplace_back(std::forward<Args>(args)...);
         ++current_;
     }
-    //! Update the current alement given the optional value.
+    //! Update the current element given the optional value.
     void update(std::optional<ValueType> value) {
         if (!value.has_value()) {
             keep();

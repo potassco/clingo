@@ -1099,6 +1099,16 @@ class TestAST:
         with pytest.raises(RuntimeError, match="invalid statement"):
             list(ast.rewrite_statement(ast.RewriteContext(lib), stm))
         assert any("variables not permitted" in msg for msg in messages)
+        messages.clear()
+        stm = ast.parse_statement(lib, "&a { 1 + 2 }.")
+        elem = stm.head.elements[0]
+        empty = theory.TheoryTermUnparsed(lib, elem.location, [])
+        stm = stm.update(
+            lib, head=stm.head.update(lib, elements=[elem.update(lib, tuple=[empty])])
+        )
+        with pytest.raises(RuntimeError, match="invalid statement"):
+            ast.Program(lib).add(stm)
+        assert any("invalid unparsed theory term" in msg for msg in messages)
 
     def test_rewrite(self):
         """
