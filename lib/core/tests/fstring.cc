@@ -57,6 +57,21 @@ TEST_CASE("format_buffer") {
         REQUIRE(format(*store, num, ":x^05") == "x42xx");
         REQUIRE(format(*store, str, ":06") == "a\"b000");
     }
+    SECTION("zero padding and grouping") {
+        auto n = store->num_ref(Number{1234});
+        REQUIRE(format(*store, n, ":010,") == "00,001,234");
+        REQUIRE(format(*store, n, ":08,") == "0,001,234");
+        REQUIRE(format(*store, n, ":+010,") == "+0,001,234");
+        REQUIRE(format(*store, n, ":*=10,") == "*****1,234");
+        REQUIRE(format(*store, store->num_ref(Number{255}), ":#012_x") == "0x0_0000_00ff");
+        REQUIRE(format(*store, store->num_ref(Number{-1234}), ":010_") == "-0_001_234");
+    }
+    SECTION("characters like numbers") {
+        REQUIRE(format(*store, store->num_ref(Number{65}), ":05c") == "0000A");
+        REQUIRE(format(*store, store->num_ref(Number{65}), ":=5c") == "    A");
+        REQUIRE(!FormatSpec::build(*store, ":+c").has_value());
+        REQUIRE(!FormatSpec::build(*store, ":#c").has_value());
+    }
     SECTION("grouping") {
         REQUIRE(format(*store, store->num_ref(Number{2739128}), ":_o") == "1234_5670");
         REQUIRE(format(*store, store->num_ref(Number{255}), ":_b") == "1111_1111");

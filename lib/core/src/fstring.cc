@@ -5,9 +5,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
+#include <climits>
 #include <iterator>
 #include <locale>
 #include <ranges>
+#include <stdexcept>
 #include <utility>
 
 namespace CppClingo {
@@ -217,6 +220,8 @@ auto align(Util::OutputBuffer &out, std::string_view str, FormatSpec const &spec
                 fill(right);
                 break;
             }
+            // NOTE: numbers have already been padded after their sign
+            case FormatSpec::Align::number:
             case FormatSpec::Align::right: {
                 fill(padding);
                 out << str;
@@ -233,39 +238,94 @@ auto align(Util::OutputBuffer &out, std::string_view str, FormatSpec const &spec
     }
 }
 
-auto insert_sep(Util::OutputBuffer &tmp, size_t start, char sep, FormatSpec::Type type) {
-    auto digits = tmp.size() - start;
-    // NOTE: like in Python, digits of non-decimal numbers are grouped by four
-    int width = type == FormatSpec::Type::binary || type == FormatSpec::Type::octal ||
-                        type == FormatSpec::Type::hex_lower || type == FormatSpec::Type::hex_upper
-                    ? 4
-                    : 3;
-    if (std::cmp_less_equal(digits, width)) {
-        return;
-    }
-    auto seps = (digits - 1) / width;
-    tmp.extend(static_cast<ptrdiff_t>(seps));
+//! Separator and group sizes to group digits.
+//!
+//! The sizes are given from right to left as by std::numpunct::grouping():
+//! the last size repeats and non-positive sizes or CHAR_MAX stop grouping.
+struct DigitGrouping {
+    char sep = ',';
+    std::string_view sizes;
+};
 
-    auto span = tmp.span();
-    auto jt = span.rbegin();
-    int group = -1;
-    for (char c : std::views::reverse(span.subspan(start, digits))) {
-        if (++group == width) {
-            *jt++ = sep;
-            group = 0;
+//! Get the grouping of the user's locale.
+auto locale_grouping() -> DigitGrouping {
+    thread_local auto const res = [] {
+        auto loc = std::locale::classic();
+        try {
+            loc = std::locale{""};
+        } catch (std::runtime_error const &) {
+            // NOTE: invalid locales in the environment fall back to the classic locale
+            loc = std::locale::classic();
         }
-        *jt++ = c;
+        auto const &facet = std::use_facet<std::numpunct<char>>(loc);
+        return std::pair{facet.thousands_sep(), facet.grouping()};
+    }();
+    return {res.first, res.second};
+}
+
+//! Get the grouping for the given specification.
+auto digit_grouping(FormatSpec const &spec) -> DigitGrouping {
+    if (spec.type == FormatSpec::Type::locale) {
+        return locale_grouping();
+    }
+    // NOTE: like in Python, digits of non-decimal numbers are grouped by four
+    auto four = spec.type == FormatSpec::Type::binary || spec.type == FormatSpec::Type::octal ||
+                spec.type == FormatSpec::Type::hex_lower || spec.type == FormatSpec::Type::hex_upper;
+    switch (spec.grouping) {
+        case FormatSpec::Grouping::comma: {
+            return {',', "\3"};
+        }
+        case FormatSpec::Grouping::underscore: {
+            return {'_', four ? "\4" : "\3"};
+        }
+        default: {
+            return {};
+        }
     }
 }
 
-auto insert_prefix(Util::OutputBuffer &buf, size_t &start, std::string_view prefix) {
-    size_t digits = buf.size() - start;
-    buf.extend(std::ssize(prefix));
+//! Call the given function with the sizes of the groups of the given number of digits from right to left.
+void for_each_group(DigitGrouping const &grp, size_t digits, auto fun) {
+    for (size_t i = 0; digits > 0;) {
+        auto size = grp.sizes.empty() ? 0 : grp.sizes[std::min(i, grp.sizes.size() - 1)];
+        if (size <= 0 || size == CHAR_MAX || std::cmp_greater_equal(size, digits)) {
+            fun(digits);
+            return;
+        }
+        fun(static_cast<size_t>(size));
+        digits -= static_cast<size_t>(size);
+        ++i;
+    }
+}
+
+//! Get the length of the given number of digits after grouping.
+auto grouped_length(DigitGrouping const &grp, size_t digits) -> size_t {
+    auto groups = size_t{0};
+    for_each_group(grp, digits, [&groups]([[maybe_unused]] size_t size) { ++groups; });
+    return digits + (groups > 0 ? groups - 1 : 0);
+}
+
+//! Group the digits at the end of the buffer starting at the given position.
+void group_digits(Util::OutputBuffer &buf, size_t start, DigitGrouping const &grp) {
+    auto digits = buf.size() - start;
+    auto length = grouped_length(grp, digits);
+    if (length == digits) {
+        return;
+    }
+    buf.extend(static_cast<ptrdiff_t>(length - digits));
     auto span = buf.span();
-    auto num = span.subspan(start, digits);
-    std::ranges::copy_backward(num, buf.span().end());
-    std::ranges::copy(prefix, num.begin());
-    start += prefix.size();
+    auto src = std::next(span.begin(), static_cast<ptrdiff_t>(start + digits));
+    auto dst = span.end();
+    auto first = true;
+    for_each_group(grp, digits, [&](size_t size) {
+        if (!first) {
+            *--dst = grp.sep;
+        }
+        first = false;
+        for (size_t j = 0; j < size; ++j) {
+            *--dst = *--src;
+        }
+    });
 }
 
 auto append_chr(Util::OutputBuffer &buf, Number const &num) -> bool {
@@ -279,41 +339,56 @@ auto append_chr(Util::OutputBuffer &buf, Number const &num) -> bool {
     return true;
 }
 
-auto append_num(Util::OutputBuffer &buf, Number const &num, FormatSpec const &spec) -> void {
-    if (spec.sign == FormatSpec::Sign::space && num >= 0) {
-        buf.append(' ');
-    }
-    if (spec.sign == FormatSpec::Sign::plus && num >= 0) {
-        buf.append('+');
-    }
+//! Append the digits of the absolute value of the number.
+void append_digits(Util::OutputBuffer &buf, Number const &num, FormatSpec const &spec) {
+    auto start = buf.size();
     switch (spec.type) {
         case FormatSpec::Type::binary: {
-            append(buf, num, 2);
+            append(buf, num < 0 ? abs(num) : num, 2);
             break;
         }
         case FormatSpec::Type::octal: {
-            append(buf, num, 8); // NOLINT
+            append(buf, num < 0 ? abs(num) : num, 8); // NOLINT
             break;
         }
-        case FormatSpec::Type::hex_lower: {
-            append(buf, num, 16); // NOLINT
-            auto span = buf.span();
-            std::ranges::transform(span, span.begin(), [](char c) {
-                return static_cast<char>(static_cast<unsigned char>(std::tolower(c)));
-            });
-            break;
-        }
+        case FormatSpec::Type::hex_lower:
         case FormatSpec::Type::hex_upper: {
-            append(buf, num, 16); // NOLINT
-            auto span = buf.span();
-            std::ranges::transform(span, span.begin(), [](char c) {
-                return static_cast<char>(static_cast<unsigned char>(std::toupper(c)));
+            append(buf, num < 0 ? abs(num) : num, 16); // NOLINT
+            auto upper = spec.type == FormatSpec::Type::hex_upper;
+            auto digits = buf.span().subspan(start);
+            std::ranges::transform(digits, digits.begin(), [upper](char c) {
+                auto u = static_cast<unsigned char>(c);
+                return static_cast<char>(upper ? std::toupper(u) : std::tolower(u));
             });
             break;
         }
         default: {
-            append(buf, num, 10); // NOLINT
+            append(buf, num < 0 ? abs(num) : num, 10); // NOLINT
             break;
+        }
+    }
+}
+
+//! Get the prefix of the alternate form.
+auto alternate_prefix(FormatSpec const &spec) -> std::string_view {
+    if (!spec.alternate_form) {
+        return "";
+    }
+    switch (spec.type) {
+        case FormatSpec::Type::binary: {
+            return "0b";
+        }
+        case FormatSpec::Type::octal: {
+            return "0o";
+        }
+        case FormatSpec::Type::hex_lower: {
+            return "0x";
+        }
+        case FormatSpec::Type::hex_upper: {
+            return "0X";
+        }
+        default: {
+            return "";
         }
     }
 }
@@ -448,6 +523,10 @@ auto FormatSpec::build(SymbolStore &store, std::string_view str) -> std::optiona
         } else if (match_char(str, 's')) {
             ret.type = Type::string;
         }
+        // NOTE: like in Python, characters do not support signs and the alternate form
+        if (ret.type == Type::character && (ret.sign != Sign::minus || ret.alternate_form)) {
+            return std::nullopt;
+        }
         // NOTE: like in Python, grouping is not supported for some types
         if (ret.grouping != Grouping::none &&
             (ret.type == Type::character || ret.type == Type::locale ||
@@ -474,61 +553,52 @@ auto FormatBuffer::append(Symbol sym, FormatSpec const &spec) -> bool {
         return false;
     }
     if (val->type() == SymbolType::number) {
+        auto const &num = val->num();
         tmp_.reset();
         if (spec.type == FormatSpec::Type::character) {
-            if (!append_chr(tmp_, val->num())) {
+            if (!append_chr(tmp_, num)) {
                 return false;
             }
-            align(buf_, tmp_.view(), spec);
+            // NOTE: like in Python, characters are aligned like numbers
+            align(buf_, tmp_.view(), spec, FormatSpec::Align::right);
             return true;
         }
-
-        append_num(tmp_, val->num(), spec);
-        size_t start = val->num() < 0 || spec.sign != FormatSpec::Sign::minus ? 1 : 0;
-
-        if (spec.grouping == FormatSpec::Grouping::comma) {
-            insert_sep(tmp_, start, ',', spec.type);
-        } else if (spec.grouping == FormatSpec::Grouping::underscore) {
-            insert_sep(tmp_, start, '_', spec.type);
-        } else if (spec.type == FormatSpec::Type::locale) {
-            thread_local auto loc = std::locale{""};
-            auto sep = std::use_facet<std::numpunct<char>>(loc).thousands_sep();
-            insert_sep(tmp_, start, sep, spec.type);
+        // sign and prefix
+        if (num < 0) {
+            tmp_.append('-');
+        } else if (spec.sign == FormatSpec::Sign::plus) {
+            tmp_.append('+');
+        } else if (spec.sign == FormatSpec::Sign::space) {
+            tmp_.append(' ');
         }
-
-        if (spec.alternate_form) {
-            switch (spec.type) {
-                case FormatSpec::Type::binary: {
-                    insert_prefix(tmp_, start, "0b");
-                    break;
-                }
-                case FormatSpec::Type::octal: {
-                    insert_prefix(tmp_, start, "0o");
-                    break;
-                }
-                case FormatSpec::Type::hex_lower: {
-                    insert_prefix(tmp_, start, "0x");
-                    break;
-                }
-                case FormatSpec::Type::hex_upper: {
-                    insert_prefix(tmp_, start, "0X");
-                    break;
-                }
-                default: {
-                    break;
-                }
-            }
-        }
-
-        if (spec.align == FormatSpec::Align::number || (spec.align == FormatSpec::Align::none && spec.zero)) {
-            auto padding = static_cast<ptrdiff_t>(tmp_.size() < spec.width ? spec.width - tmp_.size() : 0);
+        tmp_.append(alternate_prefix(spec));
+        auto start = tmp_.size();
+        auto align_num = spec.align == FormatSpec::Align::none && spec.zero ? FormatSpec::Align::number : spec.align;
+        // digits padded with zeros to fill the width
+        append_digits(tmp_, num, spec);
+        auto grp = digit_grouping(spec);
+        // NOTE: like in Python, padding zeros after the sign are grouped, too
+        if (align_num == FormatSpec::Align::number && fill_char(spec) == '0' && start < spec.width) {
             auto digits = tmp_.size() - start;
-            tmp_.extend(padding);
-            auto span = tmp_.span();
-            std::ranges::copy_backward(span.subspan(start, digits), span.end());
-            std::ranges::fill(span.subspan(start, padding), fill_char(spec));
+            auto padded = digits;
+            while (grouped_length(grp, padded) < spec.width - start) {
+                ++padded;
+            }
+            tmp_.extend(static_cast<ptrdiff_t>(padded - digits));
+            auto span = tmp_.span().subspan(start);
+            std::ranges::copy_backward(span.first(digits), span.end());
+            std::ranges::fill(span.first(padded - digits), '0');
         }
-
+        group_digits(tmp_, start, grp);
+        // padding after the sign
+        if (align_num == FormatSpec::Align::number && tmp_.size() < spec.width) {
+            auto padding = spec.width - tmp_.size();
+            auto digits = tmp_.size() - start;
+            tmp_.extend(static_cast<ptrdiff_t>(padding));
+            auto span = tmp_.span().subspan(start);
+            std::ranges::copy_backward(span.first(digits), span.end());
+            std::ranges::fill(span.first(padding), fill_char(spec));
+        }
         align(buf_, tmp_.view(), spec, FormatSpec::Align::right);
         return true;
     }

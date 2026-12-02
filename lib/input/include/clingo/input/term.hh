@@ -143,7 +143,7 @@ class TermSymbol : public Expression<TermSymbol> {
     SharedSymbol value_;
 };
 
-//! A format field with a variable and format specification.
+//! A format field with a term and format specification.
 class FormatFieldExpression : public RecursiveExpression<FormatFieldExpression> {
   public:
     //! The record attributes.
@@ -152,12 +152,12 @@ class FormatFieldExpression : public RecursiveExpression<FormatFieldExpression> 
                                         a_rhs = &FormatFieldExpression::rhs_};
     }
 
-    //! Construct a format field with a variable and format specification.
+    //! Construct a format field with a term and format specification.
     explicit FormatFieldExpression(Location loc, Util::immutable_value<Term> lhs, FormatSpec rhs);
 
     //! Get the location of the field.
     [[nodiscard]] auto loc() const -> Location const & { return loc_; }
-    //! Get the variable and format specification.
+    //! Get the term.
     [[nodiscard]] auto lhs() const -> Util::immutable_value<Term> const & { return lhs_; }
     //! Get the specification.
     [[nodiscard]] auto rhs() const -> FormatSpec const & { return rhs_; }
