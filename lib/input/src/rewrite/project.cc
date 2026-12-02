@@ -130,8 +130,10 @@ class Project final : public Transformer {
     //! Project the conditions of conditional literals in disjunctions.
     //!
     //! NOTE: the literals derived by the disjunction are never projected. The
-    //! conditions can always be projected because they only consist of
-    //! literals, which are shifted into the body.
+    //! conditions can be projected because they must not depend positively
+    //! on the disjunction, which is checked when building the disjunction for
+    //! grounding. Then conditions of elements with the same atom can be
+    //! joined.
     [[nodiscard]] auto do_transform(HdLitDisjunctionElement const &elem) const
         -> std::optional<HdLitDisjunctionElement> override {
         if (auto const *lit = std::get_if<CondLit>(&elem); lit != nullptr) {
