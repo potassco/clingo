@@ -203,10 +203,14 @@ class StateHdAggr : public State {
     using ElementMap = Util::ordered_map<ElementKey *, Util::small_vector<std::tuple<Symbol, size_t, size_t>, 1>>;
 
     //! Initialize an aggregate state.
+    //!
+    //! If the conditions of the elements are single pass, the heads of the
+    //! elements are only derived once the guards can be satisfied.
     StateHdAggr(std::pmr::monotonic_buffer_resource &mbr, BaseVec bases, VariableVec global, GuardVec guards,
-                AggregateFunction fun, size_t index, bool single_pass_body)
+                AggregateFunction fun, size_t index, bool single_pass_body, bool single_pass_elems)
         : base_{global.size()}, global_{std::move(global)}, guards_{std::move(guards)}, bases_{std::move(bases)},
-          mbr_{&mbr}, index_{index}, fun_{fun}, single_pass_body_{single_pass_body} {}
+          mbr_{&mbr}, index_{index}, fun_{fun}, single_pass_body_{single_pass_body},
+          single_pass_elems_{single_pass_elems} {}
 
     //! Get the global variables in the aggregate.
     [[nodiscard]] auto global() const -> VariableVec const &;
@@ -268,6 +272,7 @@ class StateHdAggr : public State {
     size_t index_;
     AggregateFunction fun_;
     bool single_pass_body_;
+    bool single_pass_elems_;
 };
 
 //! A statement deriving head aggregate atoms to trigger grounding of elements.

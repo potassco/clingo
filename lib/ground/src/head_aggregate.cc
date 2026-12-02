@@ -361,9 +361,14 @@ void StateHdAggr::propagate(OutputStm &out, Queue &queue) {
 #endif
         }
         // propagate the elements
+        //
+        // NOTE: Guards can only prune heads if all elements are known.
+        // Otherwise, conditions might depend on the heads.
+        static auto const no_guards = GuardVec{};
+        auto const &guards = single_pass_elems_ ? guards_ : no_guards;
         auto matched = state.matched();
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-        if (state.propagate(guards_, it.key() + global_.size())) {
+        if (state.propagate(guards, it.key() + global_.size())) {
             auto add_heads = [&](size_t elem_idx) {
                 for (auto &[sym, head, cond] : tuples_.nth(elem_idx).value()) {
                     if (auto sig = sym.signature(); sig && head == 0) {

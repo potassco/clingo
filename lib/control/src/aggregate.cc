@@ -90,6 +90,7 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::P
     }
 
     auto pos = lit.fun() == AggregateFunction::sum; // sum aggregate can be turned into a sum+ aggregate
+    auto sp_elems = true;                           // all conditions are single-pass
     using TermBase = std::optional<std::pair<Ground::UTerm, Ground::AtomBase *>>;
     auto elems = std::vector<std::tuple<Ground::UTermVec, TermBase, Location, Ground::ULitVec>>{};
     elems.reserve(lit.elems().size());
@@ -133,6 +134,7 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::P
         auto cond = Ground::ULitVec{};
         cond.reserve(elem.cond().size() + 1);
         for (auto const &lit : elem.cond()) {
+            sp_elems = sp_elems && ctx.single_pass(lit);
             build_lit(ctx, lit,
                       // NOLINTNEXTLINE
                       [&cond, &elem_vars]<class Lit>(Lit &&glit) {
@@ -164,7 +166,7 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::P
     Ground::merge_bases(bases);
 
     auto &state = ctx.state<Ground::StateHdAggr>(ctx.mbr(), std::move(bases), vars_global.release(), std::move(guards),
-                                                 fun, index, sp_body);
+                                                 fun, index, sp_body, sp_elems);
 
     // add accumulation rules for tuples
     auto add_elem = [&](auto &state) {
