@@ -47,8 +47,9 @@ auto cont_literal(ParserState &state, Position pos, Sign sign, Term term, Relati
             return std::nullopt;
         }
     }
-    return Lit{std::in_place_type<LitComparison>, Location{pos, state.cursor_pos()}, sign, std::move(term),
-               std::move(guards)};
+    // NOTE: the current token already follows the literal
+    auto end = location(guards.back().second).end();
+    return Lit{std::in_place_type<LitComparison>, Location{pos, end}, sign, std::move(term), std::move(guards)};
 }
 
 auto cont_literal(ParserState &state, Position pos, Sign sign, Term term) -> std::optional<Lit> {
@@ -57,7 +58,8 @@ auto cont_literal(ParserState &state, Position pos, Sign sign, Term term) -> std
         return cont_literal(state, pos, sign, std::move(term), *rel);
     }
     if (is_atom(term)) {
-        return Lit{std::in_place_type<LitSymbolic>, Location{pos, state.cursor_pos()}, sign, std::move(term)};
+        auto end = location(term).end();
+        return Lit{std::in_place_type<LitSymbolic>, Location{pos, end}, sign, std::move(term)};
     }
     return state.expected<std::nullopt>("<relation>");
 }
