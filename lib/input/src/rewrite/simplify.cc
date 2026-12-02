@@ -232,9 +232,7 @@ class ResultAsTerm {
     }
 
     //! Convert a failed result.
-    [[nodiscard]] auto operator()([[maybe_unused]] TermResultFail res) const -> Term {
-        throw std::logic_error("cannot happen");
-    }
+    [[nodiscard]] auto operator()([[maybe_unused]] TermResultFail res) const -> Term { Util::unreachable(); }
 
     //! Convert an unchanged result.
     [[nodiscard]] auto operator()([[maybe_unused]] TermResultUnchanged res) const -> Term { return *term_; }
@@ -505,11 +503,11 @@ class SimplifyTerm {
         }
 
         // check if the format string has to be moved into an auxiliary term
-        if ((!preserve && intersects(flags, SimplifyTermFlags::matchable))) {
+        if (!preserve && intersects(flags, SimplifyTermFlags::matchable)) {
             return TermResultChanged{TermType::any, map_term(*ctx_, std::move(res_term).value_or(term))};
         }
 
-        //! return the changed term
+        // return the changed term
         if (res_term) {
             return TermResultChanged{TermType::any, *std::move(res_term)};
         }
@@ -614,7 +612,7 @@ class SimplifyTerm {
         auto simplify = [&term, this]<class T>(T res) -> TermResult {
             // evaluation of argument failed
             if constexpr (std::is_same_v<T, TermResultFail>) {
-                return {};
+                return TermResultFail{};
             }
             // the argument evaluated to a symbol
             if constexpr (std::is_same_v<T, TermResultSymbol>) {
@@ -956,7 +954,7 @@ class MakeMatchableTerm {
                 const auto &mx = std::get<TermBinary>(*term.lhs());
                 const auto &m = std::get<TermSymbol>(*mx.lhs());
                 if (n.value().num() == 0 && m.value().num() == 1) {
-                    for (auto &[lhs, rhs] : ctx_->aux()) {
+                    for (auto const &[lhs, rhs] : ctx_->aux()) {
                         if (*mx.rhs() == lhs) {
                             if (always_numeric(rhs)) {
                                 return mx.rhs();
@@ -1064,14 +1062,8 @@ class SimplifyLiteral {
         auto assign = disjunctive ? Relation::not_equal : Relation::equal;
 
         auto get_constant = [](Term const &orig, std::optional<Term> const &res) -> std::optional<Symbol> {
-            if (res.has_value()) {
-                if (auto const *sym = std::get_if<TermSymbol>(&res.value()); sym != nullptr) {
-                    return sym->value();
-                }
-            } else {
-                if (auto const *sym = std::get_if<TermSymbol>(&orig); sym != nullptr) {
-                    return sym->value();
-                }
+            if (auto const *sym = std::get_if<TermSymbol>(res.has_value() ? &*res : &orig); sym != nullptr) {
+                return sym->value();
             }
             return std::nullopt;
         };
@@ -1385,10 +1377,10 @@ auto neutral_value(AggregateFunction fun) -> std::variant<Number, Symbol> {
             return SymbolStore::sup();
         }
         case AggregateFunction::max: {
-            break;
+            return SymbolStore::inf();
         }
     }
-    return SymbolStore::inf();
+    Util::unreachable();
 }
 
 //! Get the weight of a tuple (if it has one).
@@ -1456,42 +1448,28 @@ void accumulate(AggregateFunction fun, TermArray const &tuple, std::variant<Numb
     if (tuple.empty()) {
         return false;
     }
+    auto const &weight = tuple.front();
+    auto const *sym = std::get_if<TermSymbol>(&weight);
     switch (fun) {
-        case AggregateFunction::sum:
+        case AggregateFunction::sum: {
+            return sym == nullptr ? !never_numeric(weight)
+                                  : sym->value().type() == SymbolType::number && sym->value().num() != 0;
+        }
         case AggregateFunction::sump: {
-            if (never_numeric(tuple.front())) {
-                return false;
-            }
-            break;
+            return sym == nullptr ? !never_numeric(weight)
+                                  : sym->value().type() == SymbolType::number && sym->value().num() > 0;
         }
-        case AggregateFunction::count:
-        case AggregateFunction::min:
+        case AggregateFunction::min: {
+            return sym == nullptr || sym->value().type() != SymbolType::sup;
+        }
         case AggregateFunction::max: {
-            break;
+            return sym == nullptr || sym->value().type() != SymbolType::inf;
         }
-    }
-    auto const *sym = std::get_if<TermSymbol>(&tuple.front());
-    if (sym == nullptr) {
-        return true;
-    }
-    switch (fun) {
         case AggregateFunction::count: {
             break;
         }
-        case AggregateFunction::sum: {
-            return sym->value().type() == SymbolType::number && sym->value().num() != 0;
-        }
-        case AggregateFunction::sump: {
-            return sym->value().type() == SymbolType::number && sym->value().num() > 0;
-        }
-        case AggregateFunction::min: {
-            return sym->value().type() != SymbolType::sup;
-        }
-        case AggregateFunction::max: {
-            return sym->value().type() != SymbolType::inf;
-        }
     }
-    return true;
+    Util::unreachable();
 }
 
 //! Shortcut for head/body aggregates.
@@ -1668,17 +1646,14 @@ class SimplifyHeadLiteral {
                     if (state_elems == state_fixed) {
                         return;
                     }
-                    if (state == state_empty) {
+                    // NOTE: the elements are discarded if the state is fixed
+                    if (state == state_fixed) {
+                        state_elems = state_fixed;
+                    } else if (state == state_empty) {
                         res_elems.remove();
-                    } else if (state == TruthValue::unknown) {
+                    } else {
                         state_elems = TruthValue::unknown;
                         res_elems.update(std::move(res_elem));
-                    } else if (state == state_fixed) {
-                        if (lit.elems().size() != 1 || res_elem) {
-                            res_elems.replace_all(
-                                Util::make_vec<HdLitDisjunctionElement>(std::move(res_elem).value_or(elem)));
-                        }
-                        state_elems = state_fixed;
                     }
                 },
                 elem);
