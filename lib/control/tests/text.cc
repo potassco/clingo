@@ -238,6 +238,22 @@ TEST_CASE("grounder_text") {
                                   " :- #sum+ { 1,y: a(2,y) } = 0.\n"
                                   "#show.\n");
         }
+        SECTION("disjunction_undefined") {
+            // NOTE: like empty pools, undefined terms remove the rule for
+            // plain elements but only the element for conditional ones
+            grd.parse(R"(
+                #show.
+                { c(a;1) }.
+                h(X+1) | -h(X) | b :- c(X).
+                h(X+1) : #true | -h(X) | b :- c(X).)");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "{ c(a) }.\n"
+                                  "{ c(1) }.\n"
+                                  "h(2); -h(1); b :- c(1).\n"
+                                  "-h(a); b :- c(a).\n"
+                                  "h(2); -h(1); b :- c(1).\n"
+                                  "#show.\n");
+        }
         SECTION("project_classical_negation") {
             grd.parse("#show. -p(1,2). { q(1..2) }. a(X) :- q(X), -p(X,Y).");
             REQUIRE(grd.ground(params) == GroundResult::ok);

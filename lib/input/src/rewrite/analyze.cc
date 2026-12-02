@@ -310,7 +310,9 @@ class ExtractCanFail final : public Visitor {
     void do_visit(TermAbs const &term) const override { result->emplace_back(term); }
 
     void do_visit(TermUnary const &term) const override {
-        if (is_symbol(*term.rhs())) {
+        // NOTE: classical negation of a symbolic function cannot fail
+        auto const *fun = std::get_if<TermFunction>(&*term.rhs());
+        if (is_symbol(*term.rhs()) || (term.op() == UnaryOperator::minus && fun != nullptr && !fun->external())) {
             visit(*term.rhs());
         } else {
             result->emplace_back(term);

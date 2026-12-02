@@ -26,6 +26,8 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitDisjunction const &lit, Ground:
     Ground::BaseVec bases;
     bases.reserve(elems.size());
     auto has_cond = false;
+    // NOTE: like empty pools, undefined terms in plain elements remove the rule
+    auto can_fail = std::vector<Input::Term>{};
     for (auto const &elem : lit.elems()) {
         auto elem_vars = Ground::VariableSet{};
         // head
@@ -33,6 +35,9 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitDisjunction const &lit, Ground:
         std::visit(
             [&]<class T>(T const &lit) {
                 if constexpr (Util::matches<T, Input::Lit>) {
+                    if (auto const *sym = std::get_if<Input::LitSymbolic>(&lit); sym != nullptr) {
+                        Input::extract_can_fail(sym->term(), can_fail);
+                    }
                     ctx.with_simple_lit(lit, [&](auto sig, auto term, auto &base, auto provides) {
                         bases.emplace_back(sig, &base, std::move(provides));
                         head.emplace(std::make_pair(std::move(term), &base));
@@ -103,6 +108,14 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitDisjunction const &lit, Ground:
     };
 
     add_elem(state);
+    if (!can_fail.empty()) {
+        auto terms = Ground::UTermVec{};
+        terms.reserve(can_fail.size());
+        for (auto const &term : can_fail) {
+            terms.emplace_back(build_term(ctx.var_map(), term));
+        }
+        ctx.body().emplace_back(std::make_unique<Ground::LitFailCheck>(std::move(terms)));
+    }
     ctx.gcomp().add(std::make_unique<Ground::StmDisjunction>(state, std::move(ctx.body()), elem_priority, node));
 }
 
