@@ -26,7 +26,7 @@ class ProjectAnonymous final : public Transformer {
             return {Projection{location(*term)}};
         }
         return Transformer::do_transform(elem);
-    };
+    }
 
     [[nodiscard]] auto do_transform(TermFunction const &term) const -> std::optional<Term> override {
         if (term.external()) {
