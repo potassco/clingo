@@ -231,9 +231,21 @@ auto shift_body(BdLitArray const &body) {
     return res_body;
 }
 
-auto unpool_disjunctive(LitArray const &lits) -> std::optional<std::vector<LitArray>> {
-    auto unpool = [](auto const &lit) { return unpool_relations(lit, false); };
-    return Util::transform_vec(unpool_crossproduct(lits, unpool), [](auto vec) { return LitArray{std::move(vec)}; });
+//! Unpool the disjunctive relations of a condition into alternative conditions.
+auto unpool_disjunctive(LitArray const &lits) {
+    return unpool_crossproduct(lits, [](Lit const &lit) { return unpool_relations(lit, false); });
+}
+
+//! Unpool the conditions of the elements of the given expression in place.
+//!
+//! An element with a disjunctive condition is replaced by one element per
+//! alternative condition.
+template <class R, class T> auto unpool_conditions(T const &expr) -> std::optional<std::vector<R>> {
+    auto unpool_elems = [](auto const &elems) {
+        return unpool_in_place(
+            elems, []<class E>(E const &elem) { return unpool_rewrite<E>(elem, unpool_disjunctive, a_cond); });
+    };
+    return unpool_rewrite<R>(expr, unpool_elems, a_elems);
 }
 
 struct UnpoolHeadBody {
@@ -254,13 +266,7 @@ struct UnpoolHeadBody {
 
     template <bool HasSign>
     auto operator()(TheoryAtom<HasSign> const &atom) const -> std::optional<HBLitVecVec<!HasSign>> {
-        auto unpool_elem = [](TheoryElement const &elem) {
-            return unpool_rewrite<TheoryElement>(elem, unpool_disjunctive, a_cond);
-        };
-        if (auto res = atom.rewrite(a_elems = unpool_union(atom.elems(), unpool_elem)); res) {
-            return Util::make_vec<std::conditional_t<HasSign, BdLit, HdLit>>(*std::move(res));
-        }
-        return std::nullopt;
+        return unpool_conditions<std::conditional_t<HasSign, BdLit, HdLit>>(atom);
     }
 
     // head literal
@@ -273,17 +279,13 @@ struct UnpoolHeadBody {
     }
 
     auto operator()(HdLitDisjunction const &lit) const -> std::optional<HdLitArray> {
-        auto unpool_elem = [](HdLitDisjunctionElement const &elem) {
-            return std::visit(
-                []<class T>(T const &elem) -> std::optional<HdLitDisjunctionElementArray> {
-                    if constexpr (std::is_same_v<T, Lit>) {
-                        return std::nullopt;
-                    }
-                    if constexpr (std::is_same_v<T, CondLit>) {
-                        return unpool_rewrite<HdLitDisjunctionElement>(elem, unpool_disjunctive, a_cond);
-                    }
-                },
-                elem);
+        // NOTE: other literals have already been shifted into the body
+        auto unpool_elem = [](HdLitDisjunctionElement const &elem) -> std::optional<HdLitDisjunctionElementArray> {
+            auto const *clit = std::get_if<CondLit>(&elem);
+            if (clit == nullptr) {
+                return std::nullopt;
+            }
+            return unpool_rewrite<HdLitDisjunctionElement>(*clit, unpool_disjunctive, a_cond);
         };
         if (auto res_elems = unpool_union(lit.elems(), unpool_elem); res_elems) {
             return Util::make_vec<HdLit>(HdLitDisjunction{lit.loc(), std::move(res_elems).value()});
@@ -292,13 +294,7 @@ struct UnpoolHeadBody {
     }
 
     auto operator()(HdLitAggregate const &lit) const -> std::optional<HdLitArray> {
-        auto unpool_elem = [](HdLitAggregateElement const &elem) {
-            return unpool_rewrite<HdLitAggregateElement>(elem, unpool_disjunctive, a_cond);
-        };
-        if (auto res_elems = unpool_union(lit.elems(), unpool_elem); res_elems) {
-            return Util::make_vec<HdLit>(lit.update(a_elems = *std::move(res_elems)));
-        }
-        return std::nullopt;
+        return unpool_conditions<HdLit>(lit);
     }
 
     // body literal
@@ -310,33 +306,37 @@ struct UnpoolHeadBody {
         return unpool_rewrite<BdLit>(lit, unpool, a_lit);
     }
 
-    auto operator()(BdLitConjunction const &lit) const -> std::optional<std::vector<BdLit>> {
-        return unpool_rewrite<BdLit>(lit.lit(), unpool_disjunctive, a_cond);
+    auto operator()([[maybe_unused]] BdLitConjunction const &lit) const -> std::optional<std::vector<BdLit>> {
+        // NOTE: conditional literals are unpooled in place (see below)
+        return std::nullopt;
     }
 
     auto operator()(BdLitAggregate const &lit) const -> std::optional<std::vector<BdLit>> {
-        auto unpool_elem = [](BdLitAggregateElement const &elem) {
-            return unpool_rewrite<BdLitAggregateElement>(elem, unpool_disjunctive, a_cond);
-        };
-        if (auto res_elems = unpool_union(lit.elems(), unpool_elem); res_elems) {
-            return Util::make_vec<BdLit>(lit.update(a_elems = *std::move(res_elems)));
-        }
-        return std::nullopt;
+        return unpool_conditions<BdLit>(lit);
     }
 
     auto operator()(BdLitSort const &lit) const -> std::optional<std::vector<BdLit>> {
-        auto unpool_elem = [](BdLitAggregateElement const &elem) {
-            return unpool_rewrite<BdLitAggregateElement>(elem, unpool_disjunctive, a_cond);
-        };
-        if (auto res_elems = unpool_union(lit.elems(), unpool_elem); res_elems) {
-            return Util::make_vec<BdLit>(lit.update(a_elems = *std::move(res_elems)));
-        }
-        return std::nullopt;
+        return unpool_conditions<BdLit>(lit);
     }
 
     auto operator()(std::span<BdLit const> body) const -> std::optional<std::vector<BdLitArray>> {
-        return Util::transform_vec(unpool_crossproduct(body, *this),
-                                   [](auto vec) { return BdLitArray{std::move(vec)}; });
+        // NOTE: a conditional literal with a disjunctive condition is a
+        // conjunction of conditional literals while other disjunctive
+        // literals lead to alternative bodies
+        auto res_conj = unpool_union(body, [](BdLit const &lit) -> std::optional<std::vector<BdLit>> {
+            auto const *conj = std::get_if<BdLitConjunction>(&lit);
+            if (conj == nullptr) {
+                return std::nullopt;
+            }
+            return Util::transform_vec(unpool_rewrite<BdLitConjunction>(conj->lit(), unpool_disjunctive, a_cond),
+                                       [](BdLitConjunction lit) { return BdLit{std::move(lit)}; });
+        });
+        auto lits = res_conj.has_value() ? std::span<BdLit const>{*res_conj} : body;
+        auto res = unpool_crossproduct(lits, *this);
+        if (!res.has_value() && res_conj.has_value()) {
+            res = Util::make_vec<std::vector<BdLit>>(*std::move(res_conj));
+        }
+        return Util::transform_vec(std::move(res), [](auto vec) { return BdLitArray{std::move(vec)}; });
     }
 
     auto operator()(BdLitArray const &body) const -> std::optional<std::vector<BdLitArray>> {
