@@ -31,10 +31,15 @@ void cont_expr(ParserState &state) {
 }
 
 //! Construct an unparsed theory term.
+//!
+//! The term ends with its last element because the current token already
+//! follows the term.
 auto finish_term(ParserState &state) -> TheoryTerm {
     auto val = state.pop_value<TyTerm>();
+    assert(!val.elems.empty());
+    auto end = location(val.elems.back().term()).end();
     return TheoryTerm{std::in_place_type<TheoryTermUnparsed>,
-                      Location{Position{state.file(), val.line, val.column}, state.cursor_pos()}, std::move(val.elems)};
+                      Location{Position{state.file(), val.line, val.column}, end}, std::move(val.elems)};
 }
 
 //! Continue parsing a theory sequence.

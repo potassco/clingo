@@ -106,6 +106,10 @@ TEST_CASE("rewrite_theory_errors") {
     REQUIRE(msgs[0].ends_with("cannot parse operator `++`"));
     REQUIRE(msgs[1].ends_with("cannot parse operator `++`"));
     REQUIRE(msgs[2] == "rewriting failed");
+    // unparsed terms end with their last element
+    msgs = rewrite_messages({"#theory x { t { + : 0, binary, left }; &a/0: t, any }.", "&a { 1 ++ (2,3); 4 }."});
+    REQUIRE(msgs.size() == 2);
+    REQUIRE(msgs[0].starts_with("<string>:1:6-16: error: cannot parse operator `++`"));
 }
 
 TEST_CASE("rewrite_message_limit") {
