@@ -227,6 +227,53 @@ TEST_CASE("ground_matcher") {
         REQUIRE(ass[0] == store->num_ref(4));
         REQUIRE(!m1->next(ctx));
     }
+    SECTION("full matcher shared index") {
+        // join: f(X,Y), f(Z,U) where both matchers share the same index
+        auto name = store->string_ref("f");
+        auto sym = [&](auto a, auto b) {
+            return store->fun_ref(name, SymbolVec{store->num_ref(a), store->num_ref(b)}, false);
+        };
+        ass = {std::nullopt, std::nullopt, std::nullopt, std::nullopt};
+        auto base = AtomBase{};
+        auto t1 = std::make_unique<TermFunction>(
+            name, Util::make_vec<UTerm>(std::make_unique<TermVariable>(0), std::make_unique<TermVariable>(1)));
+        auto t2 = std::make_unique<TermFunction>(
+            name, Util::make_vec<UTerm>(std::make_unique<TermVariable>(2), std::make_unique<TermVariable>(3)));
+        std::vector<bool> const bound = {false, false, false, false};
+        auto o1 = size_t{0};
+        auto m1 = make_atom_matcher(mbr, bound, base, *t1, MatcherType::new_atoms, o1);
+        auto o2 = size_t{0};
+        auto m2 = make_atom_matcher(mbr, bound, base, *t2, MatcherType::all_atoms, o2);
+        base.add(sym(1, 1), StateAtom::derived, gen);
+        // gen 0
+        m1->init(ctx, 0);
+        m1->match(ctx);
+        REQUIRE(m1->next(ctx));
+        REQUIRE(ass[0] == store->num_ref(1));
+        m2->init(ctx, 0);
+        m2->match(ctx);
+        REQUIRE(m2->next(ctx));
+        REQUIRE(!m2->next(ctx));
+        REQUIRE(!m1->next(ctx));
+        // gen 1: the new atoms extend the interval of the first atom
+        base.add(sym(2, 2), StateAtom::derived, gen);
+        base.add(sym(3, 3), StateAtom::derived, gen);
+        m1->init(ctx, 1);
+        m1->match(ctx);
+        REQUIRE(m1->next(ctx));
+        REQUIRE(ass[0] == store->num_ref(2));
+        // the second matcher imports the remaining atoms
+        m2->init(ctx, 1);
+        m2->match(ctx);
+        REQUIRE(m2->next(ctx));
+        REQUIRE(m2->next(ctx));
+        REQUIRE(m2->next(ctx));
+        REQUIRE(!m2->next(ctx));
+        // the first matcher continues with the atom imported by the second
+        REQUIRE(m1->next(ctx));
+        REQUIRE(ass[0] == store->num_ref(3));
+        REQUIRE(!m1->next(ctx));
+    }
     SECTION("hash matcher") {
         auto name = store->string_ref("f");
         auto sym = [&](auto a, auto b, auto c) {

@@ -119,6 +119,27 @@ TEST_CASE("grounder_text") {
                                   "#show dist/3.\n"
                                   "#show.\n");
         }
+        SECTION("shared_full_index") {
+            // both occurrences of q/2 share an index; new atoms extend the
+            // interval of the first one
+            grd.parse("#show. q(1,1). q(1,2) :- s. q(2,2) :- s. s :- q(1,1)."
+                      "r(X,Y,A,B) :- q(X,Y), q(A,B). q(A,B) :- r(A,B,_,_), s.");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "q(1,1).\n"
+                                  "r(1,1,1,1).\n"
+                                  "s.\n"
+                                  "q(1,2).\n"
+                                  "q(2,2).\n"
+                                  "r(1,2,1,1).\n"
+                                  "r(1,2,1,2).\n"
+                                  "r(1,2,2,2).\n"
+                                  "r(2,2,1,1).\n"
+                                  "r(2,2,1,2).\n"
+                                  "r(2,2,2,2).\n"
+                                  "r(1,1,1,2).\n"
+                                  "r(1,1,2,2).\n"
+                                  "#show.\n");
+        }
         SECTION("normal") {
             grd.parse("#show. a :- not b. b :- not a.");
             REQUIRE(grd.ground(params) == GroundResult::ok);

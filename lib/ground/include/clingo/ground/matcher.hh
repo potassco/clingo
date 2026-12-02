@@ -165,11 +165,14 @@ template <IsBase Base> class FullIndex {
             // (but do not match because they are from a previous generation)
             if (m.match(ctx, base_->nth(imported_).key())) {
                 if (index_.empty() || index_.back().second != imported_) {
-                    pos = index_.size();
                     index_.emplace_back(imported_, imported_ + 1);
                 } else {
                     ++index_.back().second;
                 }
+                // NOTE: the index is shared among matchers and another
+                // matcher might continue the import, so the position must
+                // also be updated when extending the last interval
+                pos = index_.size() - 1;
                 if (imported_ == cur) {
                     // the current index matches
                     prev = cur++;
