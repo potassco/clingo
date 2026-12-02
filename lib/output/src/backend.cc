@@ -1160,11 +1160,16 @@ class BuilderDisjunction {
     //!       b :- not c, B.
     //!   a | b :-     c, B.
     //!
+    //! Conditions do not depend positively on the atoms of their disjunction,
+    //! which is checked when analyzing dependencies. Thus, the conditions of
+    //! elements with the same atom can be joined, and it does not matter
+    //! whether conditions are used positively or as `not not c`.
+    //!
     //! Disjunctions without conditions are passed to the backend as is.
     //! Otherwise, the translation is delayed until cycle information is
     //! available (see tr()). Here, only the dependencies of the shifted
-    //! rules are recorded: all atoms depend on the body and the conditions.
-    //! An auxiliary vertex keeps the number of edges linear.
+    //! rules are recorded: all atoms depend on the body. An auxiliary vertex
+    //! keeps the number of edges linear.
     //!
     //! @param bld the base builder
     //! @param lit the Tseitin literal of the rule body
@@ -1213,21 +1218,15 @@ class BuilderDisjunction {
         }
         for (auto const &[a, c] : elems_) {
             bld.add_edge(a, yb);
-            if (c > 0) {
-                bld.add_edge(yb, c);
-            }
         }
         delayed_.emplace_back(yb, bd_, elems_);
     }
 
     //! Translate the delayed disjunctions using cycle information.
     //!
-    //! First, the body B is extended with the positive dependencies on the
-    //! conditions c_1, ..., c_k:
+    //! First, the body is captured by an auxiliary atom:
     //!
-    //!   y_j :-     c_j.
-    //!   y_j :- not c_j.
-    //!   yb  :- B, y_1, ..., y_k.
+    //!   yb :- B.
     //!
     //! In the following, B refers to yb. Elements whose atoms are not in a
     //! head cycle with other atoms of the disjunction are shifted. Let o_1,
@@ -1270,17 +1269,7 @@ class BuilderDisjunction {
     using DisjVec = std::vector<std::tuple<prg_lit_t, PrgLitVec, DisjElemVec>>;
 
     void tr_(BuilderBase &bld, prg_lit_t yb, PrgLitVec const &bd, DisjElemVec &elems) {
-        // extend the body with dependencies on the conditions
-        bd_.assign(bd.begin(), bd.end());
-        for (auto const &[a, c] : elems) {
-            if (c > 0) {
-                auto y = bld.next_lit();
-                bld.backend().rule(std::array{y}, std::array{c}, false);
-                bld.backend().rule(std::array{y}, std::array{-c}, false);
-                bd_.emplace_back(y);
-            }
-        }
-        bld.backend().rule(std::array{yb}, bd_, false);
+        bld.backend().rule(std::array{yb}, bd, false);
         // order elements so that atoms in a common head cycle are adjacent
         scc_counts_.clear();
         for (auto const &[a, c] : elems) {
