@@ -57,6 +57,26 @@ TEST_CASE("unquote", "[base]") {
     }
 }
 
+TEST_CASE("utf8", "[base]") {
+    SECTION("length") {
+        REQUIRE(utf8_length("") == 0);
+        REQUIRE(utf8_length("abc") == 3);
+        REQUIRE(utf8_length("\u00e4b") == 2);
+        REQUIRE(utf8_length("\u3042\U0001F600") == 2);
+    }
+    SECTION("encode") {
+        auto res = std::string{};
+        auto out = std::back_inserter(res);
+        encode_utf8(0x41, out);
+        encode_utf8(0xE4, out);
+        encode_utf8(0x3042, out);
+        encode_utf8(0x1F600, out);
+        REQUIRE(res == "A\u00e4\u3042\U0001F600");
+        REQUIRE_THROWS_AS(encode_utf8(0xD800, out), std::invalid_argument);
+        REQUIRE_THROWS_AS(encode_utf8(0x110000, out), std::invalid_argument);
+    }
+}
+
 TEST_CASE("graph", "[base]") {
     auto graph = Graph{};
     auto sccs = std::vector<Graph::IdVec>{};

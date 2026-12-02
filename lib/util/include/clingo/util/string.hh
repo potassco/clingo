@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -8,22 +9,13 @@
 
 namespace CppClingo::Util {
 
-namespace Detail {
-
 // NOLINTBEGIN(readability-magic-numbers)
 
-//! Get the value of a hexadecimal digit.
-inline auto hex_val(char c) -> uint32_t {
-    if (c >= '0' && c <= '9') {
-        return c - '0';
-    }
-    if (c >= 'A' && c <= 'F') {
-        return 10 + (c - 'A');
-    }
-    if (c >= 'a' && c <= 'f') {
-        return 10 + (c - 'a');
-    }
-    throw std::invalid_argument("invalid hex character");
+//! Count the code points of a UTF-8 encoded string.
+[[nodiscard]] inline auto utf8_length(std::string_view str) -> size_t {
+    // NOTE: continuation bytes have form 10xxxxxx
+    return static_cast<size_t>(
+        std::ranges::count_if(str, [](char c) { return (static_cast<unsigned char>(c) & 0xC0U) != 0x80U; }));
 }
 
 //! Write the UTF-8 encoding of the given code point advancing the output iterator.
@@ -47,6 +39,26 @@ void encode_utf8(uint32_t cp, auto &out) {
         *out++ = static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
         *out++ = static_cast<char>(0x80 | (cp & 0x3F));
     }
+}
+
+// NOLINTEND(readability-magic-numbers)
+
+namespace Detail {
+
+// NOLINTBEGIN(readability-magic-numbers)
+
+//! Get the value of a hexadecimal digit.
+inline auto hex_val(char c) -> uint32_t {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'A' && c <= 'F') {
+        return 10 + (c - 'A');
+    }
+    if (c >= 'a' && c <= 'f') {
+        return 10 + (c - 'a');
+    }
+    throw std::invalid_argument("invalid hex character");
 }
 
 //! Parse the braced hex digits of a unicode escape advancing the output iterator.

@@ -254,7 +254,9 @@ auto cont_fstr_field(ParserState &state) -> bool {
                 FormatFieldExpression{start + state.cursor_pos(), std::move(term), *std::move(spec)});
             state.consume(Condition::fstring);
         } else {
-            return state.expected(TokenType::fstring_spec);
+            CLINGO_REPORT_LOC(state.log(), error, state.loc())
+                << "invalid format specification `" << state.view() << "`";
+            return false;
         }
     }
     return true;

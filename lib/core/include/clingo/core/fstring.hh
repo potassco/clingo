@@ -67,7 +67,7 @@ struct FormatSpec {
     //! following syntax:
     //!
     //! @code
-    //! spec       ::= accessor* ["!" conversion] [":" [[fill] align] [sign] ["#"] [width] [grouping] [type]]
+    //! spec       ::= accessor* ["!" conversion] [":" [[fill] align] [sign] ["#"] ["0"] [width] [grouping] [type]]
     //! accessor   ::= "." <lower-case letters or underscores> | "[" <unsigned number> "]"
     //! conversion ::= "s" | "r"
     //! fill       ::= <printable ASCII character>
@@ -77,6 +77,13 @@ struct FormatSpec {
     //! grouping   ::= "," | "_"
     //! type       ::= "b" | "c" | "d" | "o" | "x" | "X" | "n" | "s"
     //! @endcode
+    //!
+    //! Grouping cannot be combined with types `c` and `n`, and commas cannot
+    //! be combined with types `b`, `o`, `x`, and `X`.
+    //!
+    //! Formatting a symbol fails if it is not a number but the
+    //! specification contains a sign, the alternate form, grouping, number
+    //! alignment, or a type other than `s`.
     [[nodiscard]] static auto build(SymbolStore &store, std::string_view str) -> std::optional<FormatSpec>;
 
     //! Compare two format specifications for equality.
@@ -89,8 +96,8 @@ struct FormatSpec {
     friend auto operator<<(Util::OutputBuffer &out, FormatSpec const &spec) -> Util::OutputBuffer &;
     //! Compute the hash of the format specification.
     [[nodiscard]] auto hash() const -> size_t {
-        return Util::value_hash_combine(accessors, width, fill, type, grouping, conversion, align, sign,
-                                        alternate_form);
+        return Util::value_hash_combine(accessors, width, fill, type, grouping, conversion, align, sign, alternate_form,
+                                        zero);
     }
 
     //! The vector of accessors.
@@ -114,6 +121,11 @@ struct FormatSpec {
     Sign sign = Sign::minus;
     //! Whether to use the alternate form.
     bool alternate_form = false;
+    //! Whether to pad with zeros.
+    //!
+    //! Without explicit fill character, zeros are used for padding. Without
+    //! explicit alignment, numbers are padded after their sign.
+    bool zero = false;
 };
 
 //! A buffer to build strings from format string fields.

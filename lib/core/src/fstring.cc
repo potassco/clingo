@@ -1,5 +1,6 @@
 #include <clingo/core/fstring.hh>
 
+#include <clingo/util/string.hh>
 #include <clingo/util/type_traits.hh>
 
 #include <algorithm>
@@ -173,7 +174,7 @@ template <class T> auto print_spec(T &out, FormatSpec const &spec) -> T & {
     }
     out << to_string(spec.conversion);
     if (spec.fill || spec.align != FormatSpec::Align::none || spec.sign != FormatSpec::Sign::minus ||
-        spec.alternate_form || spec.width > 0 || spec.grouping != FormatSpec::Grouping::none ||
+        spec.alternate_form || spec.zero || spec.width > 0 || spec.grouping != FormatSpec::Grouping::none ||
         spec.type != FormatSpec::Type::string) {
         out << ":";
         if (spec.fill) {
@@ -183,6 +184,9 @@ template <class T> auto print_spec(T &out, FormatSpec const &spec) -> T & {
         if (spec.alternate_form) {
             out << "#";
         }
+        if (spec.zero) {
+            out << "0";
+        }
         if (spec.width > 0) {
             out << std::to_string(spec.width);
         }
@@ -191,22 +195,26 @@ template <class T> auto print_spec(T &out, FormatSpec const &spec) -> T & {
     return out;
 }
 
+//! Get the fill character for padding.
+auto fill_char(FormatSpec const &spec) -> char {
+    return spec.fill.value_or(spec.zero ? '0' : ' ');
+}
+
 auto align(Util::OutputBuffer &out, std::string_view str, FormatSpec const &spec,
            FormatSpec::Align def = FormatSpec::Align::left) {
     auto fill = [&](size_t padding) {
-        std::ranges::fill_n(std::back_inserter(out), static_cast<ptrdiff_t>(padding), spec.fill.value_or(' '));
+        std::ranges::fill_n(std::back_inserter(out), static_cast<ptrdiff_t>(padding), fill_char(spec));
     };
-    if (str.size() < spec.width) {
-        auto padding = spec.width - str.size();
+    // NOTE: the width is measured in code points
+    if (auto length = spec.width > 0 ? Util::utf8_length(str) : 0; length < spec.width) {
+        auto padding = spec.width - length;
         switch (spec.align == FormatSpec::Align::none ? def : spec.align) {
             case FormatSpec::Align::center: {
-                if (str.size() < spec.width) {
-                    auto left = padding / 2;
-                    auto right = padding - left;
-                    fill(left);
-                    out << str;
-                    fill(right);
-                }
+                auto left = padding / 2;
+                auto right = padding - left;
+                fill(left);
+                out << str;
+                fill(right);
                 break;
             }
             case FormatSpec::Align::right: {
@@ -227,10 +235,11 @@ auto align(Util::OutputBuffer &out, std::string_view str, FormatSpec const &spec
 
 auto insert_sep(Util::OutputBuffer &tmp, size_t start, char sep, FormatSpec::Type type) {
     auto digits = tmp.size() - start;
-    int width =
-        type == FormatSpec::Type::binary || type == FormatSpec::Type::hex_lower || type == FormatSpec::Type::hex_upper
-            ? 4
-            : 3;
+    // NOTE: like in Python, digits of non-decimal numbers are grouped by four
+    int width = type == FormatSpec::Type::binary || type == FormatSpec::Type::octal ||
+                        type == FormatSpec::Type::hex_lower || type == FormatSpec::Type::hex_upper
+                    ? 4
+                    : 3;
     if (std::cmp_less_equal(digits, width)) {
         return;
     }
@@ -260,29 +269,14 @@ auto insert_prefix(Util::OutputBuffer &buf, size_t &start, std::string_view pref
 }
 
 auto append_chr(Util::OutputBuffer &buf, Number const &num) -> bool {
-    // NOLINTBEGIN(readability-magic-numbers)
-    auto cp = static_cast<uint32_t>(num.as_int().value_or(-1));
-    if (num > 0x10FFFF || (num >= 0xD800 && num <= 0xDFFF)) {
-        buf.append('?');
+    auto cp = num.as_int();
+    // NOLINTNEXTLINE(readability-magic-numbers)
+    if (!cp.has_value() || *cp < 0 || *cp > 0x10FFFF || (*cp >= 0xD800 && *cp <= 0xDFFF)) {
         return false;
     }
-    if (cp < 0x80) {
-        buf.append(static_cast<char>(cp));
-    } else if (cp < 0x800) {
-        buf.append(static_cast<char>(0xC0 | (cp >> 6)));
-        buf.append(static_cast<char>(0x80 | (cp & 0x3F)));
-    } else if (cp < 0x10000) {
-        buf.append(static_cast<char>(0xE0 | (cp >> 12)));
-        buf.append(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-        buf.append(static_cast<char>(0x80 | (cp & 0x3F)));
-    } else {
-        buf.append(static_cast<char>(0xF0 | (cp >> 18)));
-        buf.append(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
-        buf.append(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-        buf.append(static_cast<char>(0x80 | (cp & 0x3F)));
-    }
+    auto out = std::back_inserter(buf);
+    Util::encode_utf8(static_cast<uint32_t>(*cp), out);
     return true;
-    // NOLINTEND(readability-magic-numbers)
 }
 
 auto append_num(Util::OutputBuffer &buf, Number const &num, FormatSpec const &spec) -> void {
@@ -418,6 +412,10 @@ auto FormatSpec::build(SymbolStore &store, std::string_view str) -> std::optiona
         if (match_char(str, '#')) {
             ret.alternate_form = true;
         }
+        // zero padding
+        if (match_char(str, '0')) {
+            ret.zero = true;
+        }
         // width
         if (!str.empty() && is_digit(str.front())) {
             if (auto num = match_num<uint32_t>(str)) {
@@ -449,6 +447,12 @@ auto FormatSpec::build(SymbolStore &store, std::string_view str) -> std::optiona
             ret.type = Type::locale;
         } else if (match_char(str, 's')) {
             ret.type = Type::string;
+        }
+        // NOTE: like in Python, grouping is not supported for some types
+        if (ret.grouping != Grouping::none &&
+            (ret.type == Type::character || ret.type == Type::locale ||
+             (ret.grouping == Grouping::comma && ret.type != Type::decimal && ret.type != Type::string))) {
+            return std::nullopt;
         }
     }
     if (!str.empty()) {
@@ -516,17 +520,22 @@ auto FormatBuffer::append(Symbol sym, FormatSpec const &spec) -> bool {
             }
         }
 
-        if (spec.align == FormatSpec::Align::number) {
+        if (spec.align == FormatSpec::Align::number || (spec.align == FormatSpec::Align::none && spec.zero)) {
             auto padding = static_cast<ptrdiff_t>(tmp_.size() < spec.width ? spec.width - tmp_.size() : 0);
             auto digits = tmp_.size() - start;
             tmp_.extend(padding);
             auto span = tmp_.span();
             std::ranges::copy_backward(span.subspan(start, digits), span.end());
-            std::ranges::fill(span.subspan(start, padding), spec.fill.value_or(' '));
+            std::ranges::fill(span.subspan(start, padding), fill_char(spec));
         }
 
         align(buf_, tmp_.view(), spec, FormatSpec::Align::right);
         return true;
+    }
+    // NOTE: like in Python, number options do not apply to other symbols
+    if (spec.type != FormatSpec::Type::string || spec.sign != FormatSpec::Sign::minus || spec.alternate_form ||
+        spec.grouping != FormatSpec::Grouping::none || spec.align == FormatSpec::Align::number) {
+        return false;
     }
     if (val->type() == SymbolType::string && spec.conversion == FormatSpec::Conversion::str) {
         align(buf_, val->str().view(), spec);

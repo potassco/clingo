@@ -51,6 +51,36 @@ TEST_CASE("format_buffer") {
         REQUIRE(format(*store, fun, ":>10") == "f(42,\"a\\\"b\")");
         REQUIRE(format(*store, fun, ":>15") == "   f(42,\"a\\\"b\")");
     }
+    SECTION("zero padding") {
+        REQUIRE(format(*store, store->num_ref(Number{-3}), ":05") == "-0003");
+        REQUIRE(format(*store, num, ":<05") == "42000");
+        REQUIRE(format(*store, num, ":x^05") == "x42xx");
+        REQUIRE(format(*store, str, ":06") == "a\"b000");
+    }
+    SECTION("grouping") {
+        REQUIRE(format(*store, store->num_ref(Number{2739128}), ":_o") == "1234_5670");
+        REQUIRE(format(*store, store->num_ref(Number{255}), ":_b") == "1111_1111");
+        REQUIRE(format(*store, store->num_ref(Number{1234567}), ":_") == "1_234_567");
+        for (auto const *spec : {":,x", ":,b", ":,o", ":,X", ":_c", ":,c", ":_n", ":,n"}) {
+            REQUIRE(!FormatSpec::build(*store, spec).has_value());
+        }
+    }
+    SECTION("width in characters") {
+        auto uml = SymbolStore::str_ref(store->string_ref("\u00e4b"));
+        REQUIRE(format(*store, uml, ":>4") == "  \u00e4b");
+        REQUIRE(format(*store, uml, ":^5") == " \u00e4b  ");
+    }
+    SECTION("number options for other symbols") {
+        for (auto const *spec : {":x", ":c", ":d", ":+", ": ", ":#", ":,", ":_", ":=5"}) {
+            REQUIRE(!format(*store, str, spec).has_value());
+            REQUIRE(!format(*store, fun, spec).has_value());
+        }
+        REQUIRE(format(*store, str, ":s") == "a\"b");
+        REQUIRE(format(*store, fun, ":-") == "f(42,\"a\\\"b\")");
+    }
+    SECTION("invalid characters") {
+        REQUIRE(!format(*store, store->num_ref(Number{-5}), ":c").has_value());
+    }
     SECTION("accessors") {
         REQUIRE(format(*store, fun, "[0]") == "42");
         REQUIRE(format(*store, fun, ".name") == "f");

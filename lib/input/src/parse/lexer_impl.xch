@@ -50,7 +50,7 @@ namespace CppClingo::Input::Parse {
     GROUPING   = [,_];
     TYPE       = [bcdoxXns];
     FLIT       = ([^\\"\n{}\000] | "\\\"" | "\\\\" | "\\n" | "\\t" | "\\r" | UNICODE | "{{" | "}}")*;
-    FSPEC      = ACCESSOR* CONVERSION? ([:] (DOT? ALIGN)? SIGN? [#]? POS? GROUPING? TYPE?)?;
+    FSPEC      = ACCESSOR* CONVERSION? ([:] (DOT? ALIGN)? SIGN? [#]? [0-9]* GROUPING? TYPE?)?;
 */
 
 /*!header:re2c:on*/

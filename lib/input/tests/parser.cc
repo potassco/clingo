@@ -144,7 +144,15 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("f\"{X:13}\"") == "f\"{X:13}\"");
         REQUIRE(parse("f\"{X:,}\"") == "f\"{X:,}\"");
         REQUIRE(parse("f\"{X:x}\"") == "f\"{X:x}\"");
-        REQUIRE(parse("f\"{X[0]!r: <+#13,x}\"") == "f\"{X[0]!r: <+#13,x}\"");
+        REQUIRE(parse("f\"{X[0]!r: <+#13_x}\"") == "f\"{X[0]!r: <+#13_x}\"");
+        REQUIRE(parse("f\"{X:05}\"") == "f\"{X:05}\"");
+        REQUIRE(parse("f\"{X:0}\"") == "f\"{X:0}\"");
+        REQUIRE(parse("f\"{X:<007,}\"") == "f\"{X:<07,}\"");
+        REQUIRE(parse("f\"{X:,x}\"") == "<failed>");
+        REQUIRE(messages.size() == 1);
+        REQUIRE(messages.back().second == "<input>:1:5-8: error: invalid format specification `:,x`");
+        REQUIRE(parse("f\"{X:_c}\"") == "<failed>");
+        REQUIRE(parse("f\"{X:,n}\"") == "<failed>");
 
         REQUIRE(parse(R"(f((), (a), (@a,), (,), (,;), (;;a,;,;;), "a", _, X * 2 + 1, -1+2*3, g(;f,x;;g;)))") ==
                 R"(f((),a,(@a,),(),(;),(;;a,;;;),"a",_,X*2+1,-1+2*3,g(;f,x;;g;)))");
