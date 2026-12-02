@@ -251,6 +251,7 @@ TEST_CASE("simplify_head_aggregate") {
     REQUIRE(simplify_statement("#count { 1: #true } >= 1 :- p(X).") == "#true., T");
     REQUIRE(simplify_statement("#count { : #true } >= 1 :- p(X).") == "#true., T");
     REQUIRE(simplify_statement("#count { 1: #true } >= 2 :- p(X).") == " :- p(X)., U");
+    REQUIRE(simplify_statement("#count { 1: q } < a+1 :- p(X).") == "#true., T");
     REQUIRE(simplify_statement("#min { : #true } <= 1 :- p(X).") == " :- p(X)., U");
     REQUIRE(simplify_statement("#max { : #true } >= 1 :- p(X).") == " :- p(X)., U");
     REQUIRE(simplify_statement("#min { : #true } >= 1 :- p(X).") == "#true., T");
@@ -276,6 +277,11 @@ TEST_CASE("simplify_body_aggregate") {
     REQUIRE(simplify_statement("p(X) :- #count { 1 } >= 1.") == "p(X)., U");
     REQUIRE(simplify_statement("p(X) :- #count { : #true } >= 1.") == "p(X)., U");
     REQUIRE(simplify_statement("p(X) :- #count { 1 } >= 2.") == "#true., T");
+    REQUIRE(simplify_statement("p :- #count { 1 : q }.") == "p., U");
+    REQUIRE(simplify_statement("p :- not #count { 1 : q }.") == "#true., T");
+    REQUIRE(simplify_statement("p :- not not #count { 1 : q }.") == "p., U");
+    REQUIRE(simplify_statement("p :- #count { 1 : q } < a+1.") == "#true., T");
+    REQUIRE(simplify_statement("p :- not #count { 1 : q } < a+1.") == "#true., T");
     REQUIRE(simplify_statement("p(X) :- #min { : #true } <= 1.") == "#true., T");
     REQUIRE(simplify_statement("p(X) :- #max { : #true } >= 1.") == "#true., T");
     REQUIRE(simplify_statement("p(X) :- #min { : #true } >= 1.") == "p(X)., U");

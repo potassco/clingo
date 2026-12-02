@@ -1540,14 +1540,16 @@ template <bool head>
         }
         res_elems.update(std::move(res_elem));
     }
-    if (!state_lhs) {
+    if (!state_lhs || !state_rhs) {
         return {head ? TruthValue::top : TruthValue::bot, SimpleHBLiteral<head>{make_constant(location(lit), head)}};
     }
     // Note: value also gives a lower bound for the aggregate, which could be used to detect true/false aggregates
     // (unlikely to be relevant in practice)
     if constexpr (!head) {
+        // an aggregate without guards is true
         if (!lit_lhs && !lit_rhs) {
-            return {TruthValue::top, SimpleHBLiteral<head>{make_constant(lit.loc(), lit.sign() != Sign::once)}};
+            auto truth = lit.sign() != Sign::once;
+            return {truth ? TruthValue::top : TruthValue::bot, SimpleHBLiteral<head>{make_constant(lit.loc(), truth)}};
         }
     }
     if (constant) {
