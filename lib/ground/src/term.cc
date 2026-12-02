@@ -662,7 +662,8 @@ auto TermUnary::do_eval(EvalContext const &ctx) const -> std::optional<Symbol> {
 }
 
 auto TermUnary::do_rename(SymbolStore &store, RenameMode mode, String const *name, size_t *vars) const -> UTerm {
-    assert(name == nullptr);
+    // NOTE: a name is passed for classically negated atoms
+    assert(name == nullptr || op_ == UnaryOperator::minus);
     if (op_ == UnaryOperator::negate && mode == RenameMode::rename_vars && vars != nullptr) {
         return std::make_unique<TermVariable>((*vars)++);
     }

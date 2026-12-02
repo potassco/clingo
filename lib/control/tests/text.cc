@@ -217,6 +217,15 @@ TEST_CASE("grounder_text") {
                                   " :- #sum+ { 1,y: a(2,y) } = 0.\n"
                                   "#show.\n");
         }
+        SECTION("project_classical_negation") {
+            grd.parse("#show. -p(1,2). { q(1..2) }. a(X) :- q(X), -p(X,Y).");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "-p(1,2).\n"
+                                  "{ q(1) }.\n"
+                                  "{ q(2) }.\n"
+                                  "a(1) :- q(1).\n"
+                                  "#show.\n");
+        }
         SECTION("hd_aggr") {
             grd.parse(R"(
                 #show.
