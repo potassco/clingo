@@ -229,7 +229,7 @@ using FormatFieldVec = std::vector<FormatField>;
 class TermFormatString : public Term {
   public:
     //! Construct the term.
-    explicit TermFormatString(FormatFieldVec elems) : elems_{std::move(elems)} {}
+    TermFormatString(Location loc, FormatFieldVec elems) : loc_{loc}, elems_{std::move(elems)} {}
 
   private:
     [[nodiscard]] auto do_score(double size, std::vector<bool> const &bound) const -> double override;
@@ -245,8 +245,13 @@ class TermFormatString : public Term {
     [[nodiscard]] auto do_equal_to(Term const &other) const -> bool override;
     [[nodiscard]] auto do_compare_to(Term const &other) const -> std::strong_ordering override;
 
+    //! Report a field that cannot be formatted.
+    void report_(EvalContext const &ctx) const;
+
+    Location loc_;
     FormatFieldVec elems_;
     mutable FormatBuffer fmt_;
+    mutable bool logged_ = false;
 };
 
 //! A term capturing a variable.

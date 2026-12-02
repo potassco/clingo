@@ -88,7 +88,7 @@ class BuilderTerm {
                 },
                 elem);
         }
-        return std::make_unique<Ground::TermFormatString>(std::move(elems));
+        return std::make_unique<Ground::TermFormatString>(term.loc(), std::move(elems));
     }
     //! Translate arguments of tuples and functions.
     [[nodiscard]] auto handle_args(Input::ArgumentArray const &args) const -> Ground::UTermVec {

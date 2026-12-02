@@ -209,7 +209,12 @@ auto TermFormatString::do_eval(EvalContext const &ctx) const -> std::optional<Sy
                     static_assert(Util::matches<T, std::pair<UTerm, FormatSpec>>);
                     auto const &[term, spec] = x;
                     auto val = term->eval(ctx);
-                    return val.has_value() && fmt_.append(*val, spec);
+                    // NOTE: failing terms have already been reported
+                    if (val.has_value() && !fmt_.append(*val, spec)) {
+                        report_(ctx);
+                        return false;
+                    }
+                    return val.has_value();
                 }
             },
             elem);
@@ -218,6 +223,35 @@ auto TermFormatString::do_eval(EvalContext const &ctx) const -> std::optional<Sy
         }
     }
     return SymbolStore::str_ref(ctx.store().string_ref(fmt_.view()));
+}
+
+void TermFormatString::report_(EvalContext const &ctx) const {
+    if (logged_ || !ctx.log().check(MessageCode::info_operation_undefined)) {
+        return;
+    }
+    logged_ = true;
+    auto report = Report{ctx.log(), MessageCode::info_operation_undefined, loc_};
+    auto &out = report.out();
+    out << "operation undefined:\n  f\"";
+    for (auto const &elem : elems_) {
+        std::visit(
+            [&]<class T>(T const &x) {
+                if constexpr (Util::matches<T, SharedString>) {
+                    out << Util::p_quoted(x->view(), true);
+                } else {
+                    static_assert(Util::matches<T, std::pair<UTerm, FormatSpec>>);
+                    out << "{";
+                    if (auto val = x.first->eval(ctx); val.has_value()) {
+                        out << *val;
+                    } else {
+                        out << *x.first;
+                    }
+                    out << x.second << "}";
+                }
+            },
+            elem);
+    }
+    out << "\"";
 }
 
 auto TermFormatString::do_rename([[maybe_unused]] SymbolStore &store, RenameMode mode, String const *name,
@@ -237,7 +271,7 @@ auto TermFormatString::do_rename([[maybe_unused]] SymbolStore &store, RenameMode
             },
             elem);
     }
-    return std::make_unique<TermFormatString>(std::move(renamed));
+    return std::make_unique<TermFormatString>(loc_, std::move(renamed));
 }
 
 auto TermFormatString::do_rename(Util::unordered_map<size_t, size_t> &vars) const -> UTerm {
@@ -255,7 +289,7 @@ auto TermFormatString::do_rename(Util::unordered_map<size_t, size_t> &vars) cons
             },
             elem);
     }
-    return std::make_unique<TermFormatString>(std::move(renamed));
+    return std::make_unique<TermFormatString>(loc_, std::move(renamed));
 }
 
 void TermFormatString::do_vars(VariableSet &vars, bool provide) const {
@@ -280,7 +314,7 @@ void TermFormatString::do_print(std::ostream &out) const {
         std::visit(
             [&out]<class T>(T const &x) {
                 if constexpr (Util::matches<T, SharedString>) {
-                    out << Util::p_quoted(x->view());
+                    out << Util::p_quoted(x->view(), true);
                 } else {
                     static_assert(Util::matches<T, std::pair<UTerm, FormatSpec>>);
                     out << "{X_" << *x.first << x.second << "}";
@@ -306,7 +340,7 @@ auto TermFormatString::do_copy() const -> UTerm {
             },
             elem);
     }
-    return std::make_unique<TermFormatString>(std::move(elems));
+    return std::make_unique<TermFormatString>(loc_, std::move(elems));
 }
 
 auto TermFormatString::do_hash() const -> size_t {

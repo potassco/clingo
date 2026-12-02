@@ -29,6 +29,10 @@ TEST_CASE("logger_test") {
         REQUIRE(ground("p(()). q(-X) :- p(X).") == V{"<string>:1:11-12: info: number or function expected (got ())"});
         REQUIRE(ground("p(a). q(~X) :- p(X).") == V{"<string>:1:10-11: info: number expected (got a)"});
         REQUIRE(ground("p(a). q(X+1) :- p(X).") == V{"<string>:1:9-10: info: number expected (got a)"});
+        // format strings report fields that cannot be formatted
+        REQUIRE(ground(R"(p(a). q(f"<{X:d}|{X}>{{") :- p(X).)") ==
+                V{"<string>:1:9-25: info: operation undefined:\n  f\"<{a:d}|{a}>{{\""});
+        REQUIRE(ground(R"(p(a). q(f"{X+1}") :- p(X).)") == V{"<string>:1:12-13: info: number expected (got a)"});
     }
     SECTION("aggregate") {
         // head
