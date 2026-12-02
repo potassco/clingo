@@ -436,6 +436,28 @@ class Collect final : public Visitor {
     StringSet *ids_;
 };
 
+//! Check whether the evaluation of the term can fail.
+auto can_fail(Term const &term) -> bool {
+    auto res = std::vector<Term>{};
+    extract_can_fail(term, res);
+    return !res.empty();
+}
+
+//! Get the variables whose undefined terms remove the whole expression.
+//!
+//! In a statement, these are the global variables because undefined terms in
+//! elements of aggregates and conditional literals only remove the element.
+//! In an element, these are all variables.
+template <class T> auto strict_variables(T const &x) -> VariableSet {
+    if constexpr (std::is_same_v<T, Stm>) {
+        return select_variables(x, VariableContext::global);
+    } else if constexpr (std::is_same_v<T, HdLitDisjunctionElement>) {
+        return std::visit([](auto const &lit) { return select_variables(lit); }, x);
+    } else {
+        return select_variables(x);
+    }
+}
+
 class AssignmentSubstituter final : public Transformer {
   public:
     explicit AssignmentSubstituter(Util::unordered_map<String, Term> const &rep) : rep_{&rep} {}
@@ -455,8 +477,8 @@ class AssignmentSubstituter final : public Transformer {
 
 class AssignmentRemover final : public Transformer {
   public:
-    explicit AssignmentRemover(Util::unordered_map<String, Term> &rep, StringSet const &blocked)
-        : blocked_{&blocked}, rep_{&rep} {}
+    explicit AssignmentRemover(Util::unordered_map<String, Term> &rep, StringSet const &blocked, StringSet const &kept)
+        : blocked_{&blocked}, kept_{&kept}, rep_{&rep} {}
 
   private:
     using Transformer::do_transform;
@@ -506,16 +528,16 @@ class AssignmentRemover final : public Transformer {
     [[nodiscard]] auto do_transform(LitComparison const &lit) const -> std::optional<Lit> override {
         assert(lit.sign() == Sign::none && lit.rhs().size() == 1);
         auto const &[rel, rhs] = lit.rhs().front();
-        if (auto const *var = get_if<TermVariable>(&lit.lhs());
-            var != nullptr && rel == Relation::equal && is_matchable(rhs) && check(var->name(), rhs)) {
-            rep_->emplace(var->name(), rhs);
-            return LitBool{lit.loc(), Sign::none, true};
+        auto const *var = get_if<TermVariable>(&lit.lhs());
+        if (var == nullptr || rel != Relation::equal || !is_matchable(rhs) || !check(var->name(), rhs)) {
+            return std::nullopt;
         }
-        return std::nullopt;
+        rep_->emplace(var->name(), rhs);
+        return LitBool{lit.loc(), Sign::none, true};
     }
 
     [[nodiscard]] auto check(String name, Term const &rhs) const -> bool {
-        bool status = !rep_->contains(name) && !blocked_->contains(name);
+        bool status = !rep_->contains(name) && !blocked_->contains(name) && !kept_->contains(name);
         auto visit = [&, this](auto const &term) {
             if (status) {
                 visit_variables(term, [&, this]([[maybe_unused]] auto const &loc, String var) {
@@ -532,6 +554,7 @@ class AssignmentRemover final : public Transformer {
         return status;
     }
     StringSet const *blocked_;
+    StringSet const *kept_;
     Util::unordered_map<String, Term> *rep_;
 };
 
@@ -558,15 +581,32 @@ class BlockedTheoryVars final : public Visitor {
 
 //! Remove assignments from the given expression and substitute the assigned
 //! variables.
+//!
+//! Assignments of terms whose evaluation can fail are kept as checks if their
+//! variables no longer occur where an undefined term removes the expression.
 template <class T> auto remove_assignments(T const &x, StringSet const &blocked) -> std::optional<T> {
-    Util::unordered_map<String, Term> rep;
-    if (auto rem = AssignmentRemover{rep, blocked}.transform(x)) {
-        if (auto sub = AssignmentSubstituter{rep}.transform(*rem)) {
-            return sub;
+    auto kept = StringSet{};
+    auto rep = Util::unordered_map<String, Term>{};
+    while (true) {
+        rep.clear();
+        auto rem = AssignmentRemover{rep, blocked, kept}.transform(x);
+        if (!rem) {
+            return std::nullopt;
         }
-        return rem;
+        auto vars = strict_variables(*rem);
+        auto size = kept.size();
+        for (auto const &[var, term] : rep) {
+            if (!vars.contains(var) && can_fail(term)) {
+                kept.emplace(var);
+            }
+        }
+        if (kept.size() == size) {
+            if (auto sub = AssignmentSubstituter{rep}.transform(*rem)) {
+                return sub;
+            }
+            return rem;
+        }
     }
-    return std::nullopt;
 }
 
 class LocalRemover final : public Transformer {

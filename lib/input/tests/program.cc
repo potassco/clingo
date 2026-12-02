@@ -128,6 +128,21 @@ TEST_CASE("rewrite_substitute") {
                       "#program base.",
                       "&p { P: P=1, p(2) } <= R :- R=1; p(2).",
                   });
+    // assignments of terms whose evaluation can fail are kept as checks if
+    // the variable occurs nowhere else outside of elements
+    REQUIRE(rewrite_program({"q :- p(K); Z=K+1."}) == SV{"#program base.", "q :- p(K); Z=1*K+1."});
+    REQUIRE(rewrite_program({"q :- p(K); Z=-K."}) == SV{"#program base.", "q :- p(K); Z=-K."});
+    REQUIRE(rewrite_program({"q(Z) :- p(K); Z=K+1."}) == SV{"#program base.", "q(1*K+1) :- p(K)."});
+    REQUIRE(rewrite_program({"q :- p(K); Z=K+1; not r(Z)."}) == SV{"#program base.", "q :- p(K); not r(1*K+1)."});
+    REQUIRE(rewrite_program({"q :- p(K); Z=K+1; #count { 1: r(Z) } = 0."}) ==
+            SV{"#program base.", "q :- p(K); Z=1*K+1; 0 = #count { 1: r(Z) }."});
+    REQUIRE(rewrite_program({"q :- p(K); Z=K+1; r(Z): s."}) == SV{"#program base.", "q :- p(K); Z=1*K+1; r(Z): s."});
+    REQUIRE(rewrite_program({"q(K) :- p(K); #count { 1: Z=K+1 } = 0."}) ==
+            SV{"#program base.", "q(K) :- p(K); 0 = #count { 1: Z=1*K+1 }."});
+    REQUIRE(rewrite_program({"q(K) :- p(K); #count { Z: Z=K+1 } = 0."}) ==
+            SV{"#program base.", "q(K) :- p(K); 0 = #count { 1*K+1 }."});
+    REQUIRE(rewrite_program({"q(Z) :- p(K); Z=f(K)."}) == SV{"#program base.", "q(f(K)) :- p(K)."});
+    REQUIRE(rewrite_program({"q(Y) :- X=1; Y=X+1."}) == SV{"#program base.", "q(2)."});
     // substitution can expose relations that have to be unpooled again
     REQUIRE(rewrite_program({"Z < { X<=0 } :- p(Z); X=0."}) == SV{"#program base.", " :- p(Z); Z>=1."});
     REQUIRE(rewrite_program({"Z < { X<=0 } < 2 :- p(Z); X=0."}) ==
