@@ -83,19 +83,54 @@ class Unpool {
   public:
     explicit Unpool(RewriteContext &ctx) : ctx_{&ctx} {}
 
-    // terms
+    // generic
 
-    auto operator()(Term const &term) const -> std::optional<std::vector<Term>> { return std::visit(*this, term); }
+    //! Unpool the active alternative of a variant.
+    //!
+    //! Note that the overloads for classes deriving from variants are preferred.
+    template <class... T>
+    auto operator()(std::variant<T...> const &var) const -> std::optional<std::vector<std::variant<T...>>> {
+        return std::visit(
+            [this](auto const &x) {
+                return Util::transform_vec(operator()(x), [](auto y) { return std::variant<T...>{std::move(y)}; });
+            },
+            var);
+    }
 
-    auto operator()(std::optional<Term> const &term) const -> std::optional<std::vector<std::optional<Term>>> {
-        return Util::and_then(term, [this](Term const &term) {
-            return Util::transform_vec(operator()(term), [](Term term) { return std::make_optional(std::move(term)); });
+    //! Unpool an optional value.
+    template <class T>
+    auto operator()(std::optional<T> const &opt) const -> std::optional<std::vector<std::optional<T>>> {
+        return Util::and_then(opt, [this](T const &x) {
+            return Util::transform_vec(operator()(x), [](T y) { return std::make_optional(std::move(y)); });
         });
     }
 
-    auto operator()(TermArray const &terms) const -> std::optional<std::vector<std::vector<Term>>> {
-        return unpool_crossproduct(terms, *this);
+    //! Unpool the term of a left guard.
+    auto operator()(std::pair<Term, Relation> const &guard) const
+        -> std::optional<std::vector<std::pair<Term, Relation>>> {
+        return Util::transform_vec(operator()(guard.first),
+                                   [&guard](Term term) { return std::pair{std::move(term), guard.second}; });
     }
+
+    //! Unpool the term of a right guard.
+    auto operator()(std::pair<Relation, Term> const &guard) const
+        -> std::optional<std::vector<std::pair<Relation, Term>>> {
+        return Util::transform_vec(operator()(guard.second),
+                                   [&guard](Term term) { return std::pair{guard.first, std::move(term)}; });
+    }
+
+    //! Unpool an immutable value.
+    template <class T> auto operator()(Util::immutable_value<T> const &val) const { return operator()(*val); }
+
+    //! Unpool the elements of a sequence.
+    template <class T>
+    auto operator()(Util::immutable_array<T> const &arr) const -> std::optional<std::vector<std::vector<T>>> {
+        return unpool_crossproduct(arr, *this);
+    }
+
+    // terms
+
+    auto operator()(Term const &term) const -> std::optional<std::vector<Term>> { return std::visit(*this, term); }
 
     auto operator()([[maybe_unused]] TermSymbol const &term) const -> std::optional<std::vector<Term>> {
         return std::nullopt;
@@ -105,134 +140,62 @@ class Unpool {
         return std::nullopt;
     }
 
-    auto operator()(FormatField const &field) const -> std::optional<std::vector<FormatField>> {
-        return std::visit(*this, field);
-    }
-
-    auto operator()(FormatFieldArray const &arr) const -> std::optional<std::vector<FormatFieldArray>> {
-        return Util::transform_vec(unpool_crossproduct(arr, *this),
-                                   [](auto vec) { return FormatFieldArray(std::move(vec)); });
-    }
-
-    auto operator()([[maybe_unused]] FormatFieldLiteral const &term) const -> std::optional<std::vector<FormatField>> {
+    auto operator()([[maybe_unused]] Projection const &term) const -> std::optional<std::vector<Projection>> {
         return std::nullopt;
     }
 
-    auto operator()(FormatFieldExpression const &term) const -> std::optional<std::vector<FormatField>> {
-        return unpool_rewrite<FormatField>(term, *this, a_lhs);
+    auto operator()([[maybe_unused]] FormatFieldLiteral const &term) const
+        -> std::optional<std::vector<FormatFieldLiteral>> {
+        return std::nullopt;
+    }
+
+    auto operator()(FormatFieldExpression const &term) const -> std::optional<std::vector<FormatFieldExpression>> {
+        return unpool_rewrite<FormatFieldExpression>(term, *this, a_lhs);
     }
 
     auto operator()(TermFormatString const &term) const -> std::optional<std::vector<Term>> {
         return unpool_rewrite<Term>(term, *this, a_elems);
     }
 
-    auto operator()(Argument const &elem) const -> std::optional<std::vector<Argument>> {
-        return std::visit(
-            [this]<class T>(T const &x) -> std::optional<std::vector<Argument>> {
-                if constexpr (std::is_same_v<T, Term>) {
-                    return Util::transform_vec(operator()(x), [](auto term) { return Argument{std::move(term)}; });
-                }
-                if constexpr (std::is_same_v<T, Projection>) {
-                    return std::nullopt;
-                }
-            },
-            elem);
-    }
-
-    auto operator()(TupleElement const &tuple_or_term) const -> std::optional<TupleElementArray> {
-        return std::visit(
-            [this]<class T>(T const &x) -> std::optional<TupleElementArray> {
-                if constexpr (std::is_same_v<T, Term>) {
-                    return Util::transform_vec(operator()(x), [](auto term) { return TupleElement{std::move(term)}; });
-                }
-                if constexpr (std::is_same_v<T, ArgumentTuple>) {
-                    return Util::transform_vec(unpool_crossproduct(x.elems(), *this), [](auto tuple) {
-                        return TupleElement{ArgumentTuple{std::move(tuple)}};
-                    });
-                }
-            },
-            tuple_or_term);
+    auto operator()(ArgumentTuple const &tuple) const -> std::optional<std::vector<ArgumentTuple>> {
+        return Util::transform_vec(unpool_crossproduct(tuple.elems(), *this),
+                                   [](auto elems) { return ArgumentTuple{std::move(elems)}; });
     }
 
     auto operator()(TermTuple const &term) const -> std::optional<std::vector<Term>> {
-        // unpool the elements
-        auto elems = unpool_union(term.pool(), *this);
-
-        // turn the elements into individual tuple terms or terms
-        if (!elems.has_value() && (term.pool().size() != 1 || std::holds_alternative<Term>(term.pool().front()))) {
-            elems.emplace(term.pool().begin(), term.pool().end());
-        }
-        return Util::transform_vec(std::move(elems), [&term](auto elem) -> Term {
-            return std::visit(
-                [&term]<class T>(T x) -> Term {
-                    if constexpr (std::is_same_v<T, Term>) {
-                        return x;
-                    }
-                    if constexpr (std::is_same_v<T, ArgumentTuple>) {
-                        return term.update(a_pool = Util::make_immutable_array<TupleElement>(std::move(x)));
-                    }
-                },
-                std::move(elem));
+        // NOTE: a parenthesized term is replaced by the term itself
+        auto paren = term.pool().size() == 1 && std::holds_alternative<Term>(term.pool().front());
+        return Util::transform_vec(unpool_pool(term.pool(), *this, paren), [&term](auto elem) -> Term {
+            if (auto *x = std::get_if<Term>(&elem); x != nullptr) {
+                return std::move(*x);
+            }
+            return term.update(a_pool = Util::make_vec<TupleElement>(std::move(elem)));
         });
     }
 
     auto operator()(TermFunction const &term) const -> std::optional<std::vector<Term>> {
-        auto elems = unpool_union(term.pool(), [this](ArgumentTuple const &tuple) {
-            // unpool the elements
-            return unpool_crossproduct(tuple.elems(), *this);
-        });
-
-        if (!elems && term.pool().size() != 1) {
-            elems.emplace(term.pool().begin(), term.pool().end());
-        }
-
-        return Util::transform_vec(std::move(elems), [&term](auto elem) -> Term {
-            // turn individual elements into function terms
-            return term.update(a_pool = Util::make_immutable_array<ArgumentTuple>(std::move(elem)));
+        return Util::transform_vec(unpool_pool(term.pool(), *this), [&term](auto elem) -> Term {
+            return term.update(a_pool = Util::make_vec<ArgumentTuple>(std::move(elem)));
         });
     }
 
     auto operator()(TermAbs const &term) const -> std::optional<std::vector<Term>> {
-        auto unpooled = unpool_union(term.pool(), *this);
-        if (!unpooled.has_value() && term.pool().size() != 1) {
-            unpooled.emplace(term.pool().begin(), term.pool().end());
-        }
-        return Util::transform_vec(std::move(unpooled), [&term](auto arg) -> Term {
-            return term.update(a_pool = Util::make_immutable_array<Term>(std::move(arg)));
+        return Util::transform_vec(unpool_pool(term.pool(), *this), [&term](auto elem) -> Term {
+            return term.update(a_pool = Util::make_vec<Term>(std::move(elem)));
         });
     }
 
     auto operator()(TermUnary const &term) const -> std::optional<std::vector<Term>> {
-        return Util::transform_vec(operator()(*term.rhs()),
-                                   [&term](auto rhs) -> Term { return term.update(a_rhs = std::move(rhs)); });
-    }
-
-    auto operator()(Util::immutable_value<Term> const &term) const -> std::optional<std::vector<Term>> {
-        return operator()(*term);
+        return unpool_rewrite<Term>(term, *this, a_rhs);
     }
 
     auto operator()(TermBinary const &term) const -> std::optional<std::vector<Term>> {
         return unpool_rewrite<Term>(term, *this, a_lhs, a_rhs);
     }
 
-    auto operator()(GuardArray const &guards) const -> std::optional<std::vector<GuardArray>> {
-        return Util::transform_vec(
-            unpool_crossproduct(guards,
-                                [this](Guard const &guard) {
-                                    return Util::transform_vec(operator()(guard.second), [&guard](auto term) {
-                                        return Guard{guard.first, std::move(term)};
-                                    });
-                                }),
-            [](auto vec) { return GuardArray{std::move(vec)}; });
-    }
-
     // literal
 
     auto operator()(Lit const &lit) const -> std::optional<std::vector<Lit>> { return std::visit(*this, lit); }
-
-    auto operator()(LitArray const &lits) const -> std::optional<std::vector<LitArray>> {
-        return Util::transform_vec(unpool_crossproduct(lits, *this), [](auto vec) { return LitArray(std::move(vec)); });
-    }
 
     auto operator()([[maybe_unused]] LitBool const &lit) const -> std::optional<std::vector<Lit>> {
         return std::nullopt;
@@ -243,27 +206,10 @@ class Unpool {
     }
 
     auto operator()(LitSymbolic const &lit) const -> std::optional<std::vector<Lit>> {
-        return Util::transform_vec(operator()(lit.term()),
-                                   [&lit](auto term) -> Lit { return lit.update(a_term = std::move(term)); });
+        return unpool_rewrite<Lit>(lit, *this, a_term);
     }
 
     // set aggregate
-
-    auto operator()(LGuard const &lhs) const -> std::optional<std::vector<LGuard>> {
-        return Util::and_then(lhs, [this](auto const &lhs) {
-            return Util::transform_vec(operator()(lhs.first), [&lhs](auto term) {
-                return std::make_optional<LGuard::value_type>(std::move(term), lhs.second);
-            });
-        });
-    }
-
-    auto operator()(RGuard const &rhs) const -> std::optional<std::vector<RGuard>> {
-        return Util::and_then(rhs, [this](auto const &rhs) {
-            return Util::transform_vec(operator()(rhs.second), [&rhs](auto term) {
-                return std::make_optional<RGuard::value_type>(rhs.first, std::move(term));
-            });
-        });
-    }
 
     //! Unpool a set aggregate element.
     //!
@@ -351,9 +297,8 @@ class Unpool {
         return unpool_rewrite<TheoryElement>(elem, *this, a_cond);
     }
 
-    auto operator()(TheoryElementArray const &elems) const -> std::optional<std::vector<TheoryElementArray>> {
-        return Util::transform(unpool_union(elems, *this),
-                               [](auto elems) { return Util::make_vec<TheoryElementArray>(std::move(elems)); });
+    auto operator()(TheoryElementArray const &elems) const -> std::optional<std::vector<std::vector<TheoryElement>>> {
+        return unpool_in_place(elems, *this);
     }
 
     template <bool HasSign>
@@ -381,12 +326,6 @@ class Unpool {
                 return std::nullopt;
             },
             elem);
-    }
-
-    auto operator()(HdLitDisjunctionElementArray const &elems) const
-        -> std::optional<std::vector<HdLitDisjunctionElementArray>> {
-        return Util::transform_vec(unpool_crossproduct(elems, *this),
-                                   [](auto vec) { return HdLitDisjunctionElementArray(std::move(vec)); });
     }
 
     auto operator()(HdLitDisjunction const &lit) const -> std::optional<std::vector<HdLit>> {
@@ -419,9 +358,8 @@ class Unpool {
     }
 
     auto operator()(HdLitAggregateElementArray const &elems) const
-        -> std::optional<std::vector<HdLitAggregateElementArray>> {
-        return Util::transform(unpool_union(elems, *this),
-                               [](auto elems) { return Util::make_vec<HdLitAggregateElementArray>(std::move(elems)); });
+        -> std::optional<std::vector<std::vector<HdLitAggregateElement>>> {
+        return unpool_in_place(elems, *this);
     }
 
     auto operator()(HdLitAggregate const &lit) const -> std::optional<std::vector<HdLit>> {
@@ -473,9 +411,8 @@ class Unpool {
     }
 
     auto operator()(BdLitAggregateElementArray const &elems) const
-        -> std::optional<std::vector<BdLitAggregateElementArray>> {
-        return Util::transform(unpool_union(elems, *this),
-                               [](auto elems) { return Util::make_vec<BdLitAggregateElementArray>(std::move(elems)); });
+        -> std::optional<std::vector<std::vector<BdLitAggregateElement>>> {
+        return unpool_in_place(elems, *this);
     }
 
     auto operator()(BdLitAggregate const &aggr) const -> std::optional<std::vector<BdLit>> {

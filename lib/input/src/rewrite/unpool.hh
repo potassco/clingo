@@ -1,6 +1,8 @@
 #pragma once
 
+#include <clingo/util/algorithm.hh>
 #include <clingo/util/immutable_value.hh>
+#include <clingo/util/optional.hh>
 #include <clingo/util/result.hh>
 
 #include <cstddef>
@@ -108,6 +110,31 @@ auto unpool_union(Span const &elems, auto unpool) -> std::optional<std::vector<t
         }
     }
     return std::move(res).as_optional();
+}
+
+//! Unpool the elements of a sequence in place.
+//!
+//! Unlike for a cross product, the result has a single alternative holding
+//! the union of the unpooled elements.
+template <typename Span>
+auto unpool_in_place(Span const &elems, auto unpool)
+    -> std::optional<std::vector<std::vector<typename Span::value_type>>> {
+    return Util::transform(unpool_union(elems, unpool),
+                           [](auto vec) { return Util::make_vec<decltype(vec)>(std::move(vec)); });
+}
+
+//! Unpool the elements of a pool.
+//!
+//! The result holds one element per pool element. A pool with a single
+//! element that does not have to be unpooled is kept unless forced.
+template <typename Span>
+auto unpool_pool(Span const &pool, auto unpool, bool force = false)
+    -> std::optional<std::vector<typename Span::value_type>> {
+    auto res = unpool_union(pool, unpool);
+    if (!res.has_value() && (force || pool.size() != 1)) {
+        res.emplace(pool.begin(), pool.end());
+    }
+    return res;
 }
 
 //! Build the cross product of the unpooled attributes of the expression.
