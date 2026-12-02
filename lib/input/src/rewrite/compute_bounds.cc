@@ -556,6 +556,8 @@ class ComputeBounds {
         for (auto const &elem : lit.elems()) {
             if (auto const *clit = std::get_if<CondLit>(&elem)) {
                 compute_bounds_elem(*clit, res_elems);
+            } else {
+                res_elems.keep();
             }
         }
         return lit.rewrite(a_elems = std::move(res_elems));
@@ -578,8 +580,9 @@ class ComputeBounds {
     auto operator()(BdLitConjunction const &conj) -> Util::ResultState<BdLit> {
         auto sub_slv = IESolver{&slv_};
         auto [state_cond, res_cond] = compute_bounds(sub_slv, conj.lit().loc(), conj.lit().cond());
+        // a conditional literal with an unsatisfiable condition is true
         if (!state_cond) {
-            return {false, BdLitSimple{LitBool{conj.lit().loc(), Sign::none, false}}};
+            return {true, BdLitSimple{LitBool{conj.lit().loc(), Sign::none, true}}};
         }
         return {true, conj.lit().rewrite(a_cond = std::move(res_cond))};
     }
