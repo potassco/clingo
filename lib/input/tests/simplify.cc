@@ -140,8 +140,25 @@ TEST_CASE("simplify_binary") {
     REQUIRE(simplify_term("X/2-Y/2") == "<unchanged>, U");
     // changed + changed
     REQUIRE(simplify_term("(X/(2+0))-(Y/(2+0))") == "X/2-Y/2, U");
+    // linear terms cancelling each other keep the variable
+    REQUIRE(simplify_term("X-X") == "0*X+0, U");
+    // division and modulo round towards negative infinity
+    REQUIRE(simplify_term("(-7)/2") == "-4, U");
+    REQUIRE(simplify_term("7/(-2)") == "-4, U");
+    REQUIRE(simplify_term("(-7)\\2") == "1, U");
+    REQUIRE(simplify_term("7\\(-2)") == "-1, U");
+    // unary minus binds weaker than exponentiation
+    REQUIRE(simplify_term("-1**2") == "-1, U");
+    REQUIRE(simplify_term("(-1)**2") == "1, U");
+    REQUIRE(simplify_term("0**0") == "1, U");
     // fail
     REQUIRE(simplify_term("1+a") == "<unchanged>, F");
+    REQUIRE(simplify_term("1/0") == "<unchanged>, F");
+    REQUIRE(simplify_term("1\\0") == "<unchanged>, F");
+    REQUIRE(simplify_term("2**(-1)") == "2**(-1), F");
+    REQUIRE(simplify_term("#sup+1") == "<unchanged>, F");
+    REQUIRE(simplify_term("1..a") == "<unchanged>, F");
+    REQUIRE(simplify_term("X+(1/0)") == "X+1/0, F");
 }
 
 TEST_CASE("simplify_symbolic") {
@@ -189,6 +206,15 @@ TEST_CASE("simplify_literal") {
     REQUIRE(simplify_literal("not X!=2>1", flags) == "<unchanged>, U");
     REQUIRE(simplify_literal("1<2<3<4", flags) == "#true, T");
     REQUIRE(simplify_literal("not 1<2<3<4", flags) == "#false, B");
+    // an undefined term makes the literal fail even if another comparison is false
+    REQUIRE(simplify_literal("|a|>0>1", flags) == "#false, B");
+    REQUIRE(simplify_literal("not |a|>0>1", flags) == "#false, B");
+    REQUIRE(simplify_literal("0>1>|a|", flags) == "#false, B");
+    REQUIRE(simplify_literal("|a|>0", SimplifyLiteralFlags::head) == "#true, T");
+    // terms of different types are ordered
+    REQUIRE(simplify_literal("1<a<f(1)", flags) == "#true, T");
+    REQUIRE(simplify_literal("(1,2)<f(1,2)", flags) == "#true, T");
+    REQUIRE(simplify_literal("#inf<1<#sup", flags) == "#true, T");
 
     REQUIRE(simplify_literal("p(X,*)", flags) == "<unchanged>, U");
     REQUIRE(simplify_literal("p(X+Y,Y+1)", flags) == "p(1*__A_0+0,1*Y+1), __A_0=X+Y, U");
