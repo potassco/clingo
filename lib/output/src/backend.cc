@@ -1066,8 +1066,14 @@ class BuilderCondLit {
         elems_.clear();
         bool simple = true;
         for (auto const &elem : elems) {
-            if (auto const &[id_conc, id_prem] = elem; id_conc && lit > 0 && *id_conc > 0) {
+            // NOTE: only positive conclusions can be in a cycle with the
+            // literal and then the premise has to be in the cycle if it
+            // depends on the literal (see tr_())
+            if (auto const &[id_conc, id_prem] = elem; id_conc && uid_to_lit(*id_conc) > 0) {
                 bld.add_edge(lit, *id_conc);
+                if (uid_to_lit(id_prem) > 0) {
+                    bld.add_edge(lit, id_prem);
+                }
                 simple = false;
             }
             elems_.emplace_back(Util::transform(elem.first, uid_to_lit), uid_to_lit(elem.second));
