@@ -101,6 +101,19 @@ class Project final : public Transformer {
         return std::nullopt;
     }
 
+    // theory
+
+    //! Project the condition of a theory element.
+    //!
+    //! NOTE: theory atoms do not induce cycles, so their conditions can be
+    //! projected in any scope.
+    [[nodiscard]] auto do_transform(TheoryElement const &elem) const -> std::optional<TheoryElement> override {
+        // add counts of local variables
+        auto counts = get_counts(project_, elem);
+        auto sub_project = Project{ProjectionMap{project_.mode(), counts}};
+        return sub_project.rewrite(elem, a_cond);
+    }
+
     // aggregate
 
     [[nodiscard]] auto do_transform(SetAggregateElement const &elem) const
@@ -158,9 +171,8 @@ class Project final : public Transformer {
         return std::nullopt;
     }
 
-    [[nodiscard]] auto do_transform([[maybe_unused]] HdLitTheoryAtom const &lit) const
-        -> std::optional<HdLit> override {
-        return std::nullopt;
+    [[nodiscard]] auto do_transform(HdLitTheoryAtom const &lit) const -> std::optional<HdLit> override {
+        return rewrite(lit, a_elems);
     }
 
     // body literal
@@ -197,9 +209,8 @@ class Project final : public Transformer {
         return std::nullopt;
     }
 
-    [[nodiscard]] auto do_transform([[maybe_unused]] BdLitTheoryAtom const &lit) const
-        -> std::optional<BdLit> override {
-        return std::nullopt;
+    [[nodiscard]] auto do_transform(BdLitTheoryAtom const &lit) const -> std::optional<BdLit> override {
+        return rewrite(lit, a_elems);
     }
 
     [[nodiscard]] auto do_transform(BdLitSort const &lit) const -> std::optional<BdLit> override {

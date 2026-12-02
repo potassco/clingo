@@ -67,8 +67,13 @@ TEST_CASE("project_statement_body") {
     REQUIRE(project_statement("&h { } :- #count { X: p(X), q(X,Y) } != 5.") ==
             "&h :- #count { X: p(X), q(X,*) } != 5.");
     // theory
-    REQUIRE(project_statement(":- &p { X: p(X), q(X,Y) } != 5.") == " :- &p { X: p(X), q(X,Y) } != 5.");
-    REQUIRE(project_statement(":- not &p { X: p(X), q(X,Y) } != 5.") == " :- not &p { X: p(X), q(X,Y) } != 5.");
+    // NOTE: theory atoms do not induce cycles, so conditions are projected in any scope
+    REQUIRE(project_statement(":- &p { X: p(X), q(X,Y) } != 5.") == " :- &p { X: p(X), q(X,*) } != 5.");
+    REQUIRE(project_statement(":- not &p { X: p(X), q(X,Y) } != 5.") == " :- not &p { X: p(X), q(X,*) } != 5.");
+    REQUIRE(project_statement("h :- &p { X: p(X), q(X,Y) } != 5.") == "h :- &p { X: p(X), q(X,*) } != 5.");
+    REQUIRE(project_statement("h :- &p { X,Y: p(X), q(X,Y) } != 5.") == "h :- &p { X,Y: p(X), q(X,Y) } != 5.");
+    REQUIRE(project_statement("h(Y) :- &p { X: p(X), q(X,Y) } != 5, r(Y).") ==
+            "h(Y) :- &p { X: p(X), q(X,Y) } != 5; r(Y).");
 }
 
 TEST_CASE("project_statement_head") {
@@ -100,7 +105,7 @@ TEST_CASE("project_statement_head") {
     REQUIRE(project_statement("x :- (X,_) = #sort { Y: not p(Y,_); U: q(U,V) }.") ==
             "x :- (X,_) = #sort { Y: not p(Y,*); U: q(U,*) }.");
     // theory
-    REQUIRE(project_statement("&p { X: p(X), q(X,Y) } != 5.") == "&p { X: p(X), q(X,Y) } != 5.");
+    REQUIRE(project_statement("&p { X: p(X), q(X,Y) } != 5.") == "&p { X: p(X), q(X,*) } != 5.");
     REQUIRE(project_statement("&p { X: p(X), not q(X,_) } != 5.") == "&p { X: p(X), not q(X,*) } != 5.");
 }
 
