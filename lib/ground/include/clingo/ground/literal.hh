@@ -12,6 +12,8 @@
 
 #include <clingo/util/ordered_map.hh>
 
+#include <algorithm>
+#include <functional>
 #include <memory_resource>
 #include <utility>
 
@@ -401,6 +403,30 @@ class LitFailCheck : public LitCheck {
 //! Whenever a base has an update, its indices have to be propagated. The base
 //! is identified by the signature and the vector sorted by this signature.
 using BaseVec = std::vector<std::tuple<std::tuple<String, size_t, bool>, AtomBase *, std::vector<size_t>>>;
+
+//! Sort the bases by signature and merge entries with the same signature.
+//!
+//! The indices of merged entries are combined because each of them has to be
+//! updated when the base changes.
+inline void merge_bases(BaseVec &bases) {
+    std::ranges::sort(bases, std::less<>{}, [](auto const &x) -> decltype(auto) { return std::get<0>(x); });
+    if (auto it = bases.begin(), jt = it, last = bases.end(); it != last) {
+        while (++it != last) {
+            auto &[it_sig, it_base, it_indices] = *it;
+            auto &[jt_sig, jt_base, jt_indices] = *jt;
+            if (jt_sig == it_sig) {
+                jt_indices.insert(jt_indices.end(), it_indices.begin(), it_indices.end());
+            } else if (++jt != it) {
+                *jt = std::move(*it);
+            }
+        }
+        bases.erase(++jt, last);
+    }
+    for (auto &[sig, base, indices] : bases) {
+        std::ranges::sort(indices);
+        indices.erase(std::ranges::unique(indices).begin(), indices.end());
+    }
+}
 
 //! An aggregate literal without conditions.
 class LitSimpleAggr : public Lit {

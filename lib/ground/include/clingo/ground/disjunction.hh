@@ -100,12 +100,6 @@ class BaseDisjunction : public BaseImpl<Symbol const *, BaseDisjunction> {
     AtomMap atoms_;
 };
 
-//! A vector of signatures, bases, and indices.
-//!
-//! Whenever a base has an update, its indices have to be propagated. The base
-//! is identified by the signature and the vector sorted by this signature.
-using DisjunctionBaseVec = std::vector<std::tuple<std::tuple<String, size_t, bool>, AtomBase *, std::vector<size_t>>>;
-
 //! State storing all necessary information to ground disjunctions.
 class StateDisjunction : public State {
   public:
@@ -117,8 +111,8 @@ class StateDisjunction : public State {
     using ElementMap = Util::ordered_map<ElementKey, std::pair<size_t, Util::small_vector<size_t>>>;
 
     //! Initialize a disjunction state.
-    StateDisjunction(std::pmr::monotonic_buffer_resource &mbr, DisjunctionBaseVec bases, VariableVec global,
-                     size_t index, bool single_pass_body)
+    StateDisjunction(std::pmr::monotonic_buffer_resource &mbr, BaseVec bases, VariableVec global, size_t index,
+                     bool single_pass_body)
         : base_{global.size()}, global_{std::move(global)}, bases_{std::move(bases)}, mbr_{&mbr}, index_{index},
           single_pass_body_{single_pass_body} {}
 
@@ -170,7 +164,7 @@ class StateDisjunction : public State {
     ElementMap elems_;
     VariableVec global_;
     SymbolVec symbols_;
-    DisjunctionBaseVec bases_;
+    BaseVec bases_;
     std::vector<size_t> queue_;
     std::pmr::monotonic_buffer_resource *mbr_;
     Symbol *atom_key_ = nullptr;

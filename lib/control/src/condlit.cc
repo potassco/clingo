@@ -80,11 +80,8 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitDisjunction const &lit, Ground:
     }
 
     // initialize state
-    std::ranges::sort(bases, std::less<>{}, [](auto const &x) -> decltype(auto) { return std::get<0>(x); });
-    bases.erase(
-        std::ranges::unique(bases, std::equal_to<>{}, [](auto const &x) -> decltype(auto) { return std::get<0>(x); })
-            .begin(),
-        bases.end());
+    // NOTE: elements with the same signature have to update all their indices
+    Ground::merge_bases(bases);
     auto &state =
         ctx.state<Ground::StateDisjunction>(ctx.mbr(), std::move(bases), vars_global.release(), index, sp_body);
 

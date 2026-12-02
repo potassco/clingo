@@ -203,6 +203,20 @@ TEST_CASE("grounder_text") {
                                   "#false :- q(2).\n"
                                   "#show.\n");
         }
+        SECTION("disjunction_same_signature") {
+            // NOTE: both elements of the disjunction have to update the
+            // aggregate and the constraint
+            grd.parse(R"(
+                #show.
+                { a(1,y) }.
+                :- #count { Y : a(2,Y) } = 0.
+                a(1,y) | a(2,y) :- #sum { 1,Y : a(2,Y); 2 : a(1,Y) } != 2.)");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "{ a(1,y) }.\n"
+                                  "a(1,y); a(2,y) :- #sum+ { 2: a(1,y); 1,y: a(2,y) } != 2.\n"
+                                  " :- #sum+ { 1,y: a(2,y) } = 0.\n"
+                                  "#show.\n");
+        }
         SECTION("hd_aggr") {
             grd.parse(R"(
                 #show.
