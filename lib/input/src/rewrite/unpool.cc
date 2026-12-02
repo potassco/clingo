@@ -27,6 +27,13 @@ class LiteralToTuple {
         return std::visit([this, &orig](auto const &x) { return (*this)(orig, x); }, lit);
     }
 
+    //! Get a tuple consisting of the element number and the variables of the original literal.
+    //!
+    //! NOTE: each written element counts once per assignment of its
+    //! variables. Pool alternatives share the tuple, so `{ (1;2)>0 }` counts
+    //! one, while `{ 1>0; 1>0 }` counts two. Identifying instances by their
+    //! ground form instead would make counts depend on evaluation, e.g., for
+    //! `{ 1+0>0; 1>0 }`.
     [[nodiscard]] auto tuple_from_vars(Lit const &orig) const -> std::vector<Term> {
         auto var_set = select_variables(orig);
         auto var_vec = VariableVec(var_set.begin(), var_set.end());
