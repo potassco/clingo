@@ -122,17 +122,17 @@ struct Print {
 
     template <class T> auto operator()(std::optional<T> const &value) const -> std::string {
         if (value) {
-            return operator()(value.value());
+            return (*this)(value.value());
         }
         return "<failed>";
     }
 
     template <class T> auto operator()(Util::immutable_array<T> const &value) const -> std::string {
-        return operator()(std::span(value.data(), value.size()));
+        return (*this)(std::span(value.data(), value.size()));
     }
 
     template <class T> auto operator()(std::vector<T> const &value) const -> std::string {
-        return operator()(std::span(value.data(), value.size()));
+        return (*this)(std::span(value.data(), value.size()));
     }
 
     template <class T> auto operator()(std::span<T> const &value) const -> std::string {
@@ -145,7 +145,7 @@ struct Print {
             } else {
                 comma = true;
             }
-            oss << operator()(x);
+            oss << (*this)(x);
         }
         oss << "]";
         return oss.str();
@@ -153,7 +153,7 @@ struct Print {
 
     template <class T, class U> auto operator()(std::pair<T, U> const &x) const -> std::string {
         std::ostringstream oss;
-        oss << "(" << operator()(x.first) << ", " << operator()(x.second) << ")";
+        oss << "(" << (*this)(x.first) << ", " << (*this)(x.second) << ")";
         return oss.str();
     }
 

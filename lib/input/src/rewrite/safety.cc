@@ -51,7 +51,7 @@ class GetDep {
     void operator()(ArgumentTuple const &tuple, bool can_provide) const {
         for (auto const &tuple_elem : tuple.elems()) {
             if (auto const *term = std::get_if<Term>(&tuple_elem); term != nullptr) {
-                operator()(*term, can_provide);
+                (*this)(*term, can_provide);
             }
         }
     }
@@ -64,26 +64,26 @@ class GetDep {
 
     void operator()(TermFunction const &term, bool can_provide) const {
         for (auto const &elem : term.pool()) {
-            operator()(elem, can_provide);
+            (*this)(elem, can_provide);
         }
     }
 
     void operator()(TermAbs const &term, [[maybe_unused]] bool can_provide) const {
         for (auto const &arg : term.pool()) {
-            operator()(arg, false);
+            (*this)(arg, false);
         }
     }
 
     void operator()(TermUnary const &term, bool can_provide) const {
-        operator()(*term.rhs(), can_provide && term.op() == UnaryOperator::minus);
+        (*this)(*term.rhs(), can_provide &&term.op() == UnaryOperator::minus);
     }
 
     void operator()(TermBinary const &term, bool can_provide) const {
         if (auto lin = check_linear(term); can_provide && lin && !ignore_->contains(lin->x())) {
             provide_->emplace_back(lin->x());
         } else {
-            operator()(*term.lhs(), false);
-            operator()(*term.rhs(), false);
+            (*this)(*term.lhs(), false);
+            (*this)(*term.rhs(), false);
         }
     }
 
@@ -136,7 +136,7 @@ template <class CB> class MakeNode {
 
     void operator()(BdLit const &lit, bool can_provide) { std::visit(*this, lit, std::variant<bool>{can_provide}); }
 
-    void operator()(BdLitSimple const &lit, bool can_provide) { operator()(lit.lit(), can_provide); }
+    void operator()(BdLitSimple const &lit, bool can_provide) { (*this)(lit.lit(), can_provide); }
 
     void operator()(BdLitConjunction const &lit, [[maybe_unused]] bool can_provide) {
         VariableVec depend;

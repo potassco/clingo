@@ -23,7 +23,7 @@ struct AlwaysNumeric {
     auto operator()(TermTuple const &term) const -> bool {
         // NOTE: only a parenthesized term can evaluate to a number
         auto const *elem = term.pool().size() == 1 ? std::get_if<Term>(&term.pool().front()) : nullptr;
-        return elem != nullptr && operator()(*elem);
+        return elem != nullptr && (*this)(*elem);
     }
 
     auto operator()(TermUnary const &term) const -> bool {
@@ -50,7 +50,7 @@ struct NeverNumeric {
         return term.pool().size() == 1 && std::visit(
                                               [this]<class T>(T const &elem) {
                                                   if constexpr (std::is_same_v<T, Term>) {
-                                                      return operator()(elem);
+                                                      return (*this)(elem);
                                                   } else {
                                                       return true;
                                                   }
@@ -108,7 +108,7 @@ struct IsTest {
         if constexpr (Util::is_among<T, Lit, BdLit>) {
             return std::visit(*this, lit);
         } else if constexpr (Util::is_among<T, BdLitSimple>) {
-            return operator()(lit.lit());
+            return (*this)(lit.lit());
         } else if constexpr (Util::is_among<T, LitBool, LitComparison>) {
             return true;
         } else {
@@ -125,7 +125,7 @@ struct IsAtom {
                                      HdLitTheoryAtom, BdLitConjunction, BdLitAggregate, BdLitSort, BdLitTheoryAtom>) {
             return false;
         } else if constexpr (Util::is_among<T, HdLitSimple, BdLitSimple>) {
-            return operator()(lit.lit());
+            return (*this)(lit.lit());
         } else {
             static_assert(Util::is_among<T, Lit, HdLit, BdLit>);
             return std::visit(*this, lit);
@@ -139,7 +139,7 @@ struct IsAtom {
             return false;
         }
         auto const *front = std::get_if<Lit>(&lit.elems().front());
-        return front != nullptr && operator()(*front);
+        return front != nullptr && (*this)(*front);
     }
 };
 
@@ -196,7 +196,7 @@ class IsFact {
             if (term == nullptr) {
                 return std::nullopt;
             }
-            auto res_term = operator()(*term);
+            auto res_term = (*this)(*term);
             if (!res_term) {
                 return std::nullopt;
             }
@@ -209,7 +209,7 @@ class IsFact {
         if (term.pool().size() != 1 || term.external()) {
             return std::nullopt;
         }
-        if (auto res_args = operator()(term.pool().front()); res_args) {
+        if (auto res_args = (*this)(term.pool().front()); res_args) {
             return store_->fun_ref(term.name(), res_args.value(), false);
         }
         return std::nullopt;
@@ -222,10 +222,10 @@ class IsFact {
         return std::visit(
             [this]<class T>(T const &x) -> std::optional<Symbol> {
                 if constexpr (std::is_same_v<T, Term>) {
-                    return operator()(x);
+                    return (*this)(x);
                 }
                 if constexpr (std::is_same_v<T, ArgumentTuple>) {
-                    if (auto tuple = operator()(x); tuple) {
+                    if (auto tuple = (*this)(x); tuple) {
                         return store_->tup_ref(*tuple);
                     }
                     return std::nullopt;
@@ -238,14 +238,14 @@ class IsFact {
         if (term.pool().size() != 1) {
             return std::nullopt;
         }
-        if (auto arg = operator()(term.pool().front()); arg && arg->type() == SymbolType::number) {
+        if (auto arg = (*this)(term.pool().front()); arg && arg->type() == SymbolType::number) {
             return store_->num_ref(abs(arg->num()));
         }
         return std::nullopt;
     }
 
     auto operator()(TermUnary const &term) const -> std::optional<Symbol> {
-        if (auto rhs = operator()(*term.rhs()); rhs) {
+        if (auto rhs = (*this)(*term.rhs()); rhs) {
             return evaluate(*store_, term.op(), rhs.value());
         }
         return std::nullopt;
@@ -255,7 +255,7 @@ class IsFact {
         if (term.op() == BinaryOperator::dots) {
             return std::nullopt;
         }
-        if (auto lhs = operator()(*term.lhs()), rhs = operator()(*term.rhs()); lhs && rhs) {
+        if (auto lhs = (*this)(*term.lhs()), rhs = (*this)(*term.rhs()); lhs && rhs) {
             return evaluate(*store_, *lhs, term.op(), *rhs);
         }
         return std::nullopt;

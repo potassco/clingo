@@ -129,10 +129,10 @@ class ExtractTerms {
     auto operator()(TermBinary const &term) const -> bool {
         switch (term.op()) {
             case BinaryOperator::minus: {
-                return operator()(*term.lhs()) && ExtractTerms{*terms_, !add_}(*term.rhs());
+                return (*this)(*term.lhs()) && ExtractTerms{*terms_, !add_}(*term.rhs());
             }
             case BinaryOperator::plus: {
-                return operator()(*term.lhs()) && operator()(*term.rhs());
+                return (*this)(*term.lhs()) && (*this)(*term.rhs());
             }
             case BinaryOperator::times: {
                 IETermVec lhs;
@@ -262,7 +262,7 @@ class ExtractInequalities {
 
     void operator()(BdLit const &lit) const {
         if (auto const *slit = std::get_if<BdLitSimple>(&lit); slit != nullptr) {
-            operator()(slit->lit());
+            (*this)(slit->lit());
         }
     }
 
@@ -613,7 +613,7 @@ class ComputeBounds {
         auto res_body_nested = Util::ResultVec{res_body.value()};
         for (auto const &lit : res_body.value()) {
             // Note: only the case that a literal became false is handled here.
-            if (auto res_lit = operator()(lit); res_lit.state) {
+            if (auto res_lit = (*this)(lit); res_lit.state) {
                 res_body_nested.update(std::move(res_lit).value);
             } else {
                 return {false, StmRule{stm.loc(), HdLitSimple{LitBool{stm.loc(), Sign::none, true}}, {}}};
@@ -630,7 +630,7 @@ class ComputeBounds {
 
     auto operator()(StmRule const &stm) -> Util::ResultState<Stm> {
         return compute_bounds_body(stm, [&](auto res_body) -> std::optional<Stm> {
-            return stm.rewrite(a_head = operator()(stm.head()), a_body = std::move(res_body));
+            return stm.rewrite(a_head = (*this)(stm.head()), a_body = std::move(res_body));
         });
     }
 

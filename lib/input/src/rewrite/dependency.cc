@@ -51,12 +51,12 @@ class AddDepend {
     void operator()([[maybe_unused]] T const &lit, [[maybe_unused]] DependencyType type) const {}
 
     void operator()(Lit const &lit, DependencyType type) const {
-        std::visit([type, this](auto const &lit) { operator()(lit, type); }, lit);
+        std::visit([type, this](auto const &lit) { (*this)(lit, type); }, lit);
     }
 
     void operator()(LitArray const &lits, DependencyType type) const {
         for (auto const &lit : lits) {
-            operator()(lit, type);
+            (*this)(lit, type);
         }
     }
 
@@ -72,7 +72,7 @@ class AddDepend {
             std::visit(
                 [this]<class T>(T const &lit) {
                     if constexpr (Util::matches<T, CondLit>) {
-                        operator()(lit.cond(), DependencyType::positive);
+                        (*this)(lit.cond(), DependencyType::positive);
                     }
                 },
                 elem);
@@ -84,17 +84,17 @@ class AddDepend {
     void operator()(T const &lit) const {
         *normal_ = false;
         for (auto const &elem : lit.elems()) {
-            operator()(elem.cond(), DependencyType::positive);
+            (*this)(elem.cond(), DependencyType::positive);
         }
     }
 
     void operator()(HdLit const &lit) const { std::visit(*this, lit); }
 
-    void operator()(BdLitSimple const &lit) const { operator()(lit.lit(), DependencyType::positive); }
+    void operator()(BdLitSimple const &lit) const { (*this)(lit.lit(), DependencyType::positive); }
 
     void operator()(BdLitConjunction const &lit) const {
-        operator()(lit.lit().lit(), DependencyType::positive);
-        operator()(lit.lit().cond(), DependencyType::positive | DependencyType::negative);
+        (*this)(lit.lit().lit(), DependencyType::positive);
+        (*this)(lit.lit().cond(), DependencyType::positive | DependencyType::negative);
     }
 
     void operator()(BdLitSetAggregate const &lit) const {
@@ -103,8 +103,8 @@ class AddDepend {
             type |= DependencyType::negative;
         }
         for (auto const &elem : lit.elems()) {
-            operator()(elem.lit(), type);
-            operator()(elem.cond(), type);
+            (*this)(elem.lit(), type);
+            (*this)(elem.cond(), type);
         }
     }
 
@@ -114,20 +114,20 @@ class AddDepend {
             type |= DependencyType::negative;
         }
         for (auto const &elem : lit.elems()) {
-            operator()(elem.cond(), type);
+            (*this)(elem.cond(), type);
         }
     }
 
     void operator()(BdLitSort const &lit) const {
         for (auto const &elem : lit.elems()) {
-            operator()(elem.cond(), DependencyType::positive | DependencyType::negative);
+            (*this)(elem.cond(), DependencyType::positive | DependencyType::negative);
         }
     }
 
     void operator()(BdLitTheoryAtom const &lit) const {
         *normal_ = false;
         for (auto const &elem : lit.elems()) {
-            operator()(elem.cond(), DependencyType::positive);
+            (*this)(elem.cond(), DependencyType::positive);
         }
     }
 
@@ -171,7 +171,7 @@ class AddProvide {
     template <class T> void operator()(T const &lit) const {
         if constexpr (Util::is_among<T, HdLitSetAggregate, HdLitAggregate>) {
             for (auto const &elem : lit.elems()) {
-                operator()(elem.lit());
+                (*this)(elem.lit());
             }
         } else {
             static_assert(

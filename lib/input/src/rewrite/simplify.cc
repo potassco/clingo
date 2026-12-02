@@ -302,7 +302,7 @@ class SimplifyTerm {
                     }
                     return true;
                 };
-                return std::visit(simplify, operator()(arg, flags));
+                return std::visit(simplify, (*this)(arg, flags));
             }
         };
 
@@ -377,7 +377,7 @@ class SimplifyTerm {
                         return std::nullopt;
                     }
                 },
-                                          operator()(*field->lhs(), flags));
+                (*this)(*field->lhs(), flags));
             if (failed) {
                 return TermResultFail{};
             }
@@ -559,7 +559,7 @@ class SimplifyTerm {
             }
         };
 
-        return std::visit(simplify, operator()(term.pool().front(), flags));
+        return std::visit(simplify, (*this)(term.pool().front(), flags));
     }
 
     //! Simplify the given unary term.
@@ -646,7 +646,7 @@ class SimplifyTerm {
                 return TermResultChanged{type.value(), term.update(a_rhs = std::move(res.term))};
             }
         };
-        return std::visit(simplify, operator()(*term.rhs(), flags));
+        return std::visit(simplify, (*this)(*term.rhs(), flags));
     }
 
     //! Simplify the given binary term.
@@ -696,7 +696,7 @@ class SimplifyTerm {
                 }
                 return TermResultChanged{TermType::numeric, std::move(var)};
             };
-            return std::visit(simplify, operator()(*term.lhs(), flags), operator()(*term.rhs(), flags));
+            return std::visit(simplify, (*this)(*term.lhs(), flags), (*this)(*term.rhs(), flags));
         }
         flags &= ~SimplifyTermFlags::preserve_toplevel;
 
@@ -791,8 +791,8 @@ class SimplifyTerm {
         };
 
         // construct result
-        return std::visit(simplify, std::visit(VarToLinear{term.lhs()}, operator()(*term.lhs(), flags)),
-                          std::visit(VarToLinear{term.rhs()}, operator()(*term.rhs(), flags)));
+        return std::visit(simplify, std::visit(VarToLinear{term.lhs()}, (*this)(*term.lhs(), flags)),
+                          std::visit(VarToLinear{term.rhs()}, (*this)(*term.rhs(), flags)));
     }
 
   private:
@@ -834,7 +834,7 @@ class MakeMatchableTerm {
             }
             // term argument
             if constexpr (std::is_same_v<T, Term>) {
-                if (auto res_arg = operator()(arg, flags & ~SimplifyTermFlags::nested_matchable);
+                if (auto res_arg = (*this)(arg, flags & ~SimplifyTermFlags::nested_matchable);
                     res_arg.has_value() || res_tuple.has_value()) {
                     init().emplace_back(std::move(res_arg).value_or(arg));
                 }
@@ -905,7 +905,7 @@ class MakeMatchableTerm {
     //! Make the given unary term matchable.
     auto operator()(TermUnary const &term, SimplifyTermFlags flags) const -> Result {
         if (!intersects(flags, SimplifyTermFlags::unfailable) && term.op() == UnaryOperator::minus) {
-            return Util::transform(operator()(term.rhs(), flags),
+            return Util::transform((*this)(term.rhs(), flags),
                                    [&term](auto arg) -> Term { return term.update(a_rhs = std::move(arg)); });
         }
         if (!intersects(flags, SimplifyTermFlags::unfailable) &&
@@ -1065,7 +1065,7 @@ class SimplifyLiteral {
             if (!is_variable(lit.lhs()) && is_variable(lit.rhs().front().second)) {
                 auto inv = lit.update(a_lhs = lit.rhs().front().second,
                                       a_rhs = Util::make_vec<Guard>(Guard{assign, lit.lhs()}));
-                auto res = operator()(inv, flags);
+                auto res = (*this)(inv, flags);
                 if (!res.value.has_value()) {
                     res.value = std::move(inv);
                 }

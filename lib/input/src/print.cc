@@ -177,7 +177,7 @@ template <class O> class Print {
     }
 
     void apply_to_range(auto const &rng, char const *sep = ",") const {
-        apply_to_range_with(rng, sep, [this](auto const &x) { this->operator()(x); });
+        apply_to_range_with(rng, sep, [this](auto const &x) { (*this)(x); });
     }
 
     void visit_range(auto const &rng, char const *sep = ",") const {
@@ -362,16 +362,16 @@ template <class O> class Print {
     void operator()(LitArray const &lits) const { visit_range(lits, ", "); }
 
     void operator()(CondLit const &lit) const {
-        operator()(lit.lit());
+        (*this)(lit.lit());
         *out_ << ": ";
-        operator()(lit.cond());
+        (*this)(lit.cond());
     }
 
     void operator()(SetAggregateElement const &elem) const {
-        operator()(elem.lit());
+        (*this)(elem.lit());
         if (!elem.cond().empty()) {
             *out_ << ": ";
-            operator()(elem.cond());
+            (*this)(elem.cond());
         }
     }
 
@@ -411,7 +411,7 @@ template <class O> class Print {
         }
         if (auto const &rhs = atom.rhs(); rhs) {
             *out_ << " " << rhs->op() << " ";
-            operator()(rhs->term());
+            (*this)(rhs->term());
         }
     }
 
@@ -419,7 +419,7 @@ template <class O> class Print {
 
     void operator()(HdLit const &lit) const { std::visit(*this, lit); }
 
-    void operator()(HdLitSimple const &lit) const { operator()(lit.lit()); }
+    void operator()(HdLitSimple const &lit) const { (*this)(lit.lit()); }
 
     void operator()(HdLitDisjunction const &lit) const {
         apply_to_range_with(lit.elems(), "; ", [this](auto const &elem) { std::visit(*this, elem); });
@@ -428,7 +428,7 @@ template <class O> class Print {
     void operator()(HdLitAggregateElement const &elem) const {
         visit_range(elem.tuple());
         *out_ << ": ";
-        operator()(elem.lit());
+        (*this)(elem.lit());
         if (!elem.cond().empty()) {
             *out_ << ": ";
             visit_range(elem.cond(), ", ");
@@ -451,9 +451,9 @@ template <class O> class Print {
 
     void operator()(BdLit const &lit) const { std::visit(*this, lit); }
 
-    void operator()(BdLitSimple const &lit) const { operator()(lit.lit()); }
+    void operator()(BdLitSimple const &lit) const { (*this)(lit.lit()); }
 
-    void operator()(BdLitConjunction const &lit) const { operator()(lit.lit()); }
+    void operator()(BdLitConjunction const &lit) const { (*this)(lit.lit()); }
 
     void operator()(BdLitAggregateElement const &elem) const {
         visit_range(elem.tuple());
@@ -477,7 +477,7 @@ template <class O> class Print {
     }
 
     void operator()(BdLitSort const &lit) const {
-        operator()(lit.lhs());
+        (*this)(lit.lhs());
         *out_ << " = #sort { ";
         apply_to_range_with(lit.elems(), "; ", *this);
         *out_ << (lit.elems().empty() ? "}" : " }");
@@ -533,13 +533,13 @@ template <class O> class Print {
             *out_ << " }";
         } else if (def.op_defs().size() == 1) {
             *out_ << " ";
-            operator()(def.op_defs().front());
+            (*this)(def.op_defs().front());
             *out_ << " }";
         } else {
             *out_ << "\n";
             apply_to_range_with(def.op_defs(), ";\n", [this](auto &op_def) {
                 *out_ << "    ";
-                operator()(op_def);
+                (*this)(op_def);
             });
             *out_ << "\n  }";
         }
@@ -554,7 +554,7 @@ template <class O> class Print {
     void operator()(TheoryAtomDefinition const &def, char const *pre = "  ") const {
         *out_ << pre << "&" << def.name() << "/" << def.arity() << ": " << def.term() << ", ";
         if (auto const &rhs = def.rhs(); rhs) {
-            operator()(*rhs);
+            (*this)(*rhs);
             *out_ << ", ";
         }
         *out_ << def.type();
@@ -580,7 +580,7 @@ template <class O> class Print {
         *out_ << tuple.weight();
         if (auto const &prio = tuple.prio(); prio) {
             *out_ << "@";
-            operator()(*prio);
+            (*this)(*prio);
         }
         if (!tuple.terms().empty()) {
             *out_ << ",";
@@ -589,7 +589,7 @@ template <class O> class Print {
     }
 
     void operator()(OptimizeElement const &elem) const {
-        operator()(elem.tuple());
+        (*this)(elem.tuple());
         if (!elem.cond().empty()) {
             *out_ << ": ";
             visit_range(elem.cond(), ", ");
@@ -660,9 +660,9 @@ template <class O> class Print {
     }
 
     void operator()(Edge const &edge) const {
-        operator()(edge.src());
+        (*this)(edge.src());
         *out_ << ",";
-        operator()(edge.dst());
+        (*this)(edge.dst());
     }
 
     void operator()(StmEdge const &stm) const {
@@ -705,7 +705,7 @@ template <class O> class Print {
 
     void operator()(StmConst const &stm) const {
         *out_ << "#const " << stm.name() << "=";
-        operator()(stm.value());
+        (*this)(stm.value());
         *out_ << ". [" << stm.type() << "]";
     }
 
@@ -734,10 +734,10 @@ template <class O> class Print {
         auto const *seq = std::get_if<TheoryTermUnparsed>(&term);
         if (seq != nullptr && (seq->elems().size() != 1 || !seq->elems().front().ops().empty())) {
             *out_ << "(";
-            operator()(*seq);
+            (*this)(*seq);
             *out_ << ")";
         } else {
-            operator()(term);
+            (*this)(term);
         }
     }
 

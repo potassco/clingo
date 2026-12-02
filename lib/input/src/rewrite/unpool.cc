@@ -92,7 +92,7 @@ class Unpool {
     auto operator()(std::variant<T...> const &var) const -> std::optional<std::vector<std::variant<T...>>> {
         return std::visit(
             [this](auto const &x) {
-                return Util::transform_vec(operator()(x), [](auto y) { return std::variant<T...>{std::move(y)}; });
+                return Util::transform_vec((*this)(x), [](auto y) { return std::variant<T...>{std::move(y)}; });
             },
             var);
     }
@@ -101,26 +101,26 @@ class Unpool {
     template <class T>
     auto operator()(std::optional<T> const &opt) const -> std::optional<std::vector<std::optional<T>>> {
         return Util::and_then(opt, [this](T const &x) {
-            return Util::transform_vec(operator()(x), [](T y) { return std::make_optional(std::move(y)); });
+            return Util::transform_vec((*this)(x), [](T y) { return std::make_optional(std::move(y)); });
         });
     }
 
     //! Unpool the term of a left guard.
     auto operator()(std::pair<Term, Relation> const &guard) const
         -> std::optional<std::vector<std::pair<Term, Relation>>> {
-        return Util::transform_vec(operator()(guard.first),
+        return Util::transform_vec((*this)(guard.first),
                                    [&guard](Term term) { return std::pair{std::move(term), guard.second}; });
     }
 
     //! Unpool the term of a right guard.
     auto operator()(std::pair<Relation, Term> const &guard) const
         -> std::optional<std::vector<std::pair<Relation, Term>>> {
-        return Util::transform_vec(operator()(guard.second),
+        return Util::transform_vec((*this)(guard.second),
                                    [&guard](Term term) { return std::pair{guard.first, std::move(term)}; });
     }
 
     //! Unpool an immutable value.
-    template <class T> auto operator()(Util::immutable_value<T> const &val) const { return operator()(*val); }
+    template <class T> auto operator()(Util::immutable_value<T> const &val) const { return (*this)(*val); }
 
     //! Unpool the elements of a sequence.
     template <class T>
@@ -312,15 +312,14 @@ class Unpool {
     auto operator()(HdLit const &lit) const -> std::optional<std::vector<HdLit>> { return std::visit(*this, lit); }
 
     auto operator()(HdLitSimple const &lit) const -> std::optional<std::vector<HdLit>> {
-        return Util::transform_vec(operator()(lit.lit()),
-                                   [](auto lit) -> HdLit { return HdLitSimple{std::move(lit)}; });
+        return Util::transform_vec((*this)(lit.lit()), [](auto lit) -> HdLit { return HdLitSimple{std::move(lit)}; });
     }
 
     auto operator()(HdLitDisjunctionElement const &elem) const -> std::optional<HdLitDisjunctionElementArray> {
         return std::visit(
             [this]<class T>(T const &elem) -> std::optional<std::vector<HdLitDisjunctionElement>> {
                 if constexpr (std::is_same_v<T, Lit>) {
-                    return Util::transform_vec(operator()(elem),
+                    return Util::transform_vec((*this)(elem),
                                                [](auto lit) { return HdLitDisjunctionElement{std::move(lit)}; });
                 }
                 return std::nullopt;
@@ -371,8 +370,7 @@ class Unpool {
     auto operator()(BdLit const &lit) const -> std::optional<std::vector<BdLit>> { return std::visit(*this, lit); }
 
     auto operator()(BdLitSimple const &lit) const -> std::optional<std::vector<BdLit>> {
-        return Util::transform_vec(operator()(lit.lit()),
-                                   [](auto lit) -> BdLit { return BdLitSimple{std::move(lit)}; });
+        return Util::transform_vec((*this)(lit.lit()), [](auto lit) -> BdLit { return BdLitSimple{std::move(lit)}; });
     }
 
     auto operator()([[maybe_unused]] BdLitConjunction const &lit) const -> std::optional<std::vector<BdLit>> {
@@ -456,7 +454,7 @@ class Unpool {
                                                        elem.tuple().weight()},
                                              elem.tuple().prio(), elem.tuple().terms()};
             auto cons = StmWeakConstraint{stm.loc(), std::move(body), std::move(tuple)};
-            if (auto opt_stms = operator()(cons); opt_stms.has_value()) {
+            if (auto opt_stms = (*this)(cons); opt_stms.has_value()) {
                 stms.insert(stms.end(), std::make_move_iterator(opt_stms->begin()),
                             std::make_move_iterator(opt_stms->end()));
             } else {
@@ -483,8 +481,8 @@ class Unpool {
     }
 
     auto operator()(StmEdge const &stm) const -> std::optional<StmVec> {
-        auto edges = Util::transform(operator()(stm.edges()), [](auto vec) { return EdgeArray{std::move(vec)}; });
-        auto bodies = operator()(stm.body());
+        auto edges = Util::transform((*this)(stm.edges()), [](auto vec) { return EdgeArray{std::move(vec)}; });
+        auto bodies = (*this)(stm.body());
         if (stm.edges().size() != 1 || edges.has_value() || bodies.has_value()) {
             StmVec ret;
             for (auto &body : bodies.value_or(Util::make_vec<BdLitArray>(stm.body()))) {

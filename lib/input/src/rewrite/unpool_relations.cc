@@ -340,7 +340,7 @@ struct UnpoolHeadBody {
     }
 
     auto operator()(BdLitArray const &body) const -> std::optional<std::vector<BdLitArray>> {
-        return operator()(std::span{body});
+        return (*this)(std::span{body});
     }
 };
 

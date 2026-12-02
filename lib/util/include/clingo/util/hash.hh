@@ -113,7 +113,7 @@ struct value_equal_to {
     //! Compare reference wrappers by value.
     template <class T, class U>
     auto operator()(std::reference_wrapper<T> const &a, std::reference_wrapper<U> const &b) const -> bool {
-        return operator()(a.get(), b.get());
+        return (*this)(a.get(), b.get());
     }
     //! Compare pointer-like objects by the values they point to.
     template <Detail::value_pointer T, Detail::value_pointer U> auto operator()(T const &a, U const &b) const -> bool {
@@ -125,19 +125,19 @@ struct value_equal_to {
         if (!a || !b) {
             return !a && !b;
         }
-        return operator()(*a, *b);
+        return (*this)(*a, *b);
     }
     //! Compare pairs by value.
     template <class T, class U, class V, class W>
     auto operator()(std::pair<T, U> const &a, std::pair<V, W> const &b) const -> bool {
-        return operator()(a.first, b.first) && operator()(a.second, b.second);
+        return (*this)(a.first, b.first) && (*this)(a.second, b.second);
     }
     //! Compare tuples by value.
     template <class... T, class... U>
     auto operator()(std::tuple<T...> const &a, std::tuple<U...> const &b) const -> bool {
         static_assert(sizeof...(T) == sizeof...(U));
         return [&, this]<size_t... I>([[maybe_unused]] std::index_sequence<I...> seq) {
-            return (this->operator()(std::get<I>(a), std::get<I>(b)) && ...);
+            return ((*this)(std::get<I>(a), std::get<I>(b)) && ...);
         }(std::index_sequence_for<T...>());
     }
     //! Compare variants by value.
@@ -146,7 +146,7 @@ struct value_equal_to {
         static_assert(sizeof...(T) == sizeof...(U));
         auto i = a.index();
         return i == b.index() && [&, this]<size_t... I>([[maybe_unused]] std::index_sequence<I...> seq) {
-            return ((i == I && this->operator()(std::get<I>(a), std::get<I>(b))) || ...);
+            return ((i == I && (*this)(std::get<I>(a), std::get<I>(b))) || ...);
         }(std::index_sequence_for<T...>());
     }
     //! Compare contiguous ranges element-wise.

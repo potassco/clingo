@@ -55,11 +55,11 @@ class BuildDep {
 
     void operator()(TermAbs const &term) const { std::ranges::for_each(term.pool(), *this); }
 
-    void operator()(TermUnary const &term) const { operator()(*term.rhs()); }
+    void operator()(TermUnary const &term) const { (*this)(*term.rhs()); }
 
     void operator()(TermBinary const &term) const {
-        operator()(*term.lhs());
-        operator()(*term.rhs());
+        (*this)(*term.lhs());
+        (*this)(*term.rhs());
     }
 
     //! Add a dependency to the graph.
@@ -107,7 +107,7 @@ class Evaluate {
         }
         auto res = Util::ResultVec{args};
         for (auto arg : args) {
-            auto arg_eval = operator()(arg);
+            auto arg_eval = (*this)(arg);
             if (!arg_eval.has_value()) {
                 return std::nullopt;
             }
@@ -150,7 +150,7 @@ class Evaluate {
         std::vector<Symbol> args;
         args.reserve(tuple.elems().size());
         for (auto const &elem : tuple.elems()) {
-            auto res = operator()(elem);
+            auto res = (*this)(elem);
             if (!res.has_value()) {
                 return std::nullopt;
             }
@@ -169,7 +169,7 @@ class Evaluate {
 
     auto operator()([[maybe_unused]] TermVariable const &term) const -> std::optional<Symbol> { return std::nullopt; }
 
-    auto operator()(TermSymbol const &term) const -> std::optional<Symbol> { return operator()(term.value()); }
+    auto operator()(TermSymbol const &term) const -> std::optional<Symbol> { return (*this)(term.value()); }
 
     auto operator()(TermTuple const &term) const -> std::optional<Symbol> {
         if (term.pool().size() != 1) {
@@ -209,7 +209,7 @@ class Evaluate {
         if (term.pool().size() != 1) {
             return std::nullopt;
         }
-        auto val = operator()(term.pool().front());
+        auto val = (*this)(term.pool().front());
         if (!val.has_value()) {
             return std::nullopt;
         }
@@ -223,7 +223,7 @@ class Evaluate {
     }
 
     auto operator()(TermUnary const &term) const -> std::optional<Symbol> {
-        auto rhs = operator()(*term.rhs());
+        auto rhs = (*this)(*term.rhs());
         if (!rhs.has_value()) {
             return std::nullopt;
         }
@@ -244,8 +244,8 @@ class Evaluate {
     }
 
     auto operator()(TermBinary const &term) const -> std::optional<Symbol> {
-        auto lhs = operator()(*term.lhs());
-        auto rhs = operator()(*term.rhs());
+        auto lhs = (*this)(*term.lhs());
+        auto rhs = (*this)(*term.rhs());
         if (term.op() == BinaryOperator::dots || !lhs.has_value() || !rhs.has_value()) {
             return std::nullopt;
         }
