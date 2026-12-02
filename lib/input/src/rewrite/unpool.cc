@@ -22,8 +22,9 @@ class LiteralToTuple {
     LiteralToTuple(LiteralToTuple const &) = delete;
     auto operator=(LiteralToTuple const &) -> LiteralToTuple & = delete;
 
+    //! Get a tuple for the given (unpooled and simplified) literal of the original literal.
     auto operator()(Lit const &orig, Lit const &lit) const -> std::vector<Term> {
-        return std::visit(*this, std::variant<std::reference_wrapper<Lit const>>{orig}, lit);
+        return std::visit([this, &orig](auto const &x) { return (*this)(orig, x); }, lit);
     }
 
     [[nodiscard]] auto tuple_from_vars(Lit const &orig) const -> std::vector<Term> {
@@ -32,7 +33,7 @@ class LiteralToTuple {
         std::ranges::sort(var_vec);
         std::vector<Term> res;
         res.reserve(var_vec.size() + 1);
-        res.emplace_back(TermSymbol{location(orig), CppClingo::SymbolStore::num_ref(n)});
+        res.emplace_back(TermSymbol{location(orig), CppClingo::SymbolStore::num_ref(n_)});
         for (auto const &var : var_vec) {
             res.emplace_back(TermVariable{location(orig), var});
         }
@@ -70,10 +71,12 @@ class LiteralToTuple {
         return res;
     }
 
-    void next() { ++n; }
+    //! Advance to the next element.
+    void next() { ++n_; }
 
   private:
-    int n = 2;
+    // NOTE: numbers 0 to 2 identify the signs of symbolic literals
+    int n_ = 2;
 };
 
 class Unpool {
@@ -387,23 +390,13 @@ class Unpool {
     }
 
     auto operator()(HdLitDisjunction const &lit) const -> std::optional<std::vector<HdLit>> {
+        // NOTE: conditional literals are unpooled into several elements
         auto unpool = [this](auto const &elems) {
-            auto res_elems = Util::ResultVec{elems};
-            for (auto const &elem : elems) {
-                if (auto const *clit = std::get_if<CondLit>(&elem); clit != nullptr) {
-                    if (auto res_clit = unpool_rewrite<HdLitDisjunctionElement>(*clit, *this, a_lit, a_cond);
-                        res_clit) {
-                        res_elems.remove();
-                        res_elems.extend(std::make_move_iterator(res_clit->begin()),
-                                         std::make_move_iterator(res_clit->end()));
-                    } else {
-                        res_elems.keep();
-                    }
-                } else {
-                    res_elems.keep();
-                }
-            }
-            return res_elems;
+            return unpool_union(elems, [this](HdLitDisjunctionElement const &elem) {
+                auto const *clit = std::get_if<CondLit>(&elem);
+                return clit != nullptr ? unpool_rewrite<HdLitDisjunctionElement>(*clit, *this, a_lit, a_cond)
+                                       : std::nullopt;
+            });
         };
 
         if (auto res_pool = unpool_rewrite<HdLit>(lit, *this, a_elems); res_pool) {
@@ -449,22 +442,16 @@ class Unpool {
     }
 
     auto operator()(BdLitArray const &lits) const -> std::optional<std::vector<BdLitArray>> {
+        // NOTE: conditional literals are unpooled into several literals
         auto unpool = [this](auto const &lits) {
-            auto res_lits = Util::ResultVec{lits};
-            for (auto const &lit : lits) {
-                if (auto const *conj = std::get_if<BdLitConjunction>(&lit); conj != nullptr) {
-                    if (auto res_conj = unpool_rewrite<BdLitConjunction>(conj->lit(), *this, a_lit, a_cond); res_conj) {
-                        res_lits.remove();
-                        res_lits.extend(std::make_move_iterator(res_conj->begin()),
-                                        std::make_move_iterator(res_conj->end()));
-                    } else {
-                        res_lits.keep();
-                    }
-                } else {
-                    res_lits.keep();
+            return unpool_union(lits, [this](BdLit const &lit) -> std::optional<std::vector<BdLit>> {
+                auto const *conj = std::get_if<BdLitConjunction>(&lit);
+                if (conj == nullptr) {
+                    return std::nullopt;
                 }
-            }
-            return res_lits;
+                return Util::transform_vec(unpool_rewrite<BdLitConjunction>(conj->lit(), *this, a_lit, a_cond),
+                                           [](BdLitConjunction lit) { return BdLit{std::move(lit)}; });
+            });
         };
         if (auto res_pool = unpool_crossproduct(lits, *this); res_pool) {
             for (auto &lits : res_pool.value()) {
@@ -612,18 +599,6 @@ auto unpool(RewriteContext &ctx, HdLit const &lit) -> std::optional<std::vector<
 auto unpool(RewriteContext &ctx, BdLit const &lit) -> std::optional<std::vector<BdLit>> {
     return Unpool{ctx}(lit);
 }
-
-template <class F> struct print {
-  public:
-    explicit print(F f) : f_{f} {}
-    friend auto operator<<(std::ostream &out, print const &p) -> std::ostream & {
-        p.f_(out);
-        return out;
-    }
-
-  private:
-    F f_;
-};
 
 auto unpool(RewriteContext &ctx, Stm const &stm) -> std::optional<StmVec> {
     auto stms = Unpool{ctx}(stm);

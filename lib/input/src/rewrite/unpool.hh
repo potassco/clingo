@@ -1,10 +1,10 @@
 #pragma once
 
-#include <clingo/util/algorithm.hh>
 #include <clingo/util/immutable_value.hh>
+#include <clingo/util/result.hh>
 
 #include <cstddef>
-#include <functional>
+#include <iterator>
 #include <optional>
 #include <tuple>
 #include <type_traits>
@@ -28,22 +28,6 @@ auto unpool_cross(R &res, E const &expr, B &build, P const &pool, Es const &...e
         }
     } else {
         unpool_cross<tags...>(res, expr, build, elems..., expr.template get_value<tag>());
-    }
-}
-
-template <class R, auto n, class B, class U, class E, class... Es>
-auto unpool_apply(B build, U const &unpool, E const &elem, Es const &...elems) -> std::optional<std::vector<R>> {
-    if constexpr (n == 0) {
-        if ((elem || ... || elems)) {
-            std::vector<R> res;
-            auto get_size = [](auto const &elem) { return elem ? elem->size() : 1; };
-            res.reserve((get_size(elem) * ... * get_size(elems)));
-            std::invoke(std::move(build), res, elem, elems...);
-            return res;
-        }
-        return std::nullopt;
-    } else {
-        return unpool_apply<R, n - 1>(std::forward<B>(build), unpool, elems..., unpool(elem));
     }
 }
 
@@ -107,35 +91,44 @@ auto unpool_crossproduct(Span const &elems, auto unpool)
     return ret;
 }
 
+//! Unpool the given elements into one vector.
+//!
+//! Returns std::nullopt if no element was unpooled.
 template <typename Span>
 auto unpool_union(Span const &elems, auto unpool) -> std::optional<std::vector<typename Span::value_type>> {
-    size_t n = 0;
-    std::optional<std::vector<typename Span::value_type>> ret;
+    auto res = Util::ResultVec{elems};
     for (auto const &elem : elems) {
-        auto unpooled = unpool(elem);
-        if (unpooled.has_value() && !ret.has_value()) {
-            ret = Util::copy_prefix(elems, n);
-        }
-        if (ret.has_value()) {
-            if (!unpooled.has_value()) {
-                ret->emplace_back(elem);
-            } else {
-                for (auto &&unpooled_elem : unpooled.value()) {
-                    ret->emplace_back(std::move(unpooled_elem));
-                }
+        if (auto unpooled = unpool(elem); unpooled.has_value()) {
+            res.remove();
+            for (auto &x : *unpooled) {
+                res.append(std::move(x));
             }
+        } else {
+            res.keep();
         }
-        ++n;
     }
-    return ret;
+    return std::move(res).as_optional();
 }
 
+//! Build the cross product of the unpooled attributes of the expression.
+//!
+//! Returns std::nullopt if no attribute was unpooled.
 template <class E, class B, class U, class... A>
 auto unpool_build(E const &expr, B build, U const &unpool, [[maybe_unused]] A... args) {
     using R = std::invoke_result_t<B, std::decay_t<decltype(expr.template get_value<A::tag>())>...>;
-    return Detail::unpool_apply<R, sizeof...(A)>(
-        [&](auto &res, auto const &...elems) { return Detail::unpool_cross<A::tag...>(res, expr, build, elems...); },
-        unpool, expr.template get_value<A::tag>()...);
+    // NOTE: braced initialization unpools the attributes from left to right
+    auto pools = std::tuple{unpool(expr.template get_value<A::tag>())...};
+    return std::apply(
+        [&](auto const &...pool) -> std::optional<std::vector<R>> {
+            if (!(pool.has_value() || ...)) {
+                return std::nullopt;
+            }
+            std::vector<R> res;
+            res.reserve((size_t{1} * ... * (pool.has_value() ? pool->size() : size_t{1})));
+            Detail::unpool_cross<A::tag...>(res, expr, build, pool...);
+            return res;
+        },
+        pools);
 }
 
 template <class T, class E, class U, class... A> auto unpool_rewrite(E const &expr, U const &unpool, A... args) {

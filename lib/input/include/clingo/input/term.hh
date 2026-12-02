@@ -261,7 +261,7 @@ class TermFunction : public RecursiveExpression<TermFunction> {
     //! Construct a symbolic function.
     //!
     //! The function takes a pool of term tuples, which will be reduced to a single element after calling
-    //! Term::unpool().
+    //! unpool().
     explicit TermFunction(Location loc, String name, PoolArray pool, bool external);
 
     //! The location of the function.
@@ -292,7 +292,7 @@ class TermAbs : public RecursiveExpression<TermAbs> {
 
     //! Construct an absolute term.
     //!
-    //! The term has a pool of arguments, which will be reduced to a single element after calling Term::unpool().
+    //! The term has a pool of arguments, which will be reduced to a single element after calling unpool().
     explicit TermAbs(Location loc, TermArray pool);
 
     //! The location of the absolute term.

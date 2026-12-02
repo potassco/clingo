@@ -36,27 +36,7 @@ class RewriteAnonymous final : public Transformer {
 
 } // namespace
 
-[[nodiscard]] auto rewrite_anonymous(Term const &term, NameGen &gen) -> std::optional<Term> {
-    return RewriteAnonymous{gen}.transform(term);
-}
-
-[[nodiscard]] auto rewrite_anonymous(TheoryTerm const &term, NameGen &gen) -> std::optional<TheoryTerm> {
-    return RewriteAnonymous{gen}.transform(term);
-}
-
-[[nodiscard]] auto rewrite_anonymous(Lit const &lit, NameGen &gen) -> std::optional<Lit> {
-    return RewriteAnonymous{gen}.transform(lit);
-}
-
-[[nodiscard]] auto rewrite_anonymous(HdLit const &lit, NameGen &gen) -> std::optional<HdLit> {
-    return RewriteAnonymous{gen}.transform(lit);
-}
-
-[[nodiscard]] auto rewrite_anonymous(BdLit const &lit, NameGen &gen) -> std::optional<BdLit> {
-    return RewriteAnonymous{gen}.transform(lit);
-}
-
-[[nodiscard]] auto rewrite_anonymous(Stm const &stm, NameGen &gen) -> std::optional<Stm> {
+auto rewrite_anonymous(Stm const &stm, NameGen &gen) -> std::optional<Stm> {
     return RewriteAnonymous{gen}.transform(stm);
 }
 
