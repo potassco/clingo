@@ -1198,7 +1198,7 @@ class BuilderDisjunction {
                 } else {
                     auto x = bld.next_lit();
                     auto y = bld.next_lit();
-                    Util::into_vec(lits_, conds, uid_to_atom);
+                    Util::into_vec(lits_, conds, uid_to_lit);
                     auto c = bld.clause(lits_, ClauseType::disjunctive);
                     bld.mark(c, EQType::implication);
                     hd_.emplace_back(x);
@@ -1215,7 +1215,7 @@ class BuilderDisjunction {
                     elems_.emplace_back(a, x, c);
                 }
             } else {
-                Util::into_vec(lits_, conds, uid_to_atom);
+                Util::into_vec(lits_, conds, uid_to_lit);
                 bd_.emplace_back(bld.negate(bld.clause(lits_, ClauseType::disjunctive)));
                 bld.mark(bd_.back(), EQType::implication);
             }
