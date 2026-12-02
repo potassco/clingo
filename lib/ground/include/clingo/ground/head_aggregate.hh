@@ -75,8 +75,6 @@ class AtomHdAggr {
     //! Only the relation of the given non-ground guards is accessed; the
     //! values for the terms are stored in the aggregate atom.
     auto propagate(GuardVec const &guards, Symbol const *vals) -> bool;
-    //! Check if a previous propagation matched the guards.
-    [[nodiscard]] auto matched() const -> bool { return matched_; }
 
     //! Enqueue the atom for propagation.
     auto enqueue() -> bool;

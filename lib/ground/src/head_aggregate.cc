@@ -83,6 +83,10 @@ auto AtomHdAggr::propagate(GuardVec const &guards, Symbol const *vals) -> bool {
         }
         it = std::next(it);
     }
+    // NOTE: Guards only prune heads if all conditions are single pass. Then
+    // all elements of an atom are known when it is first propagated, so no
+    // element without a head remains once the guards match.
+    assert(propagated_ == 0);
     matched_ = true;
     return true;
 }
@@ -366,7 +370,6 @@ void StateHdAggr::propagate(OutputStm &out, Queue &queue) {
         // Otherwise, conditions might depend on the heads.
         static auto const no_guards = GuardVec{};
         auto const &guards = single_pass_elems_ ? guards_ : no_guards;
-        auto matched = state.matched();
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
         if (state.propagate(guards, it.key() + global_.size())) {
             auto add_heads = [&](size_t elem_idx) {
@@ -381,10 +384,8 @@ void StateHdAggr::propagate(OutputStm &out, Queue &queue) {
                     }
                 }
             };
-            // NOTE: Elements propagated before the guards matched have no
-            // heads yet. Conditions added to existing elements need heads,
-            // too.
-            std::ranges::for_each(matched ? state.todo() : state.elems(), add_heads);
+            std::ranges::for_each(state.todo(), add_heads);
+            // NOTE: conditions added to existing elements need heads, too
             std::ranges::for_each(state.updated(), add_heads);
 #ifdef DEBUG_AGGR
             std::cerr << "propagate: a: " << atom_idx << "\n";
