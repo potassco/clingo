@@ -223,11 +223,15 @@ class TestAsync:
         Test that cancelling the awaiting task interrupts the search.
         """
 
+        found = threading.Event()
+
         async def run():
             ctl = self.control(LARGE)
             async with ctl.solve_async(
-                asyncio.get_running_loop(), on_model=lambda _: None
+                asyncio.get_running_loop(), on_model=lambda _: found.set()
             ) as hnd:
+                # NOTE: wait for a model so that the search is running
+                assert await asyncio.to_thread(found.wait, 5)
                 with pytest.raises(TimeoutError):
                     await asyncio.wait_for(hnd, 0.01)
                 # the cancellation waits until the search stopped
@@ -403,6 +407,7 @@ class TestAsync:
         """
         Test that cancelling grounding waits until it stopped and the result can still be awaited.
         """
+        started = threading.Event()
         event = threading.Event()
 
         class Context:
@@ -414,6 +419,7 @@ class TestAsync:
                 """
                 Block until the event is set.
                 """
+                started.set()
                 event.wait(5)
                 return x
 
@@ -422,6 +428,9 @@ class TestAsync:
             ctl.parse_string("p(1..3). q(@block(X)) :- p(X).")
             loop = asyncio.get_running_loop()
             hnd = ctl.ground_async(loop, context=Context())
+            # NOTE: cancelling before the context function is called would
+            # stop grounding right away
+            assert await asyncio.to_thread(started.wait, 5)
             loop.call_later(0.05, event.set)
             with pytest.raises(TimeoutError):
                 await asyncio.wait_for(hnd, 0.01)
@@ -436,6 +445,7 @@ class TestAsync:
         """
         Test that cancelling the awaiting task again keeps waiting until grounding stopped.
         """
+        started = threading.Event()
         event = threading.Event()
 
         class Context:
@@ -447,6 +457,7 @@ class TestAsync:
                 """
                 Block until the event is set.
                 """
+                started.set()
                 event.wait(5)
                 return x
 
@@ -459,7 +470,9 @@ class TestAsync:
                 return await hnd
 
             task = asyncio.create_task(wait())
-            await asyncio.sleep(0.01)
+            # NOTE: cancelling before the context function is called would
+            # stop grounding right away
+            assert await asyncio.to_thread(started.wait, 5)
             task.cancel()
             await asyncio.sleep(0.01)
             task.cancel()
