@@ -10,7 +10,6 @@
 #include <clingo/util/type_traits.hh>
 
 #include <algorithm>
-#include <ctime>
 #include <utility>
 
 namespace CppClingo::Input {
@@ -123,6 +122,102 @@ using TermResult =
                          TermSymbol{loc, ctx.store().num_ref(std::move(res.n))});
     }
     return mxn;
+}
+
+//! Check if the result can evaluate to a number.
+[[nodiscard]] auto is_numeric(TermResult const &res) -> bool {
+    if (auto const *type = std::get_if<TermResultUnchanged>(&res); type != nullptr) {
+        return *type == TermType::any || *type == TermType::numeric;
+    }
+    if (auto const *changed = std::get_if<TermResultChanged>(&res); changed != nullptr) {
+        return changed->type == TermType::any || changed->type == TermType::numeric;
+    }
+    if (auto const *sym = std::get_if<TermResultSymbol>(&res); sym != nullptr) {
+        return sym->type() == SymbolType::number;
+    }
+    return std::holds_alternative<TermResultLinear>(res);
+}
+
+//! Fold a number into the right argument of a binary operation.
+//!
+//! Returns false if the operation cannot be folded.
+[[nodiscard]] auto fold_linear(Number const &lhs, BinaryOperator op, TermResultLinear &rhs) -> bool {
+    switch (op) {
+        case BinaryOperator::plus: {
+            rhs.n += lhs;
+            return true;
+        }
+        case BinaryOperator::minus: {
+            rhs.m = -std::move(rhs.m);
+            rhs.n = lhs - std::move(rhs.n);
+            return true;
+        }
+        case BinaryOperator::times: {
+            if (lhs == 0) {
+                return false;
+            }
+            rhs.m *= lhs;
+            rhs.n *= lhs;
+            return true;
+        }
+        default: {
+            return false;
+        }
+    }
+}
+
+//! Fold a number into the left argument of a binary operation.
+//!
+//! Returns false if the operation cannot be folded.
+[[nodiscard]] auto fold_linear(TermResultLinear &lhs, BinaryOperator op, Number const &rhs) -> bool {
+    switch (op) {
+        case BinaryOperator::plus: {
+            lhs.n += rhs;
+            return true;
+        }
+        case BinaryOperator::minus: {
+            lhs.n -= rhs;
+            return true;
+        }
+        case BinaryOperator::times: {
+            if (rhs == 0) {
+                return false;
+            }
+            lhs.m *= rhs;
+            lhs.n *= rhs;
+            return true;
+        }
+        default: {
+            return false;
+        }
+    }
+}
+
+//! Fold two linear terms into the left one if they share the same variable.
+//!
+//! If the terms cannot be folded, the constant of an addition or subtraction
+//! is moved to the right term and false is returned.
+[[nodiscard]] auto fold_linear(TermResultLinear &lhs, BinaryOperator op, TermResultLinear &rhs) -> bool {
+    if (op != BinaryOperator::plus && op != BinaryOperator::minus) {
+        return false;
+    }
+    if (lhs.x == rhs.x) {
+        if (op == BinaryOperator::plus) {
+            lhs.n += rhs.n;
+            lhs.m += rhs.m;
+        } else {
+            lhs.n -= rhs.n;
+            lhs.m -= rhs.m;
+        }
+        return true;
+    }
+    if (op == BinaryOperator::plus) {
+        rhs.n += lhs.n;
+    } else {
+        rhs.n -= lhs.n;
+    }
+    lhs.n = Number(0);
+    return false;
 }
 
 //! Convert term results to terms reusing the old term if possible.
@@ -650,149 +745,85 @@ class SimplifyTerm {
     }
 
     //! Simplify the given binary term.
+    //!
+    //! The results of the arguments are dispatched at runtime instead of
+    //! visiting all pairs of alternatives, which keeps the number of template
+    //! instantiations small.
     auto operator()(TermBinary const &term, SimplifyTermFlags flags) const -> TermResult {
-        // check if the result can evaluate to a number
-        auto is_numeric = []<class T>(T const &res) -> bool {
-            if constexpr (std::is_same_v<T, TermResultFail>) {
-                return false;
-            }
-            if constexpr (std::is_same_v<T, TermResultLinear>) {
-                return true;
-            }
-            if constexpr (std::is_same_v<T, TermResultUnchanged>) {
-                return res == TermType::any || res == TermType::numeric;
-            }
-            if constexpr (std::is_same_v<T, TermResultChanged>) {
-                return res.type == TermType::any || res.type == TermType::numeric;
-            }
-            if constexpr (std::is_same_v<T, TermResultSymbol>) {
-                return res.type() == SymbolType::number;
-            }
+        auto undefined = [&]() -> TermResult {
+            CLINGO_REPORT_LOC(ctx_->logger(), info_operation_undefined, term.loc()) << "operation undefined:\n"
+                                                                                    << "  " << term << "\n";
+            return TermResultFail{};
+        };
+        auto as_term = [this](TermResult res, Term const &orig) -> Term {
+            return std::visit(ResultAsTerm{*ctx_, orig}, std::move(res));
         };
 
         if (term.op() == BinaryOperator::dots) {
-            // NOLINTNEXTLINE
-            auto simplify = [&, this]<class L, class R>(L &&res_lhs, R &&res_rhs) -> TermResult {
-                // check arguments
-                if (!is_numeric(res_lhs) || !is_numeric(res_rhs)) {
-                    CLINGO_REPORT_LOC(ctx_->logger(), info_operation_undefined, term.loc()) << "operation undefined:\n"
-                                                                                            << "  " << term << "\n";
-                    return {};
-                }
-                if (intersects(flags, SimplifyTermFlags::preserve_toplevel)) {
-                    return check_change(TermType::numeric, term,
-                                        term.update(a_lhs = ResultAsTerm{*ctx_, term.lhs()}(std::forward<L>(res_lhs)),
-                                                    a_op = BinaryOperator::dots,
-                                                    a_rhs = ResultAsTerm{*ctx_, term.rhs()}(std::forward<R>(res_rhs))));
-                }
-                // Note: If the surrounding term does not have to be matchable,
-                // then the variable can be returned as is.
-                auto var =
-                    map_term(*ctx_, term.update(a_lhs = ResultAsTerm{*ctx_, term.lhs()}(std::forward<L>(res_lhs)),
-                                                a_op = BinaryOperator::dots,
-                                                a_rhs = ResultAsTerm{*ctx_, term.rhs()}(std::forward<R>(res_rhs))));
-                if (intersects(flags, SimplifyTermFlags::matchable)) {
-                    return TermResultLinear{std::move(var), Number{1}, Number{0}};
-                }
-                return TermResultChanged{TermType::numeric, std::move(var)};
-            };
-            return std::visit(simplify, (*this)(*term.lhs(), flags), (*this)(*term.rhs(), flags));
+            auto res_lhs = (*this)(*term.lhs(), flags);
+            auto res_rhs = (*this)(*term.rhs(), flags);
+            if (!is_numeric(res_lhs) || !is_numeric(res_rhs)) {
+                return undefined();
+            }
+            auto res = term.update(a_lhs = as_term(std::move(res_lhs), term.lhs()), a_op = BinaryOperator::dots,
+                                   a_rhs = as_term(std::move(res_rhs), term.rhs()));
+            if (intersects(flags, SimplifyTermFlags::preserve_toplevel)) {
+                return check_change(TermType::numeric, term, std::move(res));
+            }
+            // Note: If the surrounding term does not have to be matchable,
+            // then the variable can be returned as is.
+            auto var = map_term(*ctx_, std::move(res));
+            if (intersects(flags, SimplifyTermFlags::matchable)) {
+                return TermResultLinear{std::move(var), Number{1}, Number{0}};
+            }
+            return TermResultChanged{TermType::numeric, std::move(var)};
         }
         flags &= ~SimplifyTermFlags::preserve_toplevel;
 
-        auto simplify = [&, this]<class T, class U>(T res_lhs, U res_rhs) -> TermResult {
-            // check arguments
-            if (!is_numeric(res_lhs) || !is_numeric(res_rhs)) {
-                CLINGO_REPORT_LOC(ctx_->logger(), info_operation_undefined, term.loc()) << "operation undefined:\n"
-                                                                                        << "  " << term << "\n";
-                return {};
-            }
+        auto res_lhs = std::visit(VarToLinear{term.lhs()}, (*this)(*term.lhs(), flags));
+        auto res_rhs = std::visit(VarToLinear{term.rhs()}, (*this)(*term.rhs(), flags));
+        if (!is_numeric(res_lhs) || !is_numeric(res_rhs)) {
+            return undefined();
+        }
 
-            // evaluate to symbol
-            if constexpr (std::is_same_v<T, Symbol> && std::is_same_v<U, Symbol>) {
-                auto res = evaluate(ctx_->store(), res_lhs, term.op(), res_rhs);
-                if (!res.has_value()) {
-                    CLINGO_REPORT_LOC(ctx_->logger(), info_operation_undefined, term.loc()) << "operation undefined:\n"
-                                                                                            << "  " << term << "\n";
-                    return TermResultFail{};
-                }
-                return res.value();
-            }
-            if constexpr (std::is_same_v<T, Symbol> && std::is_same_v<U, TermResultLinear>) {
-                if (term.op() == BinaryOperator::plus) {
-                    res_rhs.n += res_lhs.num();
-                    return res_rhs;
-                }
-                if (term.op() == BinaryOperator::minus) {
-                    res_rhs.m = -std::move(res_rhs.m);
-                    res_rhs.n = res_lhs.num() - std::move(res_rhs.n);
-                    return res_rhs;
-                }
-                if (term.op() == BinaryOperator::times && res_lhs.num() != 0) {
-                    res_rhs.m *= res_lhs.num();
-                    res_rhs.n *= res_lhs.num();
-                    return res_rhs;
-                }
-                return check_change(TermType::numeric, term,
-                                    term.update(a_lhs = ResultAsTerm{*ctx_, term.lhs()}(std::move(res_lhs)),
-                                                a_rhs = ResultAsTerm{*ctx_, term.rhs()}(std::move(res_rhs))));
-            }
-            if constexpr (std::is_same_v<T, TermResultLinear> && std::is_same_v<U, Symbol>) {
-                if (term.op() == BinaryOperator::plus) {
-                    res_lhs.n += res_rhs.num();
-                    return res_lhs;
-                }
-                if (term.op() == BinaryOperator::minus) {
-                    res_lhs.n -= res_rhs.num();
-                    return res_lhs;
-                }
-                if (term.op() == BinaryOperator::times && res_rhs.num() != 0) {
-                    res_lhs.m *= res_rhs.num();
-                    res_lhs.n *= res_rhs.num();
-                    return res_lhs;
-                }
-                return check_change(TermType::numeric, term,
-                                    term.update(a_lhs = ResultAsTerm{*ctx_, term.lhs()}(std::move(res_lhs)),
-                                                a_rhs = ResultAsTerm{*ctx_, term.rhs()}(std::move(res_rhs))));
-            }
-            if constexpr (std::is_same_v<T, TermResultLinear> && std::is_same_v<U, TermResultLinear>) {
-                if (term.op() == BinaryOperator::plus) {
-                    if (res_lhs.x == res_rhs.x) {
-                        res_lhs.n += res_rhs.n;
-                        res_lhs.m += res_rhs.m;
-                        return res_lhs;
-                    }
-                    res_rhs.n += res_lhs.n;
-                    res_lhs.n = Number(0);
-                }
-                if (term.op() == BinaryOperator::minus) {
-                    if (res_lhs.x == res_rhs.x) {
-                        res_lhs.n -= res_rhs.n;
-                        res_lhs.m -= res_rhs.m;
-                        return res_lhs;
-                    }
-                    res_rhs.n -= res_lhs.n;
-                    res_lhs.n = Number(0);
-                }
-                return check_change(TermType::numeric, term,
-                                    term.update(a_lhs = linear_as_term(*ctx_, std::move(res_lhs)),
-                                                a_rhs = linear_as_term(*ctx_, std::move(res_rhs))));
-            }
+        auto *sym_lhs = std::get_if<TermResultSymbol>(&res_lhs);
+        auto *sym_rhs = std::get_if<TermResultSymbol>(&res_rhs);
+        auto *lin_lhs = std::get_if<TermResultLinear>(&res_lhs);
+        auto *lin_rhs = std::get_if<TermResultLinear>(&res_rhs);
 
-            // none of the arguments changed
-            if constexpr (std::is_same_v<T, TermType> && std::is_same_v<U, TermType>) {
-                return TermType::numeric;
+        // evaluate to symbol
+        if (sym_lhs != nullptr && sym_rhs != nullptr) {
+            if (auto res = evaluate(ctx_->store(), *sym_lhs, term.op(), *sym_rhs); res.has_value()) {
+                return *res;
             }
-
-            // at least one of the arguments changed
+            return undefined();
+        }
+        // fold numbers into linear terms
+        if (sym_lhs != nullptr && lin_rhs != nullptr) {
+            if (fold_linear(sym_lhs->num(), term.op(), *lin_rhs)) {
+                return std::move(*lin_rhs);
+            }
+        } else if (lin_lhs != nullptr && sym_rhs != nullptr) {
+            if (fold_linear(*lin_lhs, term.op(), sym_rhs->num())) {
+                return std::move(*lin_lhs);
+            }
+        } else if (lin_lhs != nullptr && lin_rhs != nullptr) {
+            if (fold_linear(*lin_lhs, term.op(), *lin_rhs)) {
+                return std::move(*lin_lhs);
+            }
             return check_change(TermType::numeric, term,
-                                term.update(a_lhs = ResultAsTerm{*ctx_, term.lhs()}(std::move(res_lhs)),
-                                            a_rhs = ResultAsTerm{*ctx_, term.rhs()}(std::move(res_rhs))));
-        };
-
-        // construct result
-        return std::visit(simplify, std::visit(VarToLinear{term.lhs()}, (*this)(*term.lhs(), flags)),
-                          std::visit(VarToLinear{term.rhs()}, (*this)(*term.rhs(), flags)));
+                                term.update(a_lhs = linear_as_term(*ctx_, std::move(*lin_lhs)),
+                                            a_rhs = linear_as_term(*ctx_, std::move(*lin_rhs))));
+        }
+        // none of the arguments changed
+        if (std::holds_alternative<TermResultUnchanged>(res_lhs) &&
+            std::holds_alternative<TermResultUnchanged>(res_rhs)) {
+            return TermType::numeric;
+        }
+        // at least one of the arguments changed
+        return check_change(TermType::numeric, term,
+                            term.update(a_lhs = as_term(std::move(res_lhs), term.lhs()),
+                                        a_rhs = as_term(std::move(res_rhs), term.rhs())));
     }
 
   private:
@@ -1072,7 +1103,7 @@ class SimplifyLiteral {
                 return res;
             }
 
-            if (lit.rhs().size() == 1 && lit.rhs().front().first == assign && is_variable(lit.lhs())) {
+            if (is_variable(lit.lhs())) {
                 fixed_flags |= SimplifyTermFlags::preserve_toplevel;
             }
         }
@@ -1505,8 +1536,6 @@ template <bool head>
         if (state_elem == TruthValue::unknown) {
             constant = false;
         } else if (tuples.emplace(tuple).second) {
-            if (!tuple.empty()) {
-            }
             accumulate(lit.fun(), tuple, value);
         }
         res_elems.update(std::move(res_elem));
@@ -1572,11 +1601,8 @@ template <bool head>
     auto [state_cond, res_cond] = simplify_litvec(ctx, elem.cond());
 
     auto state_elem = TruthValue::unknown;
-    if (state_cond == TruthValue::top) {
-        state_elem = TruthValue::unknown;
-        if (!elem.cond().empty()) {
-            res_cond = std::vector<Lit>{};
-        }
+    if (state_cond == TruthValue::top && !elem.cond().empty()) {
+        res_cond = std::vector<Lit>{};
     }
     if (state_cond == TruthValue::bot) {
         state_elem = TruthValue::bot;
@@ -1869,7 +1895,7 @@ class SimplifyStatement {
 
     template <class T> auto operator()([[maybe_unused]] T const &stm) const -> SimplifyResult<Stm> {
         static_assert(Util::is_among<T, StmTheory, StmShowNothing, StmShowSig, StmProjectSig, StmDefined, StmScript,
-                                     StmInclude, StmProgram, StmProgram, StmConst, StmParts, StmComment>);
+                                     StmInclude, StmProgram, StmConst, StmParts, StmComment>);
         return {TruthValue::unknown};
     }
 
