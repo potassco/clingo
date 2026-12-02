@@ -108,6 +108,16 @@ TEST_CASE("rewrite_theory_errors") {
     REQUIRE(msgs[2] == "rewriting failed");
 }
 
+TEST_CASE("rewrite_message_limit") {
+    // errors are reported even if info messages exhausted the limit
+    auto stms = std::vector<char const *>(default_message_limit, "p :- a+1 > 0.");
+    stms.emplace_back("q :- X > 0.");
+    auto msgs = rewrite_messages(stms);
+    REQUIRE(msgs.size() == default_message_limit + 2);
+    REQUIRE(msgs[default_message_limit].find("error: unsafe variables") != std::string::npos);
+    REQUIRE(msgs.back() == "rewriting failed");
+}
+
 TEST_CASE("check_const") {
     for (auto const *stm : {"#const n = X+1.", "#const n = |X|.", "#const n = -X."}) {
         REQUIRE(rewrite_messages({stm}).size() == 1);

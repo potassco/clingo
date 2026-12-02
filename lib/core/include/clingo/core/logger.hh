@@ -126,6 +126,10 @@ class Report {
 };
 
 inline auto Logger::check(MessageCode code) -> bool {
+    // report errors unconditionally
+    if (code >= MessageCode::error) {
+        return true;
+    }
     // ignore the message
     if (static_cast<uint8_t>(code) < static_cast<uint8_t>(level_) || disabled_[static_cast<int>(code)]) {
         return false;
