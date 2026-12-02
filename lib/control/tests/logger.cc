@@ -62,6 +62,33 @@ TEST_CASE("logger_test") {
         REQUIRE(ground("p(a). #minimize { X: p(X) }.") == V{"<string>:1:19-20: info: number expected (a)"});
         REQUIRE(ground("p(a). #minimize { 1@X: p(X) }.") == V{"<string>:1:21-22: info: number expected (a)"});
     }
+    SECTION("disjunction") {
+        // conditions must not depend positively on the atoms of their disjunction
+        auto fail = [&](char const *str) {
+            auto msgs = V{};
+            auto opts = Input::RewriteOptions{};
+            auto gopts = Control::GroundOptions{};
+            auto log =
+                Logger{[&msgs]([[maybe_unused]] MessageCode code, std::string_view msg) { msgs.emplace_back(msg); }};
+            auto buf = Util::OutputBuffer{};
+            auto out = Output::make_text_output(buf);
+            Control::Grounder grd{log, *store, opts, gopts, *out};
+            grd.parse(str);
+            auto params = Input::ProgramParamVec{{store->string("base"), {}}};
+            REQUIRE_THROWS_AS(grd.ground(params), ground_error);
+            return msgs;
+        };
+        auto msg = std::string{"<string>:1:15-19: error: condition of disjunction element depends positively on "
+                               "the disjunction:\n  p(1); q(1): p(1)"};
+        REQUIRE(fail("p(1) | q(1) : p(1).") == V{msg});
+        REQUIRE(fail("p(2) | p(Y) : p(Y).").size() == 1);
+        REQUIRE(fail("a : b | x : y :- c. b :- a. c. { y }.").size() == 1);
+        REQUIRE(fail("a : c | b. c :- x. x :- b.").size() == 1);
+        // negative dependencies and conditions from other components are fine
+        REQUIRE(ground("a : c | b. c :- not a.").empty());
+        REQUIRE(ground("a : not a | b.").empty());
+        REQUIRE(ground("d(1..3). p(X) : d(X) | q.").empty());
+    }
     // test fast cleanup here
     auto res = store->gc(true);
     REQUIRE(std::get<0>(res) == 0); // no owners

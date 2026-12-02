@@ -13,6 +13,25 @@
 namespace CppClingo::Control {
 
 void build_hd_lit(BuildContext &ctx, Input::HdLitDisjunction const &lit, Ground::ProfileNodeInternal *node) {
+    // NOTE: conditions must not depend positively on the atoms of their
+    // disjunction because the semantics is not compositional otherwise
+    auto recursive = false;
+    for (auto const &elem : lit.elems()) {
+        if (auto const *clit = std::get_if<Input::CondLit>(&elem)) {
+            for (auto const &cond : clit->cond()) {
+                if (!ctx.single_pass(cond)) {
+                    recursive = true;
+                    CLINGO_REPORT_LOC(ctx.logger(), error, Input::location(cond))
+                        << "condition of disjunction element depends positively on the disjunction:\n"
+                        << "  " << lit;
+                }
+            }
+        }
+    }
+    if (recursive) {
+        throw ground_error();
+    }
+
     auto vars_body = Ground::VariableSet{};
     for (auto const &lit : ctx.body()) {
         lit->vars(vars_body, Ground::VarSelectMode::all);

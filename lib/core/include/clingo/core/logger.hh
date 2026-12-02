@@ -59,6 +59,13 @@ class rewrite_error : public std::runtime_error {
     rewrite_error() : std::runtime_error{"rewriting failed"} {}
 };
 
+//! Exception to indicate that grounding failed.
+class ground_error : public std::runtime_error {
+  public:
+    //! Default constructor.
+    ground_error() : std::runtime_error{"grounding failed"} {}
+};
+
 //! Simple logger to report message to stderr or via a callback.
 class Logger {
   public:
