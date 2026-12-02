@@ -88,7 +88,7 @@ auto AtomHdAggr::propagate(GuardVec const &guards, Symbol const *vals) -> bool {
 }
 
 auto AtomHdAggr::enqueue() -> bool {
-    if (!enqueued_ && propagated_ < elems_.size()) {
+    if (!enqueued_ && (propagated_ < elems_.size() || !updated_.empty())) {
         enqueued_ = true;
         return true;
     }
@@ -98,6 +98,7 @@ auto AtomHdAggr::enqueue() -> bool {
 void AtomHdAggr::dequeue() {
     assert(enqueued_);
     propagated_ = elems_.size();
+    updated_.clear();
     enqueued_ = false;
 }
 
@@ -111,6 +112,14 @@ auto AtomHdAggr::elems() const -> std::span<size_t const> {
 
 auto AtomHdAggr::todo() -> std::span<size_t const> {
     return std::span{elems_.begin() + static_cast<std::ptrdiff_t>(propagated_), elems_.end()};
+}
+
+void AtomHdAggr::update_elem(size_t idx) {
+    updated_.emplace_back(idx);
+}
+
+auto AtomHdAggr::updated() const -> std::span<size_t const> {
+    return updated_;
 }
 
 auto AtomHdAggr::uid() const -> std::optional<size_t> {
@@ -354,9 +363,9 @@ void StateHdAggr::propagate(OutputStm &out, Queue &queue) {
         // propagate the elements
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
         if (state.propagate(guards_, it.key() + global_.size())) {
-            for (auto elem_idx : state.todo()) {
+            auto add_heads = [&](size_t elem_idx) {
                 for (auto &[sym, head, cond] : tuples_.nth(elem_idx).value()) {
-                    if (auto sig = sym.signature()) {
+                    if (auto sig = sym.signature(); sig && head == 0) {
                         auto it =
                             std::ranges::lower_bound(bases_, *sig, std::less<>{},
                                                      [](auto const &a) -> decltype(auto) { return std::get<0>(a); });
@@ -365,7 +374,10 @@ void StateHdAggr::propagate(OutputStm &out, Queue &queue) {
                         head = base->add(sym, StateAtom::derived, [&out] { return out.uid(); }).first.value().id;
                     }
                 }
-            }
+            };
+            std::ranges::for_each(state.todo(), add_heads);
+            // NOTE: conditions added to existing elements need heads, too
+            std::ranges::for_each(state.updated(), add_heads);
 #ifdef DEBUG_AGGR
             std::cerr << "propagate: a: " << atom_idx << "\n";
 #endif
@@ -415,8 +427,10 @@ void StateHdAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmH
         if (jns) {
             elem.elem_key_ = nullptr;
             it.value().add_elem(jt - tuples_.begin());
-            enqueue_(it);
+        } else {
+            it.value().update_elem(jt - tuples_.begin());
         }
+        enqueue_(it);
 
         auto [cond_id, fact] = elem.get_cond_(ctx);
         if (elem.head_ == nullptr && fact) {

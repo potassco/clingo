@@ -89,6 +89,10 @@ class AtomHdAggr {
     [[nodiscard]] auto elems() const -> std::span<size_t const>;
     //! Get the aggregate elements to propagate.
     [[nodiscard]] auto todo() -> std::span<size_t const>;
+    //! Mark an already added element whose conditions changed.
+    void update_elem(size_t idx);
+    //! Get the already added elements whose conditions changed.
+    [[nodiscard]] auto updated() const -> std::span<size_t const>;
 
     //! Get the unique id of the aggregate.
     [[nodiscard]] auto uid() const -> std::optional<size_t>;
@@ -99,6 +103,7 @@ class AtomHdAggr {
     static auto init_(AggregateFunction fun) -> Bound;
 
     std::vector<size_t> elems_;
+    std::vector<size_t> updated_;
     std::variant<std::pair<Number, Number>, std::pair<Symbol, Symbol>> bound_;
     size_t propagated_ = 0;
     size_t uid_ = invalid_offset;
