@@ -361,6 +361,7 @@ void StateHdAggr::propagate(OutputStm &out, Queue &queue) {
 #endif
         }
         // propagate the elements
+        auto matched = state.matched();
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
         if (state.propagate(guards_, it.key() + global_.size())) {
             auto add_heads = [&](size_t elem_idx) {
@@ -375,8 +376,10 @@ void StateHdAggr::propagate(OutputStm &out, Queue &queue) {
                     }
                 }
             };
-            std::ranges::for_each(state.todo(), add_heads);
-            // NOTE: conditions added to existing elements need heads, too
+            // NOTE: Elements propagated before the guards matched have no
+            // heads yet. Conditions added to existing elements need heads,
+            // too.
+            std::ranges::for_each(matched ? state.todo() : state.elems(), add_heads);
             std::ranges::for_each(state.updated(), add_heads);
 #ifdef DEBUG_AGGR
             std::cerr << "propagate: a: " << atom_idx << "\n";
