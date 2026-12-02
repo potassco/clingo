@@ -31,8 +31,8 @@ auto get_counts(ProjectionMap project, auto const &elem) {
 
 class Project final : public Transformer {
   public:
-    explicit Project(ProjectionMap project, bool in_classical_scope = true, bool project_lits = true)
-        : project_{project}, in_classical_scope_{in_classical_scope}, project_lits_{project_lits} {}
+    explicit Project(ProjectionMap project, bool in_classical_scope = true)
+        : project_{project}, in_classical_scope_{in_classical_scope} {}
 
   private:
     using Transformer::do_transform;
@@ -44,7 +44,7 @@ class Project final : public Transformer {
             return {Projection{location(*term)}};
         }
         return Transformer::do_transform(elem);
-    };
+    }
 
     [[nodiscard]] auto do_transform(TermFunction const &term) const -> std::optional<Term> override {
         if (term.external()) {
@@ -127,23 +127,17 @@ class Project final : public Transformer {
 
     // head literal
 
+    //! Project the conditions of conditional literals in disjunctions.
+    //!
+    //! NOTE: the literals derived by the disjunction are never projected. The
+    //! conditions can always be projected because they only consist of
+    //! literals, which are shifted into the body.
     [[nodiscard]] auto do_transform(HdLitDisjunctionElement const &elem) const
         -> std::optional<HdLitDisjunctionElement> override {
-        return std::visit(
-            [this]<class T>(T const &elem) -> std::optional<HdLitDisjunctionElement> {
-                if constexpr (std::is_same_v<T, Lit>) {
-                    if (!project_lits_) {
-                        return std::nullopt;
-                    }
-                }
-                return transform(elem);
-            },
-            elem);
-    }
-    [[nodiscard]] auto do_transform(HdLitDisjunction const &lit) const -> std::optional<HdLit> override {
-        // only projects variables in premise (almost body literals)
-        auto sub_project = Project{project_, true, false};
-        return sub_project.rewrite(lit, a_elems);
+        if (auto const *lit = std::get_if<CondLit>(&elem); lit != nullptr) {
+            return Project{project_}.transform(*lit);
+        }
+        return std::nullopt;
     }
 
     [[nodiscard]] auto do_transform(HdLitAggregateElement const &elem) const
@@ -178,11 +172,9 @@ class Project final : public Transformer {
     // body literal
 
     [[nodiscard]] auto do_transform(BdLitConjunction const &lit) const -> std::optional<BdLit> override {
-        // we project variables in premise if in classical scope,
-        // we always project variables in conclusion.
-        auto sub_project = Project{project_, in_classical_scope_, true};
-        return sub_project.rewrite(lit, a_lit);
+        return rewrite(lit, a_lit);
     }
+
     [[nodiscard]] auto do_transform(BdLitAggregateElement const &elem) const
         -> std::optional<BdLitAggregateElement> override {
         // counts of local variables
@@ -223,9 +215,8 @@ class Project final : public Transformer {
         // do not project projection-like rules
         if (is_atom(stm.head())) {
             auto has_atom = std::ranges::any_of(stm.body(), [](auto const &lit) { return is_atom(lit); });
-            size_t n_test =
-                std::count_if(stm.body().begin(), stm.body().end(), [](auto const &lit) { return is_test(lit); });
-            if (has_atom && n_test == stm.body().size() - 1) {
+            auto n_test = std::ranges::count_if(stm.body(), [](auto const &lit) { return is_test(lit); });
+            if (has_atom && static_cast<size_t>(n_test) + 1 == stm.body().size()) {
                 return std::nullopt;
             }
         }
@@ -275,7 +266,6 @@ class Project final : public Transformer {
 
     ProjectionMap project_;
     bool in_classical_scope_;
-    bool project_lits_;
 };
 
 } // namespace
@@ -333,13 +323,8 @@ auto project(RewriteOptions const &opts, Stm const &stm) -> std::optional<Stm> {
         res = Project{ProjectionMap{opts.project_mode, counts}}.transform(stm);
     }
     if (opts.project_anonymous) {
-        if (res.has_value()) {
-            auto tmp = CppClingo::Input::project_anonymous(res.value());
-            if (tmp.has_value()) {
-                res = std::move(tmp);
-            }
-        } else {
-            res = CppClingo::Input::project_anonymous(stm);
+        if (auto tmp = CppClingo::Input::project_anonymous(res.has_value() ? *res : stm); tmp.has_value()) {
+            res = std::move(tmp);
         }
     }
     return res;
