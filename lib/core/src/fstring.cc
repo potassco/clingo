@@ -17,10 +17,6 @@ namespace CppClingo {
 
 namespace {
 
-auto is_alpha_or_underscore(char c) -> bool {
-    return ('a' <= c && c <= 'z') || c == '_';
-}
-
 auto is_digit(char c) -> bool {
     return '0' <= c && c <= '9';
 }
@@ -34,6 +30,21 @@ auto match_pred(std::string_view &sv, auto pred) {
     auto it = std::ranges::find_if_not(sv, pred);
     sv.remove_prefix(std::distance(ib, it));
     return std::string_view{ib, it};
+}
+
+//! Match an identifier like the lexer, i.e., [_']*[a-z]['A-Za-z0-9_]*.
+auto match_identifier(std::string_view &sv) -> std::string_view {
+    auto rest = sv;
+    match_pred(rest, [](char c) { return c == '_' || c == '\''; });
+    if (rest.empty() || rest.front() < 'a' || 'z' < rest.front()) {
+        return {};
+    }
+    match_pred(rest, [](char c) {
+        return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || is_digit(c) || c == '_' || c == '\'';
+    });
+    auto id = sv.substr(0, sv.size() - rest.size());
+    sv = rest;
+    return id;
 }
 
 auto match_char(std::string_view &sv, char c) -> bool {
@@ -431,7 +442,7 @@ auto FormatSpec::build(SymbolStore &store, std::string_view str) -> std::optiona
     // parse accessors
     while (true) {
         if (match_char(str, '.')) {
-            auto id = match_pred(str, is_alpha_or_underscore);
+            auto id = match_identifier(str);
             if (id.empty()) {
                 return std::nullopt;
             }

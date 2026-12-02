@@ -101,6 +101,11 @@ TEST_CASE("format_buffer") {
         REQUIRE(format(*store, fun, ".name") == "f");
         REQUIRE(!format(*store, fun, "[2]").has_value());
         REQUIRE(!format(*store, num, ".name").has_value());
+        // accessors are identifiers like in the lexer; unknown ones fail when formatting
+        REQUIRE(!format(*store, fun, ".foo2").has_value());
+        REQUIRE(!format(*store, fun, "._a'B").has_value());
+        REQUIRE(!FormatSpec::build(*store, ".Foo").has_value());
+        REQUIRE(!FormatSpec::build(*store, "._").has_value());
     }
     SECTION("reuse") {
         auto buf = FormatBuffer{};
