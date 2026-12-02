@@ -47,6 +47,10 @@ void collect_ids(Symbol const &sym, StringSet &ids);
 void collect_ids(Stm const &stm, StringSet &ids);
 
 //! Substitute variables in terms of form `X=term` in the statement.
+//!
+//! The statement is simplified afterward. Because simplification can
+//! introduce relations that have to be unpooled, only one round of
+//! substitutions is applied.
 auto substitute(RewriteContext &ctx, Stm const &stm) -> Util::ResultState<Stm, TruthValue>;
 
 //! @}

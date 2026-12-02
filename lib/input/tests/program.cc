@@ -128,6 +128,14 @@ TEST_CASE("rewrite_substitute") {
                       "#program base.",
                       "&p { P: P=1, p(2) } <= R :- R=1; p(2).",
                   });
+    // substitution can expose relations that have to be unpooled again
+    REQUIRE(rewrite_program({"Z < { X<=0 } :- p(Z); X=0."}) == SV{"#program base.", " :- p(Z); Z>=1."});
+    REQUIRE(rewrite_program({"Z < { X<=0 } < 2 :- p(Z); X=0."}) ==
+            SV{"#program base.", " :- p(Z); Z>=1.", " :- p(Z); 1>=2."});
+    REQUIRE(rewrite_program({"q(Z) :- p(Z); X=0; not Z < #count { 1: X<=0 }."}) ==
+            SV{"#program base.", "q(Z) :- p(Z); Z>=1."});
+    REQUIRE(rewrite_program({"q(Z) :- p(Z); X=0; Z < #count { 1: X<=0 } < 2."}) ==
+            SV{"#program base.", "q(Z) :- p(Z); 1<2; Z<1."});
 }
 
 } // namespace CppClingo::Input::Test

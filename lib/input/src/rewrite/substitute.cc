@@ -618,33 +618,6 @@ class LocalRemover final : public Transformer {
     StringSet const *blocked_;
 };
 
-auto substitute_one(RewriteContext &ctx, Stm const &stm) -> SimplifyResult<Stm> {
-    // NOTE: protect theory term variables because they cannot be
-    // substituted by arbitrary terms
-    StringSet blocked;
-    BlockedTheoryVars{blocked}.visit(stm);
-    auto res_sub = remove_assignments(stm, blocked);
-    if (res_sub) {
-        // NOTE: it might happen in (constructed) statements that a global
-        // variable becomes local during rewriting. Such statements are
-        // reported as errors here.
-        if (!check_global(ctx.logger(), select_variables(stm, VariableContext::global), *res_sub)) {
-            ctx.set_error();
-        }
-    } else {
-        VariableSet global = select_variables(stm, VariableContext::global);
-        res_sub = LocalRemover{global}.transform(stm);
-    }
-    auto res_smp = SimplifyResult<Stm>{TruthValue::unknown};
-    if (res_sub) {
-        res_smp = simplify(ctx, *res_sub);
-        if (!res_smp.value) {
-            res_smp.value = *std::move(res_sub);
-        }
-    }
-    return res_smp;
-}
-
 } // namespace
 
 [[nodiscard]] auto map_params(RewriteContext &ctx, Term const &term) -> std::optional<Term> {
@@ -721,15 +694,30 @@ void collect_ids(Stm const &stm, StringSet &ids) {
 }
 
 auto substitute(RewriteContext &ctx, Stm const &stm) -> Util::ResultState<Stm, TruthValue> {
-    auto res = substitute_one(ctx, stm);
-    while (res.value) {
-        if (auto next = substitute_one(ctx, *res.value); next.value) {
-            res = std::move(next);
-        } else {
-            break;
+    // NOTE: protect theory term variables because they cannot be
+    // substituted by arbitrary terms
+    StringSet blocked;
+    BlockedTheoryVars{blocked}.visit(stm);
+    auto res_sub = remove_assignments(stm, blocked);
+    if (res_sub) {
+        // NOTE: it might happen in (constructed) statements that a global
+        // variable becomes local during rewriting. Such statements are
+        // reported as errors here.
+        if (!check_global(ctx.logger(), select_variables(stm, VariableContext::global), *res_sub)) {
+            ctx.set_error();
+        }
+    } else {
+        VariableSet global = select_variables(stm, VariableContext::global);
+        res_sub = LocalRemover{global}.transform(stm);
+    }
+    auto res_smp = SimplifyResult<Stm>{TruthValue::unknown};
+    if (res_sub) {
+        res_smp = simplify(ctx, *res_sub);
+        if (!res_smp.value) {
+            res_smp.value = *std::move(res_sub);
         }
     }
-    return res;
+    return res_smp;
 }
 
 } // namespace CppClingo::Input
