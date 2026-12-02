@@ -1149,33 +1149,21 @@ class BuilderDisjunction {
     //! The given literal derives the given literals.
     //!
     //! We use a shifting of conditions into rule bodies as semantic guideline
-    //! for the translation applied in this function.
+    //! for the translation:
+    //!
+    //!       b :- not c, B.
+    //!   a | b :-     c, B.
+    //!
+    //! Disjunctions without conditions are passed to the backend as is.
+    //! Otherwise, the translation is delayed until cycle information is
+    //! available (see tr()). Here, only the dependencies of the shifted
+    //! rules are recorded: all atoms depend on the body and the conditions.
+    //! An auxiliary vertex keeps the number of edges linear.
     //!
     //! @param bld the base builder
     //! @param lit the Tseitin literal of the rule body
     //! @param elems the literals to derive
     void add(BuilderBase &bld, prg_lit_t lit, DisjElemSpan elems) {
-        // example:
-        //   a : c | b :- B.
-        // shift:
-        //       b :- not c, B.
-        //   a | b :-     c, B.
-        // factor:
-        //   (a & ~~c) | b :- (c | not c), B.
-        // replace:
-        //   x | b :- y, B.
-        //   (a & ~~c) :- x.
-        //   x :- (a & ~~c).
-        //   y :- (c | not c).
-        // transform:
-        //   x | b :- y, B.
-        //   a :- x.
-        //     :- x, not     c.
-        //   x :- a, not not c. (*)
-        //   y :-     c.
-        //   y :- not c.
-        // simplify (*) if a does not occur in a head cycle:
-        //   :- a, c, not x.
         if (elems.empty()) {
             bld.backend().rule({}, std::array{lit}, false);
             return;
@@ -1187,88 +1175,192 @@ class BuilderDisjunction {
         }
         elems_.clear();
         bd_.clear();
-        hd_.clear();
         bd_.emplace_back(lit);
+        auto has_cond = false;
         for (auto const &[sym, auid, conds] : elems) {
-            if (auid != 0) {
-                auto a = uid_to_lit(auid);
-                assert(a > 0);
-                if (conds.empty()) {
-                    hd_.emplace_back(a);
-                } else {
-                    auto x = bld.next_lit();
-                    auto y = bld.next_lit();
-                    Util::into_vec(lits_, conds, uid_to_lit);
-                    auto c = bld.clause(lits_, ClauseType::disjunctive);
-                    bld.mark(c, EQType::implication);
-                    hd_.emplace_back(x);
-                    bd_.emplace_back(y);
-                    // a :- x.
-                    rule_.add(bld, std::array{a}, std::array{x}, false);
-                    //   :- x, not c.
-                    rule_.add(bld, {}, std::array{x, bld.negate(c)}, false);
-                    // y :- c.
-                    rule_.add(bld, std::array{y}, std::array{c}, false);
-                    // y :- not c.
-                    rule_.add(bld, std::array{y}, std::array{bld.negate(c)}, false);
-                    // x :- a, not not c.
-                    elems_.emplace_back(a, x, c);
-                }
-            } else {
+            auto c = prg_lit_t{0};
+            if (!conds.empty()) {
                 Util::into_vec(lits_, conds, uid_to_lit);
-                bd_.emplace_back(bld.negate(bld.clause(lits_, ClauseType::disjunctive)));
+                c = bld.clause(lits_, ClauseType::disjunctive);
+                bld.mark(c, EQType::implication);
+            }
+            if (auid != 0) {
+                assert(uid_to_lit(auid) > 0);
+                elems_.emplace_back(uid_to_lit(auid), c);
+                has_cond = has_cond || c != 0;
+            } else {
+                bd_.emplace_back(bld.negate(c));
                 bld.mark(bd_.back(), EQType::implication);
             }
         }
-        rule_.add(bld, hd_, bd_, false);
-        if (!elems_.empty()) {
+        if (!has_cond) {
             hd_.clear();
-            for (auto const &elem : elems) {
-                if (auto auid = get<1>(elem); auid != 0) {
-                    hd_.emplace_back(uid_to_lit(auid));
-                }
-            }
-            delayed_.emplace_back(std::move(hd_), std::move(elems_));
+            std::ranges::transform(elems_, std::back_inserter(hd_), [](auto const &elem) { return elem.first; });
+            rule_.add(bld, hd_, bd_, false);
+            return;
         }
+        auto yb = bld.next_lit();
+        for (auto b : bd_) {
+            if (b > 0) {
+                bld.add_edge(yb, b);
+            }
+        }
+        for (auto const &[a, c] : elems_) {
+            bld.add_edge(a, yb);
+            if (c > 0) {
+                bld.add_edge(yb, c);
+            }
+        }
+        delayed_.emplace_back(yb, bd_, elems_);
     }
 
-    //! Translate rule (*) from add() based on head cycles.
+    //! Translate the delayed disjunctions using cycle information.
+    //!
+    //! First, the body B is extended with the positive dependencies on the
+    //! conditions c_1, ..., c_k:
+    //!
+    //!   y_j :-     c_j.
+    //!   y_j :- not c_j.
+    //!   yb  :- B, y_1, ..., y_k.
+    //!
+    //! In the following, B refers to yb. Elements whose atoms are not in a
+    //! head cycle with other atoms of the disjunction are shifted. Let o_1,
+    //! ..., o_n be the options of the elements, where o_i = a_i & c_i for
+    //! conditional and o_i = a_i for unconditional elements. Then, an element
+    //! a_i : c_i is shifted into
+    //!
+    //!   a_i :- B, c_i, not o_1, ..., not o_{i-1}, not o_{i+1}, ..., not o_n.
+    //!
+    //! To keep the translation linear, the negated options are captured by a
+    //! chain of prefixes pre_i (some option before i holds) and a chain of
+    //! suffixes suf_i (some option from i holds):
+    //!
+    //!   a_i :- B, c_i, not pre_i, not suf_{i+1}.
+    //!
+    //! The elements are ordered such that atoms in a common head cycle form a
+    //! consecutive group. For such groups, a disjunction is kept:
+    //!
+    //!   x | b :- B, not pre_l, not suf_r.
+    //!   a :- x.
+    //!     :- x, not c.
+    //!   x :- a, not not c.
+    //!
+    //! Finally, the constraint below ensures that some option holds:
+    //!
+    //!   :- B, not pre_{n+1}.
     //!
     //! @param bld the base builder
     void tr(BuilderBase &bld) {
-        auto hd_counts = Util::unordered_map<size_t, size_t>{};
-        auto in_head_cycle = [&hd_counts, &bld](prg_lit_t lit) {
-            auto scc = bld.info(lit).scc;
-            return scc > 0 && hd_counts.find(scc).value() > 0;
-        };
-        auto init_head_cycle = [&hd_counts, &bld](PrgLitVec const &hd) {
-            hd_counts.clear();
-            for (auto lit : hd) {
-                if (auto scc = bld.info(lit).scc; scc > 0) {
-                    ++hd_counts[scc];
-                }
-            }
-        };
-        for (auto &[hd, elems] : delayed_) {
-            init_head_cycle(hd);
-            for (auto const &[a, x, c] : elems) {
-                bld.backend().rule({}, std::array{x, bld.negate(c)}, false);
-                if (in_head_cycle(a)) {
-                    bld.backend().rule(std::array{x}, std::array{a, bld.negate(bld.negate(c))}, false);
-                } else {
-                    bld.backend().rule({}, std::array{a, c, bld.negate(x)}, false);
-                }
-            }
+        for (auto &[yb, bd, elems] : delayed_) {
+            tr_(bld, yb, bd, elems);
         }
         delayed_.clear();
     }
 
   private:
-    using DisjVec = std::vector<std::tuple<PrgLitVec, std::vector<std::tuple<prg_lit_t, prg_lit_t, prg_lit_t>>>>;
+    //! An atom with an optional condition (0 if absent).
+    using DisjElem = std::pair<prg_lit_t, prg_lit_t>;
+    using DisjElemVec = std::vector<DisjElem>;
+    using DisjVec = std::vector<std::tuple<prg_lit_t, PrgLitVec, DisjElemVec>>;
+
+    void tr_(BuilderBase &bld, prg_lit_t yb, PrgLitVec const &bd, DisjElemVec &elems) {
+        // extend the body with dependencies on the conditions
+        bd_.assign(bd.begin(), bd.end());
+        for (auto const &[a, c] : elems) {
+            if (c > 0) {
+                auto y = bld.next_lit();
+                bld.backend().rule(std::array{y}, std::array{c}, false);
+                bld.backend().rule(std::array{y}, std::array{-c}, false);
+                bd_.emplace_back(y);
+            }
+        }
+        bld.backend().rule(std::array{yb}, bd_, false);
+        // order elements so that atoms in a common head cycle are adjacent
+        scc_counts_.clear();
+        for (auto const &[a, c] : elems) {
+            if (auto scc = bld.info(a).scc; scc > 0) {
+                ++scc_counts_[scc];
+            }
+        }
+        auto group = [&](DisjElem const &elem) -> size_t {
+            auto scc = bld.info(elem.first).scc;
+            return scc > 0 && scc_counts_.find(scc).value() > 1 ? scc : 0;
+        };
+        std::ranges::stable_sort(elems, std::less<>{}, group);
+        // compute options and the prefix and suffix chains
+        auto n = elems.size();
+        auto chain = [&bld](prg_lit_t prev, prg_lit_t opt) {
+            if (prev == 0) {
+                return opt;
+            }
+            auto lit = bld.next_lit();
+            bld.backend().rule(std::array{lit}, std::array{prev}, false);
+            bld.backend().rule(std::array{lit}, std::array{opt}, false);
+            return lit;
+        };
+        opts_.clear();
+        for (auto const &[a, c] : elems) {
+            if (c == 0) {
+                opts_.emplace_back(a);
+            } else {
+                opts_.emplace_back(bld.clause(std::array{a, c}, ClauseType::conjunctive, false));
+                bld.mark(opts_.back(), EQType::implication);
+            }
+        }
+        pre_.assign(n + 1, 0);
+        for (size_t i = 0; i < n; ++i) {
+            pre_[i + 1] = chain(pre_[i], opts_[i]);
+        }
+        suf_.assign(n + 1, 0);
+        for (size_t i = n; i > 0; --i) {
+            suf_[i - 1] = chain(suf_[i], opts_[i - 1]);
+        }
+        // some option has to hold
+        bld.backend().rule({}, std::array{yb, bld.negate(pre_[n])}, false);
+        // shift elements or groups of elements in a head cycle
+        for (size_t l = 0, r = 0; l < n; l = r) {
+            auto key = group(elems[l]);
+            for (r = l + 1; key != 0 && r < n && group(elems[r]) == key; ++r) {
+            }
+            bd_.assign(1, yb);
+            if (pre_[l] != 0) {
+                bd_.emplace_back(bld.negate(pre_[l]));
+            }
+            if (suf_[r] != 0) {
+                bd_.emplace_back(bld.negate(suf_[r]));
+            }
+            hd_.clear();
+            if (r - l == 1) {
+                auto [a, c] = elems[l];
+                hd_.emplace_back(a);
+                if (c != 0) {
+                    bd_.emplace_back(c);
+                }
+            } else {
+                for (auto const &[a, c] : std::span{elems}.subspan(l, r - l)) {
+                    if (c == 0) {
+                        hd_.emplace_back(a);
+                        continue;
+                    }
+                    auto x = bld.next_lit();
+                    auto nc = bld.negate(c);
+                    hd_.emplace_back(x);
+                    bld.backend().rule(std::array{a}, std::array{x}, false);
+                    bld.backend().rule({}, std::array{x, nc}, false);
+                    bld.backend().rule(std::array{x}, std::array{a, bld.negate(nc)}, false);
+                }
+            }
+            bld.backend().rule(hd_, bd_, false);
+        }
+    }
 
     DisjVec delayed_;
     BuilderRule rule_;
-    std::vector<std::tuple<prg_lit_t, prg_lit_t, prg_lit_t>> elems_;
+    DisjElemVec elems_;
+    Util::unordered_map<size_t, size_t> scc_counts_;
+    PrgLitVec opts_;
+    PrgLitVec pre_;
+    PrgLitVec suf_;
     PrgLitVec lits_;
     PrgLitVec hd_;
     PrgLitVec bd_;
