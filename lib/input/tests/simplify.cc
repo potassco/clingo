@@ -86,6 +86,8 @@ TEST_CASE("simplify_unary") {
     // numeric
     REQUIRE(simplify_term("-1") == "-1, U");
     REQUIRE(simplify_term("-X+1") == "-1*X+1, U");
+    REQUIRE(simplify_term("~X+1") == "<unchanged>, U");
+    REQUIRE(simplify_term("2*~X") == "<unchanged>, U");
     REQUIRE(simplify_term("|-1|") == "1, U");
     // any
     REQUIRE(simplify_term("-X") == "<unchanged>, U");

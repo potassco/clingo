@@ -253,42 +253,25 @@ class ResultAsTerm {
     Term const *term_;
 };
 
-//! Convert terms of form V and -V where V is a variable to linear terms.
-class VarToLinear {
-  public:
-    explicit VarToLinear(Term const &term) : term_{&term} {}
-
-    //! Handle remaining term results.
-    auto operator()(auto res) const -> TermResult { return res; }
-
-    //! Handle unchanged results.
-    auto operator()(TermResultUnchanged res) const -> TermResult {
-        if (std::holds_alternative<TermVariable>(*term_)) {
-            return TermResultLinear{*term_, Number(1), Number(0)};
-        }
-        auto const *term_unary = std::get_if<TermUnary>(term_);
-        if (term_unary != nullptr && std::holds_alternative<TermVariable>(*term_unary->rhs())) {
-            return TermResultLinear{term_unary->rhs(), Number(-1), Number(0)};
-        }
+//! Convert results for terms of form V and -V where V is a variable to linear results.
+//!
+//! The given term is the original term used for unchanged results.
+[[nodiscard]] auto var_to_linear(Term const &term, TermResult res) -> TermResult {
+    auto const *cur = &term;
+    if (auto const *changed = std::get_if<TermResultChanged>(&res); changed != nullptr) {
+        cur = &changed->term;
+    } else if (!std::holds_alternative<TermResultUnchanged>(res)) {
         return res;
     }
-
-    //! Handle changed results.
-    auto operator()(TermResultChanged res) const -> TermResult {
-        if (std::holds_alternative<TermVariable>(res.term)) {
-            return TermResultLinear{std::move(res.term), Number(1), Number(0)};
-        }
-        auto const *term_unary = std::get_if<TermUnary>(&res.term);
-        if (term_unary != nullptr && std::holds_alternative<TermVariable>(*term_unary->rhs())) {
-            return TermResultLinear{term_unary->rhs(), Number(-1), Number(0)};
-        }
-        return res;
+    if (is_variable(*cur)) {
+        return TermResultLinear{*cur, Number(1), Number(0)};
     }
-
-  private:
-    //! The original term.
-    Term const *term_;
-};
+    if (auto const *unary = std::get_if<TermUnary>(cur);
+        unary != nullptr && unary->op() == UnaryOperator::minus && is_variable(*unary->rhs())) {
+        return TermResultLinear{unary->rhs(), Number(-1), Number(0)};
+    }
+    return res;
+}
 
 //! Result indicating a changed tuple.
 using TupleResultChanged = std::vector<std::variant<Projection, Symbol, Term>>;
@@ -778,8 +761,8 @@ class SimplifyTerm {
         }
         flags &= ~SimplifyTermFlags::preserve_toplevel;
 
-        auto res_lhs = std::visit(VarToLinear{term.lhs()}, (*this)(*term.lhs(), flags));
-        auto res_rhs = std::visit(VarToLinear{term.rhs()}, (*this)(*term.rhs(), flags));
+        auto res_lhs = var_to_linear(*term.lhs(), (*this)(*term.lhs(), flags));
+        auto res_rhs = var_to_linear(*term.rhs(), (*this)(*term.rhs(), flags));
         if (!is_numeric(res_lhs) || !is_numeric(res_rhs)) {
             return undefined();
         }
