@@ -131,6 +131,18 @@ TEST_CASE("evaluate_const") {
         REQUIRE(map.at(ch.store().string_ref("c")).second == ff);
     }
 
+    SECTION("format strings") {
+        stms.emplace_back(ch.const_def("#const a = 1."));
+        stms.emplace_back(ch.const_def("#const b = f\"x{a}|{a+1:>3}\"."));
+        stms.emplace_back(ch.const_def("#const c = f\"{f(a)[1]}\"."));
+        ConstMap map;
+        evaluate_const(ch.logger(), ch.store(), stms, map);
+        REQUIRE(map.at(ch.store().string_ref("b")).second == SymbolStore::str_ref(ch.store().string_ref("x1|  2")));
+        REQUIRE(!map.contains(ch.store().string_ref("c")));
+        REQUIRE(ch.messages().size() == 1);
+        REQUIRE(ch.messages().front().second.find("operation undefined") != std::string::npos);
+    }
+
     SECTION("symbol arguments") {
         // NOTE: f(a,b) is parsed as a symbol whose arguments are replaced
         auto f12 = ch.store().fun_ref(ch.store().string_ref("f"),

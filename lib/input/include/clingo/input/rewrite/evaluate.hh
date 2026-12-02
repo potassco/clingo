@@ -4,6 +4,7 @@
 #include <clingo/input/statement.hh>
 #include <clingo/input/term.hh>
 
+#include <clingo/core/fstring.hh>
 #include <clingo/core/logger.hh>
 #include <clingo/core/symbol.hh>
 
@@ -14,10 +15,28 @@ namespace CppClingo::Input {
 //! @addtogroup input_evaluate
 //! @{
 
-//! Evaluate a format string without fields.
+//! Evaluate a format string.
 //!
-//! Note that this fails if the format string contains fields.
-[[nodiscard]] auto evaluate(SymbolStore &store, TermFormatString const &term) -> std::optional<Symbol>;
+//! The given function evaluates the terms of the fields to symbols. The
+//! evaluation fails if one of these evaluations fails or a symbol cannot be
+//! formatted according to the specification of its field.
+template <class F>
+[[nodiscard]] auto evaluate_format(SymbolStore &store, TermFormatString const &term, F &&eval)
+    -> std::optional<Symbol> {
+    auto buf = FormatBuffer{};
+    for (auto const &field : term.elems()) {
+        if (auto const *lit = std::get_if<FormatFieldLiteral>(&field); lit != nullptr) {
+            buf.append(lit->value().view());
+            continue;
+        }
+        auto const &expr = std::get<FormatFieldExpression>(field);
+        auto val = std::invoke(eval, *expr.lhs());
+        if (!val.has_value() || !buf.append(*val, expr.rhs())) {
+            return std::nullopt;
+        }
+    }
+    return SymbolStore::str_ref(store.string_ref(buf.view()));
+}
 //! Evaluate the unary operator.
 [[nodiscard]] auto evaluate(SymbolStore &store, UnaryOperator op, Symbol rhs) -> std::optional<Symbol>;
 //! Evaluate the binary operator.

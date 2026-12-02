@@ -186,7 +186,9 @@ class IsFact {
 
     auto operator()(TermSymbol const &term) const -> std::optional<Symbol> { return term.value(); }
 
-    auto operator()(TermFormatString const &term) const -> std::optional<Symbol> { return evaluate(*store_, term); }
+    auto operator()(TermFormatString const &term) const -> std::optional<Symbol> {
+        return evaluate_format(*store_, term, *this);
+    }
 
     auto operator()(ArgumentTuple const &tuple) const -> std::optional<SymbolVec> {
         SymbolVec res;

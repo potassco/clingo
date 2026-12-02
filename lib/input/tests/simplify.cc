@@ -382,7 +382,13 @@ TEST_CASE("simplify_fstring") {
     REQUIRE(simplify_statement(":- p(X,f\"{X}\").") == " :- p(X,__A_0); __A_0=f\"{X}\"., U");
     REQUIRE(simplify_statement(":- p(X,Y); Y=f\"{X}\".") == "<unchanged>, U");
     REQUIRE(simplify_term("f\"abc\"") == "\"abc\", U");
-    REQUIRE(simplify_term(R"(f"{1+3}")") == R"(f"{4}", U)");
+    REQUIRE(simplify_term(R"(f"{1+3}")") == R"("4", U)");
+    REQUIRE(simplify_term(R"(f"<{1+3:>3}|{f(a,b)[1]:x>2}>")") == R"("<  4|xb>", U)");
+    REQUIRE(simplify_term(R"(f"{f(a)[1]}")") == "<unchanged>, F");
+    // several changed fields
+    REQUIRE(simplify_statement(R"(:- p(X), q(f"{X*1}{1+1}{X*1}").)") ==
+            R"( :- p(X); q(__A_0); __A_0=f"{X}{2}{X}"., U)");
+    REQUIRE(simplify_term(R"(f"{X}{1+3}")") == R"(f"{X}{4}", U)");
 }
 
 TEST_CASE("simplify_relation") {

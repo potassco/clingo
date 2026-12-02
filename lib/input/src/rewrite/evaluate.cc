@@ -126,7 +126,21 @@ class Evaluate {
 
     auto operator()(Term const &term) const -> std::optional<Symbol> { return std::visit(*this, term); }
 
-    auto operator()(TermFormatString const &term) const -> std::optional<Symbol> { return evaluate(*store_, term); }
+    auto operator()(TermFormatString const &term) const -> std::optional<Symbol> {
+        auto failed = false;
+        auto res = evaluate_format(*store_, term, [this, &failed](Term const &field) {
+            auto val = (*this)(field);
+            failed = failed || !val.has_value();
+            return val;
+        });
+        // NOTE: failures of the fields have already been reported
+        if (!res.has_value() && !failed) {
+            CLINGO_REPORT_LOC(*log_, info_operation_undefined, location(term)) << "operation undefined:\n"
+                                                                               << "  " << term << "\n"
+                                                                               << ErrorContext{root_};
+        }
+        return res;
+    }
 
     auto operator()([[maybe_unused]] Projection const &pro) const -> std::optional<Symbol> { return std::nullopt; }
 
@@ -264,18 +278,6 @@ class Evaluate {
 }
 
 } // namespace
-
-auto evaluate(SymbolStore &store, TermFormatString const &term) -> std::optional<Symbol> {
-    auto res = std::string{};
-    for (auto const &field : term.elems()) {
-        auto const *lit = std::get_if<FormatFieldLiteral>(&field);
-        if (lit == nullptr) {
-            return std::nullopt;
-        }
-        res += lit->value().view();
-    }
-    return SymbolStore::str_ref(store.string_ref(res));
-}
 
 auto evaluate(SymbolStore &store, UnaryOperator op, Symbol rhs) -> std::optional<Symbol> {
     if (op == UnaryOperator::minus) {
