@@ -51,7 +51,8 @@ class ProjectionMap {
 //! Project variables according to given projection mode and scope.
 //!
 //! Some literal occurrences cannot be projected preserving equivalence.
-//! For example, variables in nonmonotone aggregates are only projected in classical scope.
+//! For example, variables in nonmonotone aggregates are only projected in
+//! classical scope, that is, in bodies of rules whose heads derive no atoms.
 [[nodiscard]] auto project(BdLit const &lit, ProjectionMap project, bool in_classical_scope) -> std::optional<BdLit>;
 
 //! Project variables according to given projection mode.

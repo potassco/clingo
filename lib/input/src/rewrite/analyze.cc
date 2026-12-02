@@ -143,30 +143,28 @@ struct IsAtom {
     }
 };
 
-struct IsClassical {
+struct DerivesAtoms {
     auto operator()(HdLit const &lit) const -> bool { return std::visit(*this, lit); }
 
-    auto operator()(HdLitSimple const &lit) const -> bool { return !is_atom(lit.lit()); }
+    auto operator()(HdLitSimple const &lit) const -> bool { return is_atom(lit.lit()); }
 
     auto operator()(HdLitDisjunction const &lit) const -> bool {
-        return std::ranges::all_of(lit.elems(), [](auto const &elem) {
-            return std::visit(
-                []<class T>(T const &lit) {
-                    if constexpr (std::is_same_v<T, Lit>) {
-                        return !is_atom(lit);
-                    }
-                    if constexpr (std::is_same_v<T, CondLit>) {
-                        return !is_atom(lit.lit());
-                    }
-                },
-                elem);
+        return std::ranges::any_of(lit.elems(), [](auto const &elem) {
+            auto const *clit = std::get_if<CondLit>(&elem);
+            return is_atom(clit != nullptr ? clit->lit() : std::get<Lit>(elem));
         });
     }
 
-    template <class T> auto operator()([[maybe_unused]] T const &lit) const -> bool {
-        static_assert(Util::is_among<T, HdLitAggregate, HdLitSetAggregate, HdLitTheoryAtom>);
-        return true;
+    auto operator()(HdLitAggregate const &lit) const -> bool {
+        return std::ranges::any_of(lit.elems(), [](auto const &elem) { return is_atom(elem.lit()); });
     }
+
+    auto operator()(HdLitSetAggregate const &lit) const -> bool {
+        return std::ranges::any_of(lit.elems(), [](auto const &elem) { return is_atom(elem.lit()); });
+    }
+
+    // NOTE: there are no cycles through theory atoms
+    auto operator()([[maybe_unused]] HdLitTheoryAtom const &lit) const -> bool { return false; }
 };
 
 //! The IsFact checks if a given term can be represented as a symbol.
@@ -460,8 +458,8 @@ auto is_test(BdLit const &lit) -> bool {
     return IsTest{}(lit);
 }
 
-auto is_classical(HdLit const &lit) -> bool {
-    return IsClassical{}(lit);
+auto derives_atoms(HdLit const &lit) -> bool {
+    return DerivesAtoms{}(lit);
 }
 
 auto is_fact(SymbolStore &store, StmRule const &rule) -> std::optional<Symbol> {

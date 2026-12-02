@@ -55,6 +55,17 @@ TEST_CASE("project_statement_body") {
             "h :- 1 < #count { X: p(X), q(X,*) } < 2.");
     REQUIRE(project_statement("h :- 1 < #sum+ { X: p(X), q(X,Y) } < 2.") == "h :- 1 < #sum+ { X: p(X), q(X,*) } < 2.");
     REQUIRE(project_statement("h :- 1 < #sum { X: p(X), q(X,Y) } < 2.") == "h :- 1 < #sum { X: p(X), q(X,Y) } < 2.");
+    // heads deriving atoms, including choices, prevent projection in nonmonotone aggregates
+    REQUIRE(project_statement("{ h } :- #count { X: p(X), q(X,Y) } != 5.") ==
+            "{ h } :- #count { X: p(X), q(X,Y) } != 5.");
+    REQUIRE(project_statement("h | #false :- #count { X: p(X), q(X,Y) } != 5.") ==
+            "h; #false :- #count { X: p(X), q(X,Y) } != 5.");
+    REQUIRE(project_statement("1 < 2 | #false :- #count { X: p(X), q(X,Y) } != 5.") ==
+            "1<2; #false :- #count { X: p(X), q(X,*) } != 5.");
+    REQUIRE(project_statement("{ 1 < 2 } :- #count { X: p(X), q(X,Y) } != 5.") ==
+            "{ 1<2 } :- #count { X: p(X), q(X,*) } != 5.");
+    REQUIRE(project_statement("&h { } :- #count { X: p(X), q(X,Y) } != 5.") ==
+            "&h :- #count { X: p(X), q(X,*) } != 5.");
     // theory
     REQUIRE(project_statement(":- &p { X: p(X), q(X,Y) } != 5.") == " :- &p { X: p(X), q(X,Y) } != 5.");
     REQUIRE(project_statement(":- not &p { X: p(X), q(X,Y) } != 5.") == " :- not &p { X: p(X), q(X,Y) } != 5.");

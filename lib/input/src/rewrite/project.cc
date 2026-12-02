@@ -218,7 +218,8 @@ class Project final : public Transformer {
                 return std::nullopt;
             }
         }
-        bool in_classical_scope = is_classical(stm.head());
+        // NOTE: bodies of rules whose heads derive no atoms cannot be part of positive cycles
+        bool in_classical_scope = !derives_atoms(stm.head());
         auto sub_project = Project{project_, in_classical_scope};
         // Note that it would be nicest to be able to have two different
         // translators for head and body because the scope setting would

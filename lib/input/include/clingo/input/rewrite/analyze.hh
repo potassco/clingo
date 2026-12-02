@@ -140,13 +140,15 @@ auto check_linear(Term const &term) -> std::optional<LinearTerm>;
 //! because `X>10` is classified as a test.
 [[nodiscard]] auto is_test(BdLit const &lit) -> bool;
 
-//! Check if the literal is classical.
+//! Check if the head literal can derive atoms.
 //!
-//! This function is used to enable additional projection in rule bodies
-//! whenever it can be statically determined that the head does not derive anything.
-//!
-//! Note that this function could also be extended to aggregates that do not derive atoms.
-[[nodiscard]] auto is_classical(HdLit const &lit) -> bool;
+//! This is the case if an atom occurs strictly positively, that is, if a
+//! positive occurrence can remain in the reduct. For example, the choice
+//! `{a}` corresponds to `a | not a` and keeps `a` when reducing with a set
+//! containing `a`. Theory atoms derive no atoms because there are no cycles
+//! through them. Rule bodies whose heads derive no atoms cannot be part of
+//! positive cycles, which enables additional projection.
+[[nodiscard]] auto derives_atoms(HdLit const &lit) -> bool;
 
 //! Check if a rule is a fact.
 //!
