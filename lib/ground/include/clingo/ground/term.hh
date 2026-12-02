@@ -246,8 +246,7 @@ class TermFormatString : public Term {
     [[nodiscard]] auto do_compare_to(Term const &other) const -> std::strong_ordering override;
 
     FormatFieldVec elems_;
-    mutable Util::OutputBuffer buf_;
-    mutable Util::OutputBuffer tmp_;
+    mutable FormatBuffer fmt_;
 };
 
 //! A term capturing a variable.

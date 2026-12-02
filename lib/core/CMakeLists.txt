@@ -27,6 +27,7 @@ set(source
 # [[[test: tests
 set(ide_test_group "Test Files")
 set(test-group
+    "tests/fstring.cc"
     "tests/number.cc"
     "tests/symbol.cc")
 source_group("${ide_test_group}" FILES ${test-group})

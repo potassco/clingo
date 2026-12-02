@@ -42,15 +42,15 @@ struct FormatSpec {
 
     //! Enumeration of grouping options.
     enum class Grouping : uint8_t {
-        none,       //! Do not use thousands separator (default).
-        comma,      //! Use comma as thousands separator.
-        underscore, //! Use underscore as thousands separator.
+        none,       //!< Do not use thousands separator (default).
+        comma,      //!< Use comma as thousands separator.
+        underscore, //!< Use underscore as thousands separator.
     };
 
     //! Enumeration of type options.
     enum class Type : uint8_t {
         character, //!< Output the character with the given integer code.
-        binary,    //!< OUtput an integer in binary format.
+        binary,    //!< Output an integer in binary format.
         octal,     //!< Output an integer in octal format.
         decimal,   //!< Output an integer in decimal format.
         hex_lower, //!< Output an integer in hexadecimal format with lower-case letters.
@@ -63,18 +63,19 @@ struct FormatSpec {
     FormatSpec() = default;
     //! Parse a format specification from a string.
     //!
-    //! A format specification has the following syntax:
+    //! The string is the part of a field following its variable and has the
+    //! following syntax:
     //!
     //! @code
-    //! spec     ::= variable(accessor*)[[fill]align][sign]["#"]"][width][grouping][type]
-    //! variable ::= <clingo variable>
-    //! accessor ::= "." <clingo identifier> | "[" <unsigned number> "]"
-    //! fill     ::= <any character>
-    //! align    ::= "<" | ">" | "=" | "^"
-    //! sign     ::= "+" | "-" | " "
-    //! width    ::= <unsigned number>
-    //! grouping ::= "," | "_"
-    //! type     ::= "b" | "c" | "d" | "o" | "x" | "X" | "n" | "s"
+    //! spec       ::= accessor* ["!" conversion] [":" [[fill] align] [sign] ["#"] [width] [grouping] [type]]
+    //! accessor   ::= "." <lower-case letters or underscores> | "[" <unsigned number> "]"
+    //! conversion ::= "s" | "r"
+    //! fill       ::= <printable ASCII character>
+    //! align      ::= "<" | ">" | "=" | "^"
+    //! sign       ::= "+" | "-" | " "
+    //! width      ::= <unsigned number>
+    //! grouping   ::= "," | "_"
+    //! type       ::= "b" | "c" | "d" | "o" | "x" | "X" | "n" | "s"
     //! @endcode
     [[nodiscard]] static auto build(SymbolStore &store, std::string_view str) -> std::optional<FormatSpec>;
 
@@ -94,7 +95,7 @@ struct FormatSpec {
 
     //! The vector of accessors.
     //!
-    //! One can for exmaples use `[0].name` to refer to `g` in the term
+    //! One can for example use `[0].name` to refer to `g` in the term
     //! `f(g(1),2)`.
     std::vector<std::variant<SharedString, size_t>> accessors;
     //! The width of the field.
@@ -113,6 +114,30 @@ struct FormatSpec {
     Sign sign = Sign::minus;
     //! Whether to use the alternate form.
     bool alternate_form = false;
+};
+
+//! A buffer to build strings from format string fields.
+//!
+//! The buffer keeps its memory between uses to avoid allocations when
+//! formatting repeatedly.
+class FormatBuffer {
+  public:
+    //! Clear the buffer.
+    void reset() { buf_.reset(); }
+    //! Append a string as is.
+    void append(std::string_view str) { buf_.append(str); }
+    //! Apply the accessors of the specification to the symbol and append the
+    //! result formatted according to the specification.
+    //!
+    //! Returns false if an accessor does not apply to the symbol or a number
+    //! is not a valid character code.
+    [[nodiscard]] auto append(Symbol sym, FormatSpec const &spec) -> bool;
+    //! Get the string built so far.
+    [[nodiscard]] auto view() const -> std::string_view { return buf_.view(); }
+
+  private:
+    Util::OutputBuffer buf_;
+    Util::OutputBuffer tmp_;
 };
 
 //! @}
