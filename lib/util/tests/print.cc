@@ -46,6 +46,10 @@ TEST_CASE("output buffer", "[base]") {
         out << p_fill(3, '-') << p_quoted("a\"b\n") << p_range(std::vector<int>{1, 2, 3});
         REQUIRE(out.view() == R"(---"a\"b\n"1,2,3)");
     }
+    SECTION("quote control characters") {
+        out << p_quoted(std::string_view{"a\0b\x1f\x7f\u00e4", 7}) << p_quoted("{\x01}", true);
+        REQUIRE(out.view() == R"("a\u{0}b\u{1f}\u{7f}ä"{{\u{1}}})");
+    }
 }
 
 TEST_CASE("output stream", "[base]") {

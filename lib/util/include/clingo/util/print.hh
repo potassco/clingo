@@ -365,6 +365,14 @@ struct PrintQuoted {
                 out << "\\r";
             } else if (c == '"') {
                 out << "\\\"";
+            } else if (auto u = static_cast<unsigned char>(c); u < 0x20 || u == 0x7F) { // NOLINT
+                // NOTE: other control characters are escaped to keep the output readable and parsable
+                constexpr auto digits = std::string_view{"0123456789abcdef"};
+                out << "\\u{";
+                if (u >= 0x10) { // NOLINT
+                    out << digits[u >> 4U];
+                }
+                out << digits[u & 0xFU] << '}'; // NOLINT
             } else {
                 out << c;
             }
