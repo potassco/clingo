@@ -18,29 +18,19 @@ namespace CppClingo::Input {
 //! @addtogroup input_analyze
 //! @{
 
-//! Enumeration for Term::check_type().
-enum class TermCheckType : uint8_t {
-    atom,              //!< Check if term is an atom.
-    sig,               //!< Check if term is a signature.
-    identifier,        //!< Check if term is an identifier.
-    signed_identifier, //!< Check if term is a signed identifier.
-    pos_number,        //!< Check if term is a positive number.
-};
-
-//! Extract additional information while checking the type of a term.
+//! Check if the function term is an identifier.
 //!
-//! @see Term::check_type()
-struct CheckTypeResult {
-    //! Whether the term is signed.
-    bool has_sign = false;
-    //! The number represented by the term.
-    Number const *pos_number = nullptr;
-    //! The identifier represented by the term.
-    String identifier;
-};
+//! Identifiers are non-external functions without arguments like `c`.
+[[nodiscard]] auto is_identifier(TermFunction const &term) -> bool;
 
-//! Query information about the structure of the given term.
-[[nodiscard]] auto check_type(Term const &term, TermCheckType type, CheckTypeResult *res = nullptr) -> bool;
+//! Check if the term is an identifier or a symbol representing one.
+[[nodiscard]] auto is_identifier(Term const &term) -> bool;
+
+//! Check if the term is a possibly classically negated identifier like `-c`.
+[[nodiscard]] auto is_signed_identifier(Term const &term) -> bool;
+
+//! Check if the term has form `name/arity` or `-name/arity`.
+[[nodiscard]] auto is_signature(Term const &term) -> bool;
 
 //! Helper to access elements of linear terms.
 class LinearTerm {
@@ -120,7 +110,13 @@ auto check_linear(Term const &term) -> std::optional<LinearTerm>;
 }
 
 //! Check whether the term can represent an atom.
+//!
+//! Atoms are non-external functions or function symbols possibly preceded by
+//! a classical negation.
 [[nodiscard]] auto is_atom(Term const &term) -> bool;
+
+//! See is_atom().
+[[nodiscard]] auto is_atom(TermUnary const &term) -> bool;
 
 //! Check whether the literal is an atom.
 //!
@@ -136,14 +132,6 @@ auto check_linear(Term const &term) -> std::optional<LinearTerm>;
 //!
 //! This extends the test to conjunctions with exactly one element corresponding to an atom.
 [[nodiscard]] auto is_atom(BdLit const &lit) -> bool;
-
-//! Check if a literal is a boolean constant.
-[[nodiscard]] inline auto is_boolean(Lit const &lit) -> std::optional<bool> {
-    if (auto const *lb = std::get_if<LitBool>(&lit); lb != nullptr) {
-        return lb->value() == (lb->sign() != Sign::once);
-    }
-    return std::nullopt;
-}
 
 //! Check if the literal is a test.
 //!

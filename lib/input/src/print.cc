@@ -493,7 +493,7 @@ template <class O> class Print {
                 if constexpr (std::is_same_v<T, HdLitDisjunction>) {
                     return head.elems().empty();
                 } else if constexpr (std::is_same_v<T, HdLitSimple>) {
-                    auto val = is_boolean(head.lit());
+                    auto val = is_fixed(head.lit());
                     return val && !*val;
                 }
                 return false;
@@ -620,7 +620,7 @@ template <class O> class Print {
     void operator()(StmShow const &stm) const {
         char const *lp = "";
         char const *rp = "";
-        if (check_type(stm.term(), TermCheckType::sig, nullptr)) {
+        if (is_signature(stm.term())) {
             lp = "(";
             rp = ")";
         }

@@ -182,11 +182,10 @@ void TheoryAtomParser::add_theory(Logger &log, StmTheory const &stm) {
 template <bool has_sign>
 auto TheoryAtomParser::parse(Logger &log, TheoryAtom<has_sign> const &atom, [[maybe_unused]] bool fact) const
     -> std::optional<TheoryAtom<has_sign>> {
+    // NOTE: the syntax check ensures that theory atoms have valid names
     // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
     auto [name, arity, sign] = signature(atom.name()).value();
-    if (sign) {
-        throw std::runtime_error("invalid theory atom");
-    }
+    assert(!sign);
     auto it = atom_table_.find(std::pair{name, arity});
     if (it == atom_table_.end()) {
         CLINGO_REPORT_LOC(log, error, atom.loc()) << "atom definition not found `" << name << "/" << arity << "`";

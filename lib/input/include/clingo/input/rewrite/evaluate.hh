@@ -14,6 +14,10 @@ namespace CppClingo::Input {
 //! @addtogroup input_evaluate
 //! @{
 
+//! Evaluate a format string without fields.
+//!
+//! Note that this fails if the format string contains fields.
+[[nodiscard]] auto evaluate(SymbolStore &store, TermFormatString const &term) -> std::optional<Symbol>;
 //! Evaluate the unary operator.
 [[nodiscard]] auto evaluate(SymbolStore &store, UnaryOperator op, Symbol rhs) -> std::optional<Symbol>;
 //! Evaluate the binary operator.

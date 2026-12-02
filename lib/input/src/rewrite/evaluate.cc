@@ -1,28 +1,18 @@
 #include <clingo/input/print.hh>
 
+#include <clingo/input/rewrite/analyze.hh>
 #include <clingo/input/rewrite/evaluate.hh>
 
 #include <clingo/core/logger.hh>
 
-#include <clingo/util/algorithm.hh>
 #include <clingo/util/graph.hh>
-#include <clingo/util/type_traits.hh>
+#include <clingo/util/result.hh>
+
+#include <algorithm>
 
 namespace CppClingo::Input {
 
 namespace {
-
-struct StateDep {
-    explicit StateDep(StmConst stm) : stm{std::move(stm)} {}
-    //! The const directive at hand.
-    StmConst stm;
-    //! The constants that depend on this directive.
-    std::vector<String> rev;
-    //! The number of constants this directive depends on.
-    size_t dep = 0;
-    //! A generation counter to ensure that values are only inserted once into rev.
-    size_t gen = 0;
-};
 
 class BuildDep {
   public:
@@ -40,11 +30,9 @@ class BuildDep {
 
     void operator()([[maybe_unused]] Projection const &pro) const {}
 
-    void operator()(Argument const &elem) const { std::visit(*this, elem); };
+    void operator()(Argument const &elem) const { std::visit(*this, elem); }
 
-    void operator()(ArgumentTuple const &tuple) const {
-        std::for_each(tuple.elems().begin(), tuple.elems().end(), *this);
-    }
+    void operator()(ArgumentTuple const &tuple) const { std::ranges::for_each(tuple.elems(), *this); }
 
     void operator()([[maybe_unused]] TermVariable const &term) const {}
 
@@ -56,16 +44,16 @@ class BuildDep {
 
     void operator()(TupleElement const &elem) const { std::visit(*this, elem); }
 
-    void operator()(TermTuple const &term) const { std::for_each(term.pool().begin(), term.pool().end(), *this); }
+    void operator()(TermTuple const &term) const { std::ranges::for_each(term.pool(), *this); }
 
     void operator()(TermFunction const &term) const {
-        if (!term.external() && term.pool().size() == 1 && term.pool().front().elems().empty()) {
+        if (is_identifier(term)) {
             add_(term.name());
         }
-        std::for_each(term.pool().begin(), term.pool().end(), *this);
+        std::ranges::for_each(term.pool(), *this);
     }
 
-    void operator()(TermAbs const &term) const { std::for_each(term.pool().begin(), term.pool().end(), *this); }
+    void operator()(TermAbs const &term) const { std::ranges::for_each(term.pool(), *this); }
 
     void operator()(TermUnary const &term) const { operator()(*term.rhs()); }
 
@@ -101,110 +89,48 @@ class Evaluate {
 
     // symbols
 
-    [[nodiscard]] auto eval_args_(SymbolSpan args) const -> std::variant<bool, std::vector<Symbol>> {
-        std::optional<std::vector<Symbol>> ret;
-        size_t n = 0;
-        for (auto sym : args) {
-            auto arg_eval = operator()(sym);
-            if (!arg_eval.has_value()) {
-                return false;
-            }
-            if (arg_eval != sym) {
-                ret = Util::copy_prefix(args, n);
-            }
-            if (ret.has_value()) {
-                ret->emplace_back(arg_eval.value());
-            }
-            ++n;
-        }
-        if (ret.has_value()) {
-            return std::move(ret).value();
-        }
-        return true;
-    }
-
     auto operator()(Symbol sym) const -> std::optional<Symbol> {
-        switch (sym.type()) {
-            case SymbolType::inf:
-            case SymbolType::sup:
-            case SymbolType::string:
-            case SymbolType::number: {
-                break;
-            }
-            case SymbolType::function: {
-                auto args = sym.args();
-                if (args.empty()) {
-                    auto it = map_->find(sym.name());
-                    if (it == map_->end()) {
-                        return sym;
-                    }
-                    auto [type, rep] = it->second;
-                    if (sym.has_sign()) {
-                        return evaluate(*store_, UnaryOperator::minus, *rep);
-                    }
-                    return *rep;
-                }
-                return std::visit(
-                    [this, sym]<class T>(T res) -> std::optional<Symbol> {
-                        if constexpr (std::is_same_v<T, bool>) {
-                            if (res) {
-                                return sym;
-                            }
-                            return std::nullopt;
-                        }
-                        if constexpr (std::is_same_v<T, std::vector<Symbol>>) {
-                            return store_->fun_ref(sym.name(), res, sym.has_sign());
-                        }
-                    },
-                    eval_args_(args));
-            }
-            case SymbolType::tuple: {
-                return std::visit(
-                    [this, sym]<class T>(T res) -> std::optional<Symbol> {
-                        if constexpr (std::is_same_v<T, bool>) {
-                            if (res) {
-                                return sym;
-                            }
-                            return std::nullopt;
-                        }
-                        if constexpr (std::is_same_v<T, std::vector<Symbol>>) {
-                            return store_->tup_ref(res);
-                        }
-                    },
-                    eval_args_(sym.args()));
-            }
+        if (sym.type() != SymbolType::function && sym.type() != SymbolType::tuple) {
+            return sym;
         }
-        return sym;
+        auto args = sym.args();
+        if (sym.type() == SymbolType::function && args.empty()) {
+            auto it = map_->find(sym.name());
+            if (it == map_->end()) {
+                return sym;
+            }
+            auto const &rep = *it->second.second;
+            if (sym.has_sign()) {
+                return evaluate(*store_, UnaryOperator::minus, rep);
+            }
+            return rep;
+        }
+        auto res = Util::ResultVec{args};
+        for (auto arg : args) {
+            auto arg_eval = operator()(arg);
+            if (!arg_eval.has_value()) {
+                return std::nullopt;
+            }
+            res.update(*arg_eval != arg ? arg_eval : std::nullopt);
+        }
+        if (!res.has_value()) {
+            return sym;
+        }
+        if (sym.type() == SymbolType::tuple) {
+            return store_->tup_ref(std::move(res).value());
+        }
+        return store_->fun_ref(sym.name(), std::move(res).value(), sym.has_sign());
     }
 
     // term
 
     auto operator()(Term const &term) const -> std::optional<Symbol> { return std::visit(*this, term); }
 
-    auto operator()(TermFormatString const &term) const -> std::optional<Symbol> {
-        auto res = std::string{};
-        for (auto const &field : term.elems()) {
-            if (!std::visit(
-                    [&res]<class T>(T const &x) {
-                        if constexpr (Util::is_among<T, FormatFieldLiteral>) {
-                            res += x.value().view();
-                            return true;
-                        } else if constexpr (std::is_same_v<T, FormatFieldExpression>) {
-                            return false;
-                        } else {
-                            static_assert(Util::is_among<T, void>);
-                        }
-                    },
-                    field)) {
-                return std::nullopt;
-            }
-        }
-        return SymbolStore::str_ref(store_->string_ref(res));
-    }
+    auto operator()(TermFormatString const &term) const -> std::optional<Symbol> { return evaluate(*store_, term); }
 
     auto operator()([[maybe_unused]] Projection const &pro) const -> std::optional<Symbol> { return std::nullopt; }
 
-    auto operator()(Argument const &elem) const -> std::optional<Symbol> { return std::visit(*this, elem); };
+    auto operator()(Argument const &elem) const -> std::optional<Symbol> { return std::visit(*this, elem); }
 
     [[nodiscard]] auto eval_(ArgumentTuple const &tuple) const -> std::optional<std::vector<Symbol>> {
         std::vector<Symbol> args;
@@ -242,7 +168,7 @@ class Evaluate {
         if (term.pool().size() != 1 || term.external()) {
             return std::nullopt;
         }
-        if (term.pool().front().elems().empty()) {
+        if (is_identifier(term)) {
             if (auto it = map_->find(term.name()); it != map_->end()) {
                 return *it->second.second;
             }
@@ -273,18 +199,13 @@ class Evaluate {
         if (!val.has_value()) {
             return std::nullopt;
         }
-        if (val->type() == SymbolType::number) {
-            val = store_->num_ref(abs(val->num()));
-        } else {
-            val = std::nullopt;
-        }
-        if (!val.has_value()) {
+        if (val->type() != SymbolType::number) {
             CLINGO_REPORT_LOC(*log_, info_operation_undefined, location(term)) << "operation undefined:\n"
-                                                                               << "  |" << term << "|\n"
+                                                                               << "  |" << *val << "|\n"
                                                                                << ErrorContext{root_};
             return std::nullopt;
         }
-        return val;
+        return store_->num_ref(abs(val->num()));
     }
 
     auto operator()(TermUnary const &term) const -> std::optional<Symbol> {
@@ -343,6 +264,18 @@ class Evaluate {
 }
 
 } // namespace
+
+auto evaluate(SymbolStore &store, TermFormatString const &term) -> std::optional<Symbol> {
+    auto res = std::string{};
+    for (auto const &field : term.elems()) {
+        auto const *lit = std::get_if<FormatFieldLiteral>(&field);
+        if (lit == nullptr) {
+            return std::nullopt;
+        }
+        res += lit->value().view();
+    }
+    return SymbolStore::str_ref(store.string_ref(res));
+}
 
 auto evaluate(SymbolStore &store, UnaryOperator op, Symbol rhs) -> std::optional<Symbol> {
     if (op == UnaryOperator::minus) {
@@ -411,11 +344,11 @@ void evaluate_const(Logger &log, SymbolStore &store, std::vector<StmConst> const
     Util::ordered_map<String, size_t> map;
     size_t id_stm = 0;
     for (auto const &stm_a : stms) {
-        auto res = map.try_emplace(stm_a.name(), id_stm);
-        if (!res.second) {
-            auto const &stm_b = stms[res.first->second];
+        auto [it, ins] = map.try_emplace(stm_a.name(), id_stm);
+        if (!ins) {
+            auto const &stm_b = stms[it->second];
             if (stm_b.type() < stm_a.type()) {
-                res.first.value() = id_stm;
+                it.value() = id_stm;
             } else if (stm_b.type() == stm_a.type()) {
                 ret = false;
                 CLINGO_REPORT_LOC(log, error, location(stm_a))
@@ -430,14 +363,14 @@ void evaluate_const(Logger &log, SymbolStore &store, std::vector<StmConst> const
     // build dependency graph
     Util::Graph dep;
     dep.ensure_size(id_stm);
-    for (const auto &[name, id_stm] : map) {
-        BuildDep{map, dep, id_stm}(stms[id_stm].value());
+    for (auto const &[name, id] : map) {
+        BuildDep{map, dep, id}(stms[id].value());
     }
     // evaluate const statements
-    dep.tarjan([&log, &store, &stms, &map, &res, &ret](auto const &scc) {
-        if (scc.size() == 1) {
+    dep.tarjan([&log, &store, &stms, &map, &res, &ret, &dep](auto const &scc) {
+        if (scc.size() == 1 && !dep.has_loop(scc.front())) {
             auto const &stm = stms[scc.front()];
-            if (map[stm.name()] == scc.front()) {
+            if (map.find(stm.name())->second == scc.front()) {
                 if (auto value = evaluate(log, store, res, stm); value) {
                     auto [it, ins] = res.try_emplace(SharedString(stm.name()), stm, *value);
                     if (!ins) {

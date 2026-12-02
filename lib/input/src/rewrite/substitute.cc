@@ -13,28 +13,6 @@ namespace CppClingo::Input {
 
 namespace {
 
-//! Check if the function term is an identifier.
-[[nodiscard]] auto is_identifier(TermFunction const &fun) -> bool {
-    return !fun.external() && fun.pool().size() == 1 && fun.pool().front().elems().empty();
-}
-
-//! Check if the term is a possibly classically negated identifier.
-//!
-//! Such terms are atoms when used as literals and must not be replaced by
-//! parameters or constants.
-[[nodiscard]] auto is_identifier(Term const &term) -> bool {
-    if (auto const *un = std::get_if<TermUnary>(&term); un != nullptr && un->op() == UnaryOperator::minus) {
-        return is_identifier(*un->rhs());
-    }
-    if (auto const *fun = std::get_if<TermFunction>(&term); fun != nullptr) {
-        return is_identifier(*fun);
-    }
-    if (auto const *sym = std::get_if<TermSymbol>(&term); sym != nullptr) {
-        return sym->value().type() == SymbolType::function && sym->value().args().empty();
-    }
-    return false;
-}
-
 class MapParams final : public Transformer {
   public:
     explicit MapParams(RewriteContext &ctx) : ctx_{&ctx} {}
@@ -245,7 +223,7 @@ class MapParams final : public Transformer {
     template <bool HasSign>
     [[nodiscard]] auto rewrite_theory_atom(TheoryAtom<HasSign> const &atom) const
         -> std::optional<std::conditional_t<HasSign, BdLit, HdLit>> {
-        if (!is_identifier(atom.name())) {
+        if (!is_signed_identifier(atom.name())) {
             return rewrite(atom, a_name, a_elems, a_rhs);
         }
         return rewrite(atom, a_elems, a_rhs);
@@ -291,7 +269,7 @@ class MapParams final : public Transformer {
     // literal
 
     [[nodiscard]] auto do_transform(LitSymbolic const &lit) const -> std::optional<Lit> override {
-        if (!is_identifier(lit.term())) {
+        if (!is_signed_identifier(lit.term())) {
             return rewrite(lit, a_term);
         }
         return std::nullopt;
@@ -300,21 +278,21 @@ class MapParams final : public Transformer {
     // statement
 
     [[nodiscard]] auto do_transform(StmProject const &stm) const -> std::optional<Stm> override {
-        if (!is_identifier(stm.atom())) {
+        if (!is_signed_identifier(stm.atom())) {
             return rewrite(stm, a_atom, a_body);
         }
         return rewrite(stm, a_body);
     }
 
     [[nodiscard]] auto do_transform(StmExternal const &stm) const -> std::optional<Stm> override {
-        if (!is_identifier(stm.atom())) {
+        if (!is_signed_identifier(stm.atom())) {
             return rewrite(stm, a_atom, a_body, a_type);
         }
         return rewrite(stm, a_body, a_type);
     }
 
     [[nodiscard]] auto do_transform(StmHeuristic const &stm) const -> std::optional<Stm> override {
-        if (!is_identifier(stm.atom())) {
+        if (!is_signed_identifier(stm.atom())) {
             return rewrite(stm, a_atom, a_body, a_weight, a_prio, a_type);
         }
         return rewrite(stm, a_body, a_weight, a_prio, a_type);
@@ -414,7 +392,7 @@ class Collect final : public Visitor {
 
     template <bool HasSign> void visit_theory_atom(TheoryAtom<HasSign> const &atom) const {
         // NOTE: only the arguments of theory atom names can contain identifiers
-        if (!is_identifier(atom.name())) {
+        if (!is_signed_identifier(atom.name())) {
             visit(atom.name());
         }
         visit(atom.elems(), atom.rhs());
@@ -427,7 +405,7 @@ class Collect final : public Visitor {
     // literal
 
     void do_visit(LitSymbolic const &lit) const override {
-        if (!is_identifier(lit.term())) {
+        if (!is_signed_identifier(lit.term())) {
             visit(lit.term());
         }
     }
@@ -435,21 +413,21 @@ class Collect final : public Visitor {
     // statement
 
     void do_visit(StmProject const &stm) const override {
-        if (!is_identifier(stm.atom())) {
+        if (!is_signed_identifier(stm.atom())) {
             visit(stm.atom());
         }
         visit(stm.body());
     }
 
     void do_visit(StmExternal const &stm) const override {
-        if (!is_identifier(stm.atom())) {
+        if (!is_signed_identifier(stm.atom())) {
             visit(stm.atom());
         }
         visit(stm.body(), stm.type());
     }
 
     void do_visit(StmHeuristic const &stm) const override {
-        if (!is_identifier(stm.atom())) {
+        if (!is_signed_identifier(stm.atom())) {
             visit(stm.atom());
         }
         visit(stm.body(), stm.weight(), stm.prio(), stm.type());

@@ -1,4 +1,5 @@
 
+#include <clingo/input/rewrite/analyze.hh>
 #include <clingo/input/rewrite/check_syntax.hh>
 
 #include <clingo/util/enum.hh>
@@ -169,6 +170,12 @@ struct CheckSyntax {
     }
 
     auto operator()(LitSymbolic const &lit, SyntaxCheck check) const -> bool {
+        // NOTE: the parser only creates symbolic literals for atoms but the API
+        // permits arbitrary terms
+        if (!is_atom(lit.term())) {
+            CLINGO_REPORT_LOC(*log_, error, lit.loc()) << "atom expected";
+            return false;
+        }
         if (lit.sign() != Sign::none) {
             check = SyntaxCheck::project | SyntaxCheck::project_tuple;
         }
@@ -217,6 +224,14 @@ struct CheckSyntax {
     // theory
 
     template <bool HasSign> auto operator()(TheoryAtom<HasSign> const &atom) const -> bool {
+        // NOTE: the parser only creates theory atoms with valid names but the
+        // API permits arbitrary terms
+        auto const *sym = std::get_if<TermSymbol>(&atom.name());
+        if (!is_atom(atom.name()) || std::holds_alternative<TermUnary>(atom.name()) ||
+            (sym != nullptr && sym->value().has_sign())) {
+            CLINGO_REPORT_LOC(*log_, error, atom.loc()) << "invalid theory atom name";
+            return false;
+        }
         return operator()(atom.name()) &&
                std::ranges::all_of(atom.elems(),
                                    [this](auto const &elem) {

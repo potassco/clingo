@@ -206,6 +206,9 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("not p") == "not p");
         REQUIRE(parse("not not p") == "not not p");
         REQUIRE(parse("5") == "<failed>");
+        REQUIRE(parse("~p") == "<failed>");
+        REQUIRE(parse("@f(1)") == "<failed>");
+        REQUIRE(parse("-@f(1)") == "<failed>");
 
         REQUIRE(parse("p(1;2,*;*;*,*)") == "p(1;2,*;*;*,*)");
         REQUIRE(parse("p(*)") == "p(*)");

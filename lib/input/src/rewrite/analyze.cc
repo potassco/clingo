@@ -15,100 +15,15 @@ namespace CppClingo::Input {
 
 namespace {
 
-//! Check if a given term matches a specific type or pattern, such as positive
-//! number, atom, identifier, or signed identifier.
-//!
-//! It uses `std::visit` to recursively inspect the term's structure and type,
-//! optionally storing information (like the matched identifier or sign) in a
-//! result struct. It returns `true` if the term matches the requested type,
-//! otherwise `false`.
-struct CheckType {
-    auto operator()(Term const &term) const -> bool { return std::visit(*this, term); }
-
-    auto operator()(TermSymbol const &term) const -> bool {
-        switch (term.value().type()) {
-            case SymbolType::number: {
-                auto const &num = term.value().num();
-                if (type == TermCheckType::pos_number && num >= 0) {
-                    if (res != nullptr) {
-                        res->pos_number = &num;
-                    }
-                    return true;
-                }
-                return false;
-            }
-            case SymbolType::function: {
-                if (type == TermCheckType::atom) {
-                    return true;
-                }
-                if ((type == TermCheckType::identifier || type == TermCheckType::signed_identifier) &&
-                    term.value().args().empty()) {
-                    if (res != nullptr) {
-                        res->identifier = term.value().name();
-                    }
-                    return true;
-                }
-                return false;
-            }
-            default: {
-                return false;
-            }
-        }
-    }
-
-    auto operator()(TermFunction const &term) const -> bool {
-        if (type == TermCheckType::atom) {
-            return !term.external();
-        }
-        if ((type == TermCheckType::identifier || type == TermCheckType::signed_identifier) && !term.external() &&
-            term.pool().size() == 1 && term.pool().front().elems().empty()) {
-            if (res != nullptr) {
-                res->identifier = term.name();
-            }
-            return true;
-        }
-        return false;
-    }
-
-    auto operator()(TermUnary const &term) const -> bool {
-        if (type == TermCheckType::atom) {
-            return term.op() == UnaryOperator::minus && std::visit(*this, *term.rhs());
-        }
-        if (type == TermCheckType::signed_identifier && term.op() == UnaryOperator::minus &&
-            std::visit(CheckType{TermCheckType::identifier, res}, *term.rhs())) {
-            if (res != nullptr) {
-                res->has_sign = true;
-            }
-            return true;
-        }
-        return false;
-    }
-
-    auto operator()(TermBinary const &term) const -> bool {
-        if (type == TermCheckType::sig) {
-            return term.op() == BinaryOperator::div &&
-                   std::visit(CheckType{TermCheckType::signed_identifier, res}, *term.lhs()) &&
-                   std::visit(CheckType{TermCheckType::pos_number, res}, *term.rhs());
-        }
-        return false;
-    }
-
-    template <class T> auto operator()([[maybe_unused]] T const &x) const -> bool {
-        static_assert(Util::is_among<T, TermVariable, TermTuple, TermAbs, TermFormatString>);
-        return false;
-    }
-
-    TermCheckType type;
-    CheckTypeResult *res;
-};
-
 struct AlwaysNumeric {
     auto operator()(Term const &term) const -> bool { return std::visit(*this, term); }
 
     auto operator()(TermSymbol const &term) const -> bool { return term.value().type() == SymbolType::number; }
 
     auto operator()(TermTuple const &term) const -> bool {
-        return term.pool().size() == 1 && std::holds_alternative<ArgumentTuple>(term.pool().front());
+        // NOTE: only a parenthesized term can evaluate to a number
+        auto const *elem = term.pool().size() == 1 ? std::get_if<Term>(&term.pool().front()) : nullptr;
+        return elem != nullptr && operator()(*elem);
     }
 
     auto operator()(TermUnary const &term) const -> bool {
@@ -131,8 +46,19 @@ struct NeverNumeric {
     auto operator()(TermSymbol const &term) const -> bool { return term.value().type() != SymbolType::number; }
 
     auto operator()(TermTuple const &term) const -> bool {
-        return term.pool().size() == 1 && std::holds_alternative<ArgumentTuple>(term.pool().front());
+        // NOTE: a parenthesized term is not a tuple
+        return term.pool().size() == 1 && std::visit(
+                                              [this]<class T>(T const &elem) {
+                                                  if constexpr (std::is_same_v<T, Term>) {
+                                                      return operator()(elem);
+                                                  } else {
+                                                      return true;
+                                                  }
+                                              },
+                                              term.pool().front());
     }
+
+    auto operator()(TermFunction const &term) const -> bool { return !term.external(); }
 
     auto operator()(TermUnary const &term) const -> bool {
         return term.op() == UnaryOperator::minus && std::visit(*this, *term.rhs());
@@ -142,7 +68,7 @@ struct NeverNumeric {
         if constexpr (Util::is_among<T, TermAbs, TermBinary, TermVariable>) {
             return false;
         } else {
-            static_assert(Util::is_among<T, TermFunction, TermFormatString>);
+            static_assert(Util::is_among<T, TermFormatString>);
             return true;
         }
     }
@@ -181,7 +107,7 @@ struct IsTest {
     template <class T> auto operator()([[maybe_unused]] T const &lit) const -> bool {
         if constexpr (Util::is_among<T, Lit, BdLit>) {
             return std::visit(*this, lit);
-        } else if constexpr (Util::is_among<T, Lit, BdLitSimple>) {
+        } else if constexpr (Util::is_among<T, BdLitSimple>) {
             return operator()(lit.lit());
         } else if constexpr (Util::is_among<T, LitBool, LitComparison>) {
             return true;
@@ -260,29 +186,11 @@ class IsFact {
 
     auto operator()(TermSymbol const &term) const -> std::optional<Symbol> { return term.value(); }
 
-    auto operator()(TermFormatString const &term) const -> std::optional<Symbol> {
-        auto res = std::string{};
-        for (auto const &field : term.elems()) {
-            if (!std::visit(
-                    [&res]<class T>(T const &x) {
-                        if constexpr (Util::is_among<T, FormatFieldLiteral>) {
-                            res += x.value().view();
-                            return true;
-                        } else if constexpr (std::is_same_v<T, FormatFieldExpression>) {
-                            return false;
-                        } else {
-                            static_assert(Util::is_among<T, void>);
-                        }
-                    },
-                    field)) {
-                return std::nullopt;
-            }
-        }
-        return SymbolStore::str_ref(store_->string_ref(res));
-    }
+    auto operator()(TermFormatString const &term) const -> std::optional<Symbol> { return evaluate(*store_, term); }
 
     auto operator()(ArgumentTuple const &tuple) const -> std::optional<SymbolVec> {
         SymbolVec res;
+        res.reserve(tuple.elems().size());
         for (auto const &x : tuple.elems()) {
             auto const *term = std::get_if<Term>(&x);
             if (term == nullptr) {
@@ -359,7 +267,7 @@ class IsFact {
 
 struct GetSignature {
     auto operator()(TermFunction const &term) -> std::optional<std::tuple<String, size_t, bool>> {
-        if (term.pool().size() == 1) {
+        if (!term.external() && term.pool().size() == 1) {
             return std::tuple{term.name(), term.pool().front().elems().size(), false};
         }
         return std::nullopt;
@@ -416,8 +324,36 @@ class ExtractCanFail final : public Visitor {
 
 } // namespace
 
-auto check_type(Term const &term, TermCheckType type, CheckTypeResult *res) -> bool {
-    return CheckType{type, res}(term);
+auto is_identifier(TermFunction const &term) -> bool {
+    return !term.external() && term.pool().size() == 1 && term.pool().front().elems().empty();
+}
+
+auto is_identifier(Term const &term) -> bool {
+    if (auto const *fun = std::get_if<TermFunction>(&term); fun != nullptr) {
+        return is_identifier(*fun);
+    }
+    auto const *sym = std::get_if<TermSymbol>(&term);
+    return sym != nullptr && sym->value().type() == SymbolType::function && sym->value().args().empty() &&
+           !sym->value().has_sign();
+}
+
+auto is_signed_identifier(Term const &term) -> bool {
+    if (auto const *un = std::get_if<TermUnary>(&term); un != nullptr) {
+        return un->op() == UnaryOperator::minus && is_identifier(*un->rhs());
+    }
+    if (auto const *sym = std::get_if<TermSymbol>(&term); sym != nullptr) {
+        return sym->value().type() == SymbolType::function && sym->value().args().empty();
+    }
+    return is_identifier(term);
+}
+
+auto is_signature(Term const &term) -> bool {
+    auto const *bin = std::get_if<TermBinary>(&term);
+    if (bin == nullptr || bin->op() != BinaryOperator::div || !is_signed_identifier(*bin->lhs())) {
+        return false;
+    }
+    auto const *arity = std::get_if<TermSymbol>(&*bin->rhs());
+    return arity != nullptr && arity->value().type() == SymbolType::number && arity->value().num() >= 0;
 }
 
 [[nodiscard]] auto is_linear(TermBinary const &term) -> bool {
@@ -482,25 +418,28 @@ auto check_linear(Term const &term) -> std::optional<LinearTerm> {
     return NeverNumeric{}(term);
 }
 
+namespace {
+
+//! Check if the term is an atom without classical negation.
+auto is_pos_atom(Term const &term) -> bool {
+    if (auto const *fun = std::get_if<TermFunction>(&term); fun != nullptr) {
+        return !fun->external();
+    }
+    auto const *sym = std::get_if<TermSymbol>(&term);
+    return sym != nullptr && sym->value().type() == SymbolType::function;
+}
+
+} // namespace
+
+auto is_atom(TermUnary const &term) -> bool {
+    return term.op() == UnaryOperator::minus && is_pos_atom(*term.rhs());
+}
+
 auto is_atom(Term const &term) -> bool {
-    return std::visit(
-        []<class T>(T const &term) -> bool {
-            auto is_pos_atom = []<class U>(U const &term) -> bool {
-                if constexpr (Util::matches<U, TermFunction>) {
-                    return true;
-                } else if constexpr (Util::matches<U, TermSymbol>) {
-                    return term.value().type() == SymbolType::function;
-                } else {
-                    return false;
-                }
-            };
-            if constexpr (Util::matches<T, TermUnary>) {
-                return std::visit(is_pos_atom, *term.rhs());
-            } else {
-                return is_pos_atom(term);
-            }
-        },
-        term);
+    if (auto const *un = std::get_if<TermUnary>(&term); un != nullptr) {
+        return is_atom(*un);
+    }
+    return is_pos_atom(term);
 }
 
 auto is_atom(Lit const &lit) -> bool {
@@ -513,10 +452,6 @@ auto is_atom(HdLit const &lit) -> bool {
 
 auto is_atom(BdLit const &lit) -> bool {
     return IsAtom{}(lit);
-}
-
-auto is_test(Lit const &lit) -> bool {
-    return IsTest{}(lit);
 }
 
 auto is_test(BdLit const &lit) -> bool {

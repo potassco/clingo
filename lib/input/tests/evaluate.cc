@@ -99,6 +99,14 @@ TEST_CASE("evaluate_const") {
         REQUIRE_THROWS(evaluate_const(ch.logger(), ch.store(), stms, map));
     }
 
+    SECTION("self cycle") {
+        stms.emplace_back(ch.const_def("#const a = a+1."));
+        ConstMap map;
+        REQUIRE_THROWS(evaluate_const(ch.logger(), ch.store(), stms, map));
+        REQUIRE(ch.messages().size() == 1);
+        REQUIRE(ch.messages().front().second.find("cyclic constant definition") != std::string::npos);
+    }
+
     SECTION("redefinition") {
         stms.emplace_back(ch.const_def("#const a = x."));
         stms.emplace_back(ch.const_def("#const a = y."));
@@ -121,6 +129,18 @@ TEST_CASE("evaluate_const") {
         REQUIRE(map.at(ch.store().string_ref("a")).second == ch.store().num_ref(Number(3)));
         REQUIRE(map.at(ch.store().string_ref("b")).second == ch.store().num_ref(Number(6)));
         REQUIRE(map.at(ch.store().string_ref("c")).second == ff);
+    }
+
+    SECTION("symbol arguments") {
+        // NOTE: f(a,b) is parsed as a symbol whose arguments are replaced
+        auto f12 = ch.store().fun_ref(ch.store().string_ref("f"),
+                                      SL{ch.store().num_ref(Number(1)), ch.store().num_ref(Number(2))}, false);
+        stms.emplace_back(ch.const_def("#const a = 1."));
+        stms.emplace_back(ch.const_def("#const b = 2."));
+        stms.emplace_back(ch.const_def("#const c = f(a,b)."));
+        ConstMap map;
+        evaluate_const(ch.logger(), ch.store(), stms, map);
+        REQUIRE(map.at(ch.store().string_ref("c")).second == f12);
     }
 }
 

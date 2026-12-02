@@ -64,7 +64,7 @@ class Project final : public Transformer {
     }
 
     [[nodiscard]] auto do_transform(TermUnary const &term) const -> std::optional<Term> override {
-        if (check_type(term, TermCheckType::atom, nullptr)) {
+        if (is_atom(term)) {
             return rewrite(term, a_rhs);
         }
         return std::nullopt;

@@ -1109,6 +1109,22 @@ class TestAST:
         with pytest.raises(RuntimeError, match="invalid statement"):
             ast.Program(lib).add(stm)
         assert any("invalid unparsed theory term" in msg for msg in messages)
+        messages.clear()
+        var = ast.parse_term(lib, "X")
+        stm = ast.parse_statement(lib, "p :- q.")
+        lit = stm.body[0].literal
+        stm = stm.update(
+            lib, body=[stm.body[0].update(lib, literal=lit.update(lib, atom=var))]
+        )
+        with pytest.raises(RuntimeError, match="invalid statement"):
+            ast.Program(lib).add(stm)
+        assert any("atom expected" in msg for msg in messages)
+        messages.clear()
+        stm = ast.parse_statement(lib, "&a { }.")
+        stm = stm.update(lib, head=stm.head.update(lib, name=var))
+        with pytest.raises(RuntimeError, match="invalid statement"):
+            ast.Program(lib).add(stm)
+        assert any("invalid theory atom name" in msg for msg in messages)
 
     def test_rewrite(self):
         """
