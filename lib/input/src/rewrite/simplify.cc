@@ -574,6 +574,10 @@ class SimplifyTerm {
         bool preserve = intersects(flags, SimplifyTermFlags::preserve_toplevel);
 
         flags &= ~toplevel_flags;
+        if (term.external()) {
+            // arguments of external functions are evaluated but never matched
+            flags = SimplifyTermFlags::none;
+        }
 
         bool constant = !term.external();
         auto type = term.external() ? TermType::any : TermType::symbolic;
@@ -970,6 +974,10 @@ class MakeMatchableTerm {
     //! Make the given function term matchable.
     auto operator()(TermFunction const &term, SimplifyTermFlags flags) const -> Result {
         assert(term.pool().size() == 1);
+        if (term.external()) {
+            // arguments of external functions are evaluated but never matched
+            return std::nullopt;
+        }
         return Util::transform(handle_tuple(flags, term.pool().front()),
                                // NOLINTNEXTLINE
                                [&term]<class A>(A &&args) {
