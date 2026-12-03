@@ -130,6 +130,14 @@ TEST_CASE("rewrite_bounds") {
             SV{"#program base.", "h :- X=0..2; Y=0..2; (X+Y+1)*2<=6."});
     REQUIRE(rewrite_program({"h :- X=0..3; Y=0..3; 6>=(X+Y+1)*2."}) ==
             SV{"#program base.", "h :- X=0..2; Y=0..2; 6>=(X+Y+1)*2."});
+    // variables whose value is fixed by bounds are substituted
+    REQUIRE(rewrite_program({"h(X) :- X=1..3; X>2."}) == SV{"#program base.", "h(3)."});
+    REQUIRE(rewrite_program({"h(X,Y) :- X=1..3; X>2; Y=X+1."}) == SV{"#program base.", "h(3,4)."});
+    REQUIRE(rewrite_program({"h(X) :- p(X); X>=3; X<=3."}) == SV{"#program base.", "h(3) :- p(3)."});
+    REQUIRE(rewrite_program({"h :- 2=1..X; X=3."}) == SV{"#program base.", "h."});
+    REQUIRE(rewrite_program({"h :- 7=1..X; X=3."}) == SV{"#program base."});
+    // substitutions that introduce new auxiliary variables do not loop
+    REQUIRE(rewrite_messages({" :- (Y-Y)=Y<=((Y&X)..|Y|)."}).back() == "rewriting failed");
 }
 
 TEST_CASE("rewrite_removed_parts") {
