@@ -800,12 +800,19 @@ class SimplifyTerm {
         auto as_term = [this](TermResult res, Term const &orig) -> Term {
             return std::visit(ResultAsTerm{*ctx_, orig}, std::move(res));
         };
+        // NOTE: failures of the arguments have already been reported (or are silent like empty intervals)
+        auto failed = [](TermResult const &lhs, TermResult const &rhs) {
+            return std::holds_alternative<TermResultFail>(lhs) || std::holds_alternative<TermResultFail>(rhs);
+        };
 
         if (term.op() == BinaryOperator::dots) {
             // nested intervals are not preserved
             auto sub_flags = flags & ~toplevel_flags;
             auto res_lhs = (*this)(*term.lhs(), sub_flags);
             auto res_rhs = (*this)(*term.rhs(), sub_flags);
+            if (failed(res_lhs, res_rhs)) {
+                return TermResultFail{};
+            }
             if (!is_numeric(res_lhs) || !is_numeric(res_rhs)) {
                 return undefined();
             }
@@ -839,6 +846,9 @@ class SimplifyTerm {
 
         auto res_lhs = var_to_linear(*term.lhs(), (*this)(*term.lhs(), flags));
         auto res_rhs = var_to_linear(*term.rhs(), (*this)(*term.rhs(), flags));
+        if (failed(res_lhs, res_rhs)) {
+            return TermResultFail{};
+        }
         if (!is_numeric(res_lhs) || !is_numeric(res_rhs)) {
             return undefined();
         }

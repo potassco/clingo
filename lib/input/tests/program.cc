@@ -165,6 +165,14 @@ TEST_CASE("rewrite_removed_parts") {
     }
     // messages about undefined operations are reported once
     REQUIRE(rewrite_messages({"h(X) :- q(X); p(1/0)."}).size() == 1);
+    // undefined operations are reported where they occur but not again by enclosing operations
+    REQUIRE(rewrite_messages({"p(1+|a|)."}).size() == 1);
+    REQUIRE(rewrite_messages({"p(1+(1+a))."}).size() == 1);
+    REQUIRE(rewrite_messages({"p(1..(2+a))."}).size() == 1);
+    REQUIRE(rewrite_messages({"p(1+a)."}).size() == 1);
+    // empty intervals are silent, also in enclosing operations
+    REQUIRE(rewrite_messages({"p(1+(3..2))."}).empty());
+    REQUIRE(rewrite_messages({"p(X) :- X = 1..(3..2)."}).empty());
     // removed statements stay removed
     REQUIRE(rewrite_program({"h(X) :- X > 0; X < 3; 1 > 2."}) == SV{"#program base."});
 }
