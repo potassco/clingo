@@ -141,6 +141,13 @@ TEST_CASE("rewrite_bounds") {
     REQUIRE(rewrite_program({"h(X) :- 2*X=1..7; X<3."}) == SV{"#program base.", "h(X) :- 2*X+0=1..7; X=1..2."});
     REQUIRE(rewrite_program({"h(X) :- X+1=1..3; X>1."}) == SV{"#program base.", "h(2)."});
     REQUIRE(rewrite_program({"h(X) :- X+1=1..3; X>5."}) == SV{"#program base."});
+    // bounds implied by interval literals are dropped independent of their order
+    REQUIRE(rewrite_program({"h(X) :- X>=0; X+1=1..3."}) == SV{"#program base.", "h(X) :- 1*X+1=1..3."});
+    REQUIRE(rewrite_program({"h(X) :- X+1=1..3; X>=0."}) == SV{"#program base.", "h(X) :- 1*X+1=1..3."});
+    REQUIRE(rewrite_program({"h(X,Y) :- p(X,Y); X>=1; X=1..Y."}) ==
+            SV{"#program base.", "h(X,Y) :- p(X,Y); X=1..Y; Y>=1."});
+    REQUIRE(rewrite_program({"h(X,Y) :- p(X,Y); X=1..Y; X>=1."}) ==
+            SV{"#program base.", "h(X,Y) :- p(X,Y); X=1..Y; Y>=1."});
     // comparisons with intervals do not need auxiliary variables
     REQUIRE(rewrite_program({"h(X,Y) :- p(X,Y); X<1..Y."}) == SV{"#program base.", "h(X,Y) :- p(X,Y); X<Y; Y=1..Y."});
     REQUIRE(rewrite_program({"X<1..Y :- p(X,Y)."}) == SV{"#program base.", " :- p(X,Y); X>=1; 1=1..Y."});

@@ -283,6 +283,19 @@ class ApplyBounds {
     ApplyBounds(IEDomain const &dom, BoundStateMap &states, SymbolStore &store)
         : dom_{&dom}, states_{&states}, store_{&store} {}
 
+    //! Mark the bounds implied by an interval literal t = l..u as covered.
+    //!
+    //! This has to be called for all literals before applying bounds so that
+    //! the result does not depend on the order of the literals.
+    void cover(Lit const &lit) const {
+        if (auto const *cmp = std::get_if<LitComparison>(&lit); cmp != nullptr) {
+            auto const &[rel, rhs] = cmp->rhs().front();
+            if (rel == Relation::equal && is_interval(rhs)) {
+                cover_interval_(cmp->lhs(), std::get<TermBinary>(rhs));
+            }
+        }
+    }
+
     auto operator()(Lit const &lit) const -> Util::ResultState<Lit> { return std::visit(*this, lit); }
 
     auto operator()([[maybe_unused]] auto const &lit) const -> Util::ResultState<Lit> { return {true}; }
@@ -326,7 +339,6 @@ class ApplyBounds {
             // Note: in theory the lower/upper bounds could be refined even if only one of them is a number
             if (it == dom_->end() || u == nullptr || t == nullptr || u->value().type() != SymbolType::number ||
                 t->value().type() != SymbolType::number) {
-                cover_interval_(lit.lhs(), std::get<TermBinary>(rhs.second));
                 return {true};
             }
             auto &state = states_->operator[](std::distance(dom_->begin(), it));
@@ -345,10 +357,6 @@ class ApplyBounds {
             if (res_u || res_t) {
                 return make_interval(lit.lhs(), location(rhs.second), res_u.value_or(*u), res_t.value_or(*t));
             }
-            return {true};
-        }
-        if (is_interval(rhs.second)) {
-            cover_interval_(lit.lhs(), std::get<TermBinary>(rhs.second));
             return {true};
         }
         // Result=true  => keep
@@ -493,17 +501,23 @@ class ComputeBounds {
         if (!satisfiable) {
             res_lits.keep_all();
         } else {
-            for (auto const &lit : view) {
-                Lit const *slit = nullptr;
+            auto get_lit = [](auto const &lit) -> Lit const * {
                 if constexpr (std::is_same_v<typename Span::value_type, BdLit>) {
-                    if (auto sblit = std::get_if<BdLitSimple>(&lit); sblit != nullptr) {
-                        slit = &sblit->lit();
-                    }
+                    auto const *sblit = std::get_if<BdLitSimple>(&lit);
+                    return sblit != nullptr ? &sblit->lit() : nullptr;
                 } else {
-                    slit = &lit;
+                    return &lit;
                 }
-                if (slit != nullptr) {
-                    auto res = ApplyBounds{dom, states, ctx_->store()}(*slit);
+            };
+            auto apply = ApplyBounds{dom, states, ctx_->store()};
+            for (auto const &lit : view) {
+                if (auto const *slit = get_lit(lit); slit != nullptr) {
+                    apply.cover(*slit);
+                }
+            }
+            for (auto const &lit : view) {
+                if (auto const *slit = get_lit(lit); slit != nullptr) {
+                    auto res = apply(*slit);
                     if (!res.state) {
                         res_lits.remove();
                     } else {
@@ -544,10 +558,10 @@ class ComputeBounds {
                         make_interval(var, interval.value(IEInterval::Lower), interval.value(IEInterval::Upper)));
                 }
             } else if (interval.has_value(IEInterval::Lower)) {
-                if (state.lower == 0) {
+                if (!state.value(IEInterval::Lower)) {
                     res_lits.append(make_relation(var, Relation::greater_equal, interval.value(IEInterval::Lower)));
                 }
-            } else if (interval.has_value(IEInterval::Upper) && (state.upper == 0)) {
+            } else if (interval.has_value(IEInterval::Upper) && !state.value(IEInterval::Upper)) {
                 res_lits.append(make_relation(var, Relation::less_equal, interval.value(IEInterval::Upper)));
             }
         }
