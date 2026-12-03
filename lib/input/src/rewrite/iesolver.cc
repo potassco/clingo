@@ -170,10 +170,16 @@ auto IESolver::compute(Logger &log) -> bool {
     }
 
     // compute bounds
+    //
+    // NOTE: Bounds can be tightened in many small steps, e.g., X > Y and
+    // Y > X over a wide range. The number of rounds is therefore limited by
+    // the number of inequalities, and the limit is only reset when a bound
+    // becomes finite for the first time. The resulting bounds might be
+    // weaker but remain valid.
     auto changed = true;
     auto n = ies_.size() + 1;
     while (changed) {
-        auto tightened = false;
+        auto found = false;
         changed = false;
         for (auto const &ie : ies_) {
             Number slack = ie.bound;
@@ -190,20 +196,19 @@ auto IESolver::compute(Logger &log) -> bool {
             }
             if (num_unbounded <= 1) {
                 for (auto const &term : ie.terms) {
+                    auto type = term.coefficient > 0 ? IEInterval::Lower : IEInterval::Upper;
+                    auto bounded = domain_[term.variable].has_value(type);
                     if (update_bound_(term, slack, num_unbounded)) {
                         CLINGO_REPORT(log, trace)
                             << "  set range of " << term.variable << " to " << domain_[term.variable] << " using";
                         CLINGO_REPORT(log, trace) << "    " << ie;
                         changed = true;
-                        if (domain_[term.variable].has_value(IEInterval::Type::Lower) &&
-                            domain_[term.variable].has_value(IEInterval::Type::Upper)) {
-                            tightened = true;
-                        }
+                        found = found || !bounded;
                     }
                 }
             }
         }
-        if (tightened) {
+        if (found) {
             n = ies_.size() + 1;
         } else if (n > 0) {
             n -= 1;

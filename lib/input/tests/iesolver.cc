@@ -66,6 +66,29 @@ TEST_CASE("iesolver") {
         REQUIRE(!solver.domain().at(x).has_value(IEInterval::Upper));
         REQUIRE(!solver.domain().at(y).has_value(IEInterval::Upper));
     }
+    SECTION("narrow cycle") {
+        // 0 <= x, y <= 3, x - y >= 1, y - x >= 1
+        solver.add(IE{{{{1}, x}}, {0}});
+        solver.add(IE{{{{-1}, x}}, {-3}});
+        solver.add(IE{{{{1}, y}}, {0}});
+        solver.add(IE{{{{-1}, y}}, {-3}});
+        solver.add(IE{{{{1}, x}, {{-1}, y}}, {1}});
+        solver.add(IE{{{{-1}, x}, {{1}, y}}, {1}});
+        REQUIRE(!solver.compute(log));
+    }
+    SECTION("wide cycle") {
+        // NOTE: the same inequalities over a wide range stop with valid but weaker bounds
+        auto wide = Number{"1000000000000"};
+        solver.add(IE{{{{1}, x}}, {0}});
+        solver.add(IE{{{{-1}, x}}, -wide});
+        solver.add(IE{{{{1}, y}}, {0}});
+        solver.add(IE{{{{-1}, y}}, -wide});
+        solver.add(IE{{{{1}, x}, {{-1}, y}}, {1}});
+        solver.add(IE{{{{-1}, x}, {{1}, y}}, {1}});
+        REQUIRE(solver.compute(log));
+        REQUIRE(solver.domain().at(x).value(IEInterval::Lower) > 0);
+        REQUIRE(solver.domain().at(x).value(IEInterval::Upper) < wide);
+    }
 };
 
 // NOLINTEND(readability-magic-numbers)
