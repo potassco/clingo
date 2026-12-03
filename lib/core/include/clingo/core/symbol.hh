@@ -391,9 +391,12 @@ class Symbol {
     //! Equality compare two symbols.
     friend auto operator==(Symbol const &a, Symbol const &b) -> bool { return a.rep_ == b.rep_; }
     //! Equality compare numbers and symbols.
-    friend auto operator==(Number const &a, Symbol const &b) -> bool { return Number::to_repr(a) == b.rep_; }
+    //!
+    //! NOTE: big numbers have to be compared by value because a number does
+    //! not share the representation of a symbol stored in a symbol store.
+    friend auto operator==(Number const &a, Symbol const &b) -> bool { return compare(a, b) == 0; }
     //! Equality compare numbers and symbols.
-    friend auto operator==(Symbol const &a, Number const &b) -> bool { return a.rep_ == Number::to_repr(b); }
+    friend auto operator==(Symbol const &a, Number const &b) -> bool { return compare(a, b) == 0; }
 
     //! Compare two symbols.
     friend auto operator<=>(Symbol const &a, Symbol const &b) -> std::strong_ordering { return compare(a, b) <=> 0; }
@@ -639,9 +642,9 @@ class SymbolStore {
     //! be used for strings with few distinct values like file names.
     [[nodiscard]] auto static_string(std::string_view str) -> StaticString;
 
-    //! Construct the infimum constant (<tt>\#inf</tt>).
-    [[nodiscard]] static auto sup() noexcept -> Symbol;
     //! Construct the supremum constant (<tt>\#sup</tt>).
+    [[nodiscard]] static auto sup() noexcept -> Symbol;
+    //! Construct the infimum constant (<tt>\#inf</tt>).
     [[nodiscard]] static auto inf() noexcept -> Symbol;
     //! Construct a quoted string.
     //

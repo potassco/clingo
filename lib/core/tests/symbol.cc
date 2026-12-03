@@ -125,6 +125,28 @@ TEST_CASE("symbol_string") {
     });
 }
 
+TEST_CASE("symbol_compare") {
+    with_store([](SymbolStore &store) {
+        // strings are compared by length-aware views
+        auto a = store.string_ref(std::string_view{"\0a", 2});
+        auto b = store.string_ref(std::string_view{"\0b", 2});
+        REQUIRE(!a.empty());
+        REQUIRE(a.size() == 2);
+        REQUIRE(SymbolStore::str_ref(a) < SymbolStore::str_ref(b));
+        REQUIRE(SymbolStore::str_ref(store.string_ref("ab")) < SymbolStore::str_ref(store.string_ref("abc")));
+        // numbers
+        REQUIRE(store.num_ref(Number{-3}) < store.num_ref(Number{2}));
+        REQUIRE(store.num_ref(Number{2}) < store.num_ref(Number{"3000000000"}));
+        REQUIRE(store.num_ref(Number{"-3000000000"}) < store.num_ref(Number{-2}));
+        // big numbers are compared to symbols by value
+        auto big = Number{"3000000000"};
+        auto sym = store.num_ref(Number{"3000000000"});
+        REQUIRE(big == sym);
+        REQUIRE(sym == big);
+        REQUIRE(!(Number{"3000000001"} == sym));
+    });
+}
+
 TEST_CASE("symbol_tuple") {
     with_store([](SymbolStore &store) {
         auto n0 = store.num_ref(Number(0));

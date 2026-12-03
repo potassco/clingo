@@ -8,7 +8,6 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
-#include <cstring>
 #include <mutex>
 
 // #define DEBUG_GC
@@ -507,23 +506,21 @@ template <class Allocator> class DefaultSymbolStore : public SymbolStore {
     [[nodiscard]] auto do_fun(String name, SymbolSpan args, bool sign, bool referenced) -> Symbol override {
         auto name_sym = SymbolStore::str_ref(name);
         auto [jt, ins] = insert_(tuples_, SymbolArrayView{name_sym, args}, name_sym, args, referenced);
-        auto rep = KeySymbolArray::to_repr(*jt) | (sign ? REP_SIGNED_FUN : REP_FUN);
-        auto ret = Symbol::from_rep(rep);
+        auto ret = Symbol::from_rep(KeySymbolArray::to_repr(*jt) | (sign ? REP_SIGNED_FUN : REP_FUN));
         if (!ins && referenced) {
             ret.acquire();
         }
-        return Symbol::from_rep(rep);
+        return ret;
     }
 
     [[nodiscard]] auto do_tup(SymbolSpan args, bool referenced) -> Symbol override {
         // Almost the same as for function except that the name does not have to be stored separately.
         auto [jt, ins] = insert_(tuples_, SymbolArrayView{args}, args, referenced);
-        auto rep = KeySymbolArray::to_repr(*jt) | REP_TUP;
-        auto ret = Symbol::from_rep(rep);
+        auto ret = Symbol::from_rep(KeySymbolArray::to_repr(*jt) | REP_TUP);
         if (!ins && referenced) {
             ret.acquire();
         }
-        return Symbol::from_rep(rep);
+        return ret;
     }
 
     [[nodiscard]] auto do_fun_find(String name, SymbolSpan args, bool sign) -> std::optional<Symbol> override {
@@ -869,7 +866,8 @@ auto String::data() const -> char const * {
 }
 
 auto String::empty() const -> bool {
-    return *c_str() == '\0';
+    // NOTE: empty strings are never stored
+    return rep_ == 0;
 }
 
 auto String::size() const -> size_t {
@@ -1350,6 +1348,8 @@ auto compare(Symbol const &a, Symbol const &b) -> int {
     if (a == b) {
         return 0;
     }
+    // NOTE: strings are compared by their views because they might contain null characters
+    auto cmp_str = [](String x, String y) -> int { return x.view().compare(y.view()); };
     auto type_prio = [](SymbolType type) -> int {
         switch (type) {
             case SymbolType::inf: {
@@ -1383,7 +1383,7 @@ auto compare(Symbol const &a, Symbol const &b) -> int {
             return compare(a.num(), b.num());
         }
         case SymbolType::string: {
-            return std::strcmp(a.str().c_str(), b.str().c_str());
+            return cmp_str(a.str(), b.str());
         }
         case SymbolType::tuple:
         case SymbolType::function: {
@@ -1391,7 +1391,7 @@ auto compare(Symbol const &a, Symbol const &b) -> int {
                 auto name_a = a.name();
                 auto name_b = b.name();
                 if (name_a != name_b) {
-                    return std::strcmp(name_a.c_str(), name_b.c_str());
+                    return cmp_str(name_a, name_b);
                 }
             }
             auto args_a = a.args();
