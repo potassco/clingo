@@ -134,13 +134,41 @@ TEST_CASE("evaluate_const") {
     SECTION("format strings") {
         stms.emplace_back(ch.const_def("#const a = 1."));
         stms.emplace_back(ch.const_def("#const b = f\"x{a}|{a+1:>3}\"."));
-        stms.emplace_back(ch.const_def("#const c = f\"{f(a)[1]}\"."));
         ConstMap map;
         evaluate_const(ch.logger(), ch.store(), stms, map);
         REQUIRE(map.at(ch.store().string_ref("b")).second == SymbolStore::str_ref(ch.store().string_ref("x1|  2")));
-        REQUIRE(!map.contains(ch.store().string_ref("c")));
+        stms.emplace_back(ch.const_def("#const c = f\"{f(a)[1]}\"."));
+        map.clear();
+        REQUIRE_THROWS(evaluate_const(ch.logger(), ch.store(), stms, map));
         REQUIRE(ch.messages().size() == 1);
+        REQUIRE(ch.messages().front().first == MessageCode::error);
         REQUIRE(ch.messages().front().second.find("operation undefined") != std::string::npos);
+    }
+
+    SECTION("undefined") {
+        auto check = [&](std::initializer_list<std::string_view> defs) {
+            stms.clear();
+            for (auto const &def : defs) {
+                stms.emplace_back(ch.const_def(def));
+            }
+            ConstMap map;
+            REQUIRE_THROWS(evaluate_const(ch.logger(), ch.store(), stms, map));
+            REQUIRE(ch.messages().size() == 1);
+            REQUIRE(ch.messages().front().first == MessageCode::error);
+            REQUIRE(ch.messages().front().second.find("operation undefined") != std::string::npos);
+        };
+        check({"#const a = 1+x."});
+        check({"#const a = |x|."});
+        check({"#const a = -\"s\"."});
+        check({"#const a = 1/0."});
+        check({"#const a = \"s\".", "#const b = f(-a)."});
+        // NOTE: the default value is not evaluated if it is overridden
+        stms.clear();
+        stms.emplace_back(ch.const_def("#const a = 1+x."));
+        stms.emplace_back(ch.const_def("#const a = 1. [override]"));
+        ConstMap map;
+        evaluate_const(ch.logger(), ch.store(), stms, map);
+        REQUIRE(map.at(ch.store().string_ref("a")).second == ch.store().num_ref(Number(1)));
     }
 
     SECTION("symbol arguments") {

@@ -135,9 +135,7 @@ class Evaluate {
         });
         // NOTE: failures of the fields have already been reported
         if (!res.has_value() && !failed) {
-            CLINGO_REPORT_LOC(*log_, info_operation_undefined, location(term)) << "operation undefined:\n"
-                                                                               << "  " << term << "\n"
-                                                                               << ErrorContext{root_};
+            report_(location(term), [&term](std::ostream &out) { out << term; });
         }
         return res;
     }
@@ -169,7 +167,14 @@ class Evaluate {
 
     auto operator()([[maybe_unused]] TermVariable const &term) const -> std::optional<Symbol> { return std::nullopt; }
 
-    auto operator()(TermSymbol const &term) const -> std::optional<Symbol> { return (*this)(term.value()); }
+    auto operator()(TermSymbol const &term) const -> std::optional<Symbol> {
+        auto res = (*this)(term.value());
+        if (!res.has_value()) {
+            // NOTE: only negating a constant whose value is not a number or function can fail
+            report_(location(term), [&term](std::ostream &out) { out << term; });
+        }
+        return res;
+    }
 
     auto operator()(TermTuple const &term) const -> std::optional<Symbol> {
         if (term.pool().size() != 1) {
@@ -214,9 +219,7 @@ class Evaluate {
             return std::nullopt;
         }
         if (val->type() != SymbolType::number) {
-            CLINGO_REPORT_LOC(*log_, info_operation_undefined, location(term)) << "operation undefined:\n"
-                                                                               << "  |" << *val << "|\n"
-                                                                               << ErrorContext{root_};
+            report_(location(term), [&val](std::ostream &out) { out << "|" << *val << "|"; });
             return std::nullopt;
         }
         return store_->num_ref(abs(val->num()));
@@ -235,10 +238,7 @@ class Evaluate {
                 lp = "(";
                 rp = ")";
             }
-            CLINGO_REPORT_LOC(*log_, info_operation_undefined, location(term))
-                << "operation undefined:\n"
-                << "  " << term.op() << lp << rhs.value() << rp << "\n"
-                << ErrorContext{root_};
+            report_(location(term), [&](std::ostream &out) { out << term.op() << lp << rhs.value() << rp; });
         }
         return res;
     }
@@ -257,23 +257,34 @@ class Evaluate {
                 lp = "(";
                 rp = ")";
             }
-            CLINGO_REPORT_LOC(*log_, info_operation_undefined, location(term))
-                << "operation undefined:\n"
-                << "  " << lhs.value() << term.op() << lp << rhs.value() << rp << "\n"
-                << ErrorContext{root_};
+            report_(location(term),
+                    [&](std::ostream &out) { out << lhs.value() << term.op() << lp << rhs.value() << rp; });
         }
         return res;
     }
 
   private:
+    //! Report an undefined operation.
+    //!
+    //! In const statements, undefined operations are errors.
+    template <class F> void report_(Location const &loc, F const &print) const {
+        auto code = root_ != nullptr ? MessageCode::error : MessageCode::info_operation_undefined;
+        if (log_->check(code)) {
+            auto rep = Report{*log_, code, loc};
+            rep.out() << "operation undefined:\n  ";
+            print(rep.out());
+            rep.out() << "\n" << ErrorContext{root_};
+        }
+    }
+
     Logger *log_;
     SymbolStore *store_;
     ConstMap const *map_;
     StmConst const *root_;
 };
 
-[[maybe_unused]] auto evaluate(Logger &log, SymbolStore &store, ConstMap const &map, StmConst const &stm)
-    -> std::optional<Symbol> {
+[[maybe_unused]] auto evaluate(Logger &log, SymbolStore &store, ConstMap const &map,
+                               StmConst const &stm) -> std::optional<Symbol> {
     return std::visit(Evaluate{log, store, map, &stm}, stm.value());
 }
 
@@ -373,7 +384,11 @@ void evaluate_const(Logger &log, SymbolStore &store, std::vector<StmConst> const
         if (scc.size() == 1 && !dep.has_loop(scc.front())) {
             auto const &stm = stms[scc.front()];
             if (map.find(stm.name())->second == scc.front()) {
-                if (auto value = evaluate(log, store, res, stm); value) {
+                auto value = evaluate(log, store, res, stm);
+                if (!value) {
+                    // NOTE: the reason has already been reported
+                    ret = false;
+                } else {
                     auto [it, ins] = res.try_emplace(SharedString(stm.name()), stm, *value);
                     if (!ins) {
                         if (it->second.first.type() < stm.type()) {

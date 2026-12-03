@@ -55,9 +55,11 @@ auto rewrite_messages(std::vector<char const *> const &stms) -> SV {
 
 TEST_CASE("rewrite_program") {
     // test const evaluation
-    REQUIRE(rewrite_program({"#const n = 1.", "#const m = n.", "#const o = n+k.", "#program part(k,n).", "a(k,n).",
-                             "b(k,m,X) :- a(k,X)."}) == SV{"#const n=1. [default]", "#const m=1. [default]",
-                                                           "#program part(k,n).", "a(k,n).", "b(k,1,X) :- a(k,X)."});
+    REQUIRE(
+        rewrite_program({"#const n = 1.", "#const m = n.", "#program part(k,n).", "a(k,n).", "b(k,m,X) :- a(k,X)."}) ==
+        SV{"#const n=1. [default]", "#const m=1. [default]", "#program part(k,n).", "a(k,n).", "b(k,1,X) :- a(k,X)."});
+    // constants with undefined values are rejected (program parameters are not visible in const statements)
+    REQUIRE_THROWS(rewrite_program({"#const n = 1.", "#const o = n+k.", "#program part(k).", "a(k,o)."}));
     // test parameter mapping
     REQUIRE(rewrite_program({"#program a(x,y).", "p(x,z).", "#program a(y,z).", "p(y,z)."}) ==
             SV{"#program a(x,y).", "p(x,z).", "p(x,y)."});

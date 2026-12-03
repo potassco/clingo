@@ -49,7 +49,8 @@ template <class F>
 
 //! Evaluate the given const statements storing the result in the given map.
 //!
-//! Note that this will fail if the const statements contain variables or external functions.
+//! Note that this will fail if the const statements contain variables or external functions. Furthermore, the
+//! evaluation fails with an error if the value of a constant is undefined.
 void evaluate_const(Logger &log, SymbolStore &store, std::vector<StmConst> const &stms, ConstMap &res);
 
 //! @}
