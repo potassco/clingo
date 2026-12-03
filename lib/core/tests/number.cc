@@ -167,6 +167,52 @@ TEST_CASE("number_op") {
     REQUIRE(Number(2147483647) <= Number("2147483648"));
 }
 
+TEST_CASE("number_assign") {
+    // big = big must copy the value of the source and leave the source intact
+    auto a = Number{"2147483649"};
+    auto b = Number{"-9999999999"};
+    a = b;
+    REQUIRE(a == Number{"-9999999999"});
+    REQUIRE(b == Number{"-9999999999"});
+    // the same for a big number produced by an overflowing operation
+    auto c = Number{std::numeric_limits<int32_t>::min()};
+    c /= Number{-1};
+    a = c;
+    REQUIRE(a == Number{"2147483648"});
+    REQUIRE(c == Number{"2147483648"});
+    // big = int and int = big
+    a = Number{3};
+    REQUIRE(a == 3);
+    auto d = Number{3};
+    d = b;
+    REQUIRE(d == Number{"-9999999999"});
+}
+
+TEST_CASE("number_op_assign") {
+    // NOTE: in-place operators on big numbers alias input and output
+    auto check = [](char const *a, auto op, int32_t b, char const *res) {
+        auto x = Number{a};
+        op(x, Number{b});
+        CAPTURE(a, b, res, x);
+        REQUIRE(x == Number{res});
+    };
+    auto div = [](Number &x, Number const &y) { x /= y; };
+    auto mod = [](Number &x, Number const &y) { x %= y; };
+    auto mul = [](Number &x, Number const &y) { x *= y; };
+    auto add = [](Number &x, Number const &y) { x += y; };
+    auto sub = [](Number &x, Number const &y) { x -= y; };
+    check("-999999999999", div, -1, "999999999999");
+    check("-999999999999", div, 3, "-333333333333");
+    check("-1000000000000", div, 3, "-333333333334");
+    check("1000000000000", div, -3, "-333333333334");
+    check("-1000000000000", div, -3, "333333333333");
+    check("-1000000000000", mod, 3, "2");
+    check("1000000000000", mod, -3, "-2");
+    check("-999999999999", mul, -1, "999999999999");
+    check("999999999999", add, 1, "1000000000000");
+    check("1000000000000", sub, 1, "999999999999");
+}
+
 TEST_CASE("number_bitwise") {
     auto num = [](auto x) { return Number{std::to_string(x)}; };
     // NOLINTNEXTLINE(bugprone-random-generator-seed): the tests should be reproducible

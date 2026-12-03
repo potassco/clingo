@@ -661,7 +661,8 @@ auto Number::operator=(Number const &other) -> Number & {
     }
     // big = big
     else if (repr_is_bigint(other.repr_)) {
-        handle_error(mp_int_copy(&repr_to_bigint(repr_)->num, &repr_to_bigint(other.repr_)->num));
+        // NOTE: mp_int_copy(a, c) copies a into c
+        handle_error(mp_int_copy(&repr_to_bigint(other.repr_)->num, &repr_to_bigint(repr_)->num));
     }
     return *this;
 }
