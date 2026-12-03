@@ -5,15 +5,16 @@
 
 namespace CppClingo::Input {
 
-class TheoryAtomParser;
-
 //! @addtogroup input_rewrite
 //! @{
 
-//! Rewrite the given statement.
+//! Rewrite the given statement adding the results to the statement vector.
 //!
-//! This functions pulls together all the different rewriting steps.
-//! There are some optional rewriting steps that can be configured via options.
+//! Theory atoms are parsed, anonymous variables replaced, and pools
+//! expanded. Each resulting statement is then projected (depending on the
+//! options), its parameters are substituted, and it is normalized
+//! (simplification, unpooling relations, substituting assignments, and
+//! computing bounds) before its safety is checked.
 //!
 //! Returns false if errors have been reported. Then the added statements must
 //! not be used.
