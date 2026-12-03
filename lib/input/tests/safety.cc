@@ -96,6 +96,15 @@ TEST_CASE("check_safety") {
     REQUIRE(cs_stm("#heuristic p(X) : X=Y, not q(Y). [X@Z,X]") == "<unsafe>");
     REQUIRE(cs_stm("#heuristic p(X) : X=Y, not q(Y). [X@Y,Z]") == "<unsafe>");
 
+    // external functions
+    REQUIRE(cs_stm("h(X) :- p(@f(X)).") == "<unsafe>");
+    REQUIRE(cs_stm("h(X) :- p(g(@f(X))).") == "<unsafe>");
+    REQUIRE(cs_stm("h(X) :- @f(X)=1.") == "<unsafe>");
+    REQUIRE(cs_stm("h(X) :- 1=@f(X).") == "<unsafe>");
+    REQUIRE(cs_stm("h(X) :- X=#count { Y: p(Y) }; @f(X)=1.") == "h(X) :- X = #count { Y: p(Y) }; @f(X)=1., U");
+    REQUIRE(cs_stm("h(X) :- @f(X)=1; p(X).") == "h(X) :- p(X); @f(X)=1., C");
+    REQUIRE(cs_stm("h(X,Y) :- Y=@f(X); p(X).") == "h(X,Y) :- p(X); Y=@f(X)., C");
+
     REQUIRE(cs_stm("p(f\"{X}\").") == "<unsafe>");
     REQUIRE(cs_stm(":- p(f\"{X}\").") == "<unsafe>");
     REQUIRE(cs_stm("p(f\"{X}\") :- X=1.") == "p(f\"{X}\") :- X=1., U");

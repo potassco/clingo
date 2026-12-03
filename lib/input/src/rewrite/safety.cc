@@ -63,6 +63,8 @@ class GetDep {
     }
 
     void operator()(TermFunction const &term, bool can_provide) const {
+        // NOTE: the value of an external function cannot be matched against its arguments
+        can_provide = can_provide && !term.external();
         for (auto const &elem : term.pool()) {
             (*this)(elem, can_provide);
         }
@@ -210,11 +212,14 @@ template <class CB> class MakeNode {
     VariableSet const *provided_;
 };
 
+//! A literal providing and depending on variables.
+//!
+//! A literal can have two nodes if it is an equality, which can be flipped.
 template <class Lit> struct Node {
-    Node(Lit const &lit, size_t done, StringVec provide, StringVec depend, bool swap)
-        : lit{&lit}, done{done}, provide{std::move(provide)}, depend{std::move(depend)}, swap{swap} {}
+    Node(Lit const &lit, size_t index, StringVec provide, StringVec depend, bool swap)
+        : lit{&lit}, index{index}, provide{std::move(provide)}, depend{std::move(depend)}, swap{swap} {}
     Lit const *lit;
-    size_t done;
+    size_t index;
     StringVec provide;
     StringVec depend;
     bool swap;
@@ -243,18 +248,13 @@ using PrepareResult = std::pair<decltype(Util::ResultVec{std::declval<Span const
 template <class Span>
 [[nodiscard]] auto prepare_lits(Logger &log, Span const &lits, VariableSet const &global, VariableSet const &bound,
                                 VariableSet const &extra = VariableSet{}) -> PrepareResult<Span> {
-    auto res = PrepareResult<Span>{lits, VariableSet{}};
+    auto res = PrepareResult<Span>{lits, extra};
 
     auto &[res_body, provided] = res;
-    auto nodes = NodeVec<typename std::decay_t<decltype(lits)>::value_type>{};
-    auto done = std::vector<bool>{};
-
-    for (auto const &var : extra) {
-        provided.insert(var);
-    }
+    auto nodes = NodeVec<typename Span::value_type>{};
+    auto done = std::vector<bool>(lits.size(), false);
 
     nodes.reserve(2 * lits.size());
-    done.resize(lits.size(), false);
     size_t index = 0;
     CLINGO_REPORT(log, trace) << "literal dependencies";
     for (auto const &lit : lits) {
@@ -268,16 +268,17 @@ template <class Span>
     }
 
     CLINGO_REPORT(log, trace) << "literal order";
+    // NOTE: the nodes before it stay provided because the set of provided variables only grows
     for (auto it = nodes.begin(); it != nodes.end();) {
-        auto jt = std::stable_partition(nodes.begin(), nodes.end(),
+        auto jt = std::stable_partition(it, nodes.end(),
                                         [&provided](auto const &node) { return is_provided(provided, node.depend); });
         if (jt == it) {
             break;
         }
         for (; it != jt; ++it) {
-            if (!done[it->done]) {
+            if (!done[it->index]) {
                 CLINGO_REPORT(log, trace) << "  " << *it->lit;
-                done[it->done] = true;
+                done[it->index] = true;
                 provided.insert(it->provide.begin(), it->provide.end());
                 if (&res_body.current() == it->lit && !it->swap) {
                     res_body.keep();
@@ -315,11 +316,8 @@ auto check_provided(VariableSet const &bound, VariableSet const &provided, auto 
 
 void report(Logger &log, VariableSet const &vars, VariableSet const &bound, auto const &x) {
     VariableVec unsafe;
-    unsafe.reserve(vars.size() - bound.size());
-    std::copy_if(vars.begin(), vars.end(), std::back_inserter(unsafe),
-                 [&bound](auto const &var) { return !bound.contains(var); });
+    std::ranges::copy_if(vars, std::back_inserter(unsafe), [&bound](auto const &var) { return !bound.contains(var); });
     std::ranges::sort(unsafe);
-    unsafe.erase(std::ranges::unique(unsafe).begin(), unsafe.end());
     CLINGO_REPORT_LOC(log, error, location(x)) << "unsafe variables in:\n"
                                                << "  " << x << "\n"
                                                << "note: the following variables are unsafe:\n"
