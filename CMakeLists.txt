@@ -118,7 +118,8 @@ if(CLINGO_PROFILE)
 endif()
 
 if(MSVC)
-    add_compile_options(/bigobj)
+    # NOTE: sources and string literals are UTF-8 independent of the code page
+    add_compile_options(/bigobj /utf-8)
 endif()
 
 find_package(RE2C "3.0" REQUIRED)
