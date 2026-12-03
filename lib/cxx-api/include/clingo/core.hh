@@ -599,12 +599,12 @@ class Library {
   public:
     //! Constructs a library object.
     //!
-    //! @param flags the flags to create the library with
+    //! @param flags the flags to create the library with; by default, symbols are stored using the slotted allocator
     //! @param logger the logger to use for messages; if nullptr, the default logger is used
     //! @param level the log level for the logger
     //! @param limit the message limit for the logger; defaults to `default_message_limit`
-    explicit Library(LibraryFlags flags = LibraryFlags::none, Logger logger = nullptr, LogLevel level = LogLevel::info,
-                     size_t limit = default_message_limit) {
+    explicit Library(LibraryFlags flags = LibraryFlags::slotted, Logger logger = nullptr,
+                     LogLevel level = LogLevel::info, size_t limit = default_message_limit) {
         auto log = logger ? std::make_unique<Logger>(std::move(logger)) : nullptr;
         auto has_log = static_cast<bool>(log);
         rep_.reset(Detail::call<clingo_lib_new>(static_cast<clingo_lib_flags_t>(flags),

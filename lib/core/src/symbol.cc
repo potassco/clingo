@@ -56,7 +56,8 @@ class SimpleAlloc {
 
 //! A slotted allocator made for single-thread or locked multi-threaded use.
 //!
-//! This allocator should hopefully speed up allocation of symbols.
+//! Symbols are allocated in few distinct sizes, which this allocator serves
+//! from per-size free lists.
 class SlottedAlloc {
   public:
     struct Node {

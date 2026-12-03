@@ -772,8 +772,8 @@ auto default_symbol_store() -> SymbolStore &;
 
 //! Construct a new symbol store.
 //!
-//! Optionally, a slotted allocator can be used to (hopefully) speed up
-//! allocation.
+//! Optionally, a slotted allocator can be used, which usually speeds up
+//! allocation and reduces memory use.
 //!
 //! Either a default store for single-threaded use or a locked one for
 //! multi-threaded use can be created.

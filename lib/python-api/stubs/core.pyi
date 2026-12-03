@@ -128,8 +128,8 @@ class Library:
             shared: Indicates whether symbols should be created in a thread-safe
                 manner. Setting this to false might improve performance in
                 single-threaded applications.
-            slotted: Use a slotted allocator to store symbols. Setting this to true
-                might improve performance.
+            slotted: Use a slotted allocator to store symbols, which usually
+                improves performance.
             fast_release: Release stored symbols without checking for references. Leads
                 to crashes if symbols are still referenced. Use with care.
             log_level: The log level.
