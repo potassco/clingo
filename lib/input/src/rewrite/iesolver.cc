@@ -5,8 +5,8 @@ namespace CppClingo::Input {
 
 namespace {
 
-//! Helper to merge adjancent elements in a sequence.
-template <class It, class Merge> auto merge_adjancent(It first, It last, Merge m) -> It {
+//! Helper to merge adjacent elements in a sequence.
+template <class It, class Merge> auto merge_adjacent(It first, It last, Merge m) -> It {
     if (first == last) {
         return last;
     }
@@ -28,8 +28,22 @@ void add_term(IETermVec &terms, IETerm term) {
 }
 
 auto simplify(IETermVec &terms) -> Number {
+    // sort according to variables
+    std::ranges::sort(terms);
+
+    // combine adjacent terms referring to the same variable
+    terms.erase(merge_adjacent(terms.begin(), terms.end(),
+                               [](auto &a, auto &b) {
+                                   if (a.variable == b.variable) {
+                                       a.coefficient += b.coefficient;
+                                       return true;
+                                   }
+                                   return false;
+                               }),
+                terms.end());
+
+    // remove constants and terms whose coefficients cancel
     auto bound = Number{0};
-    // remove terms not associated with a variable
     auto last = std::ranges::partition(terms, [](auto &term) {
                     return !term.variable.empty() && term.coefficient != 0;
                 }).begin();
@@ -37,20 +51,6 @@ auto simplify(IETermVec &terms) -> Number {
         bound += current->coefficient;
     }
     terms.erase(last, terms.end());
-
-    // sort according to variables
-    std::ranges::sort(terms);
-
-    // combine adjacent terms referring to the same variable
-    terms.erase(merge_adjancent(terms.begin(), terms.end(),
-                                [](auto &a, auto &b) {
-                                    if (a.variable == b.variable) {
-                                        a.coefficient += b.coefficient;
-                                        return true;
-                                    }
-                                    return false;
-                                }),
-                terms.end());
     return bound;
 }
 
@@ -144,33 +144,9 @@ auto operator<<(std::ostream &out, IE const &ie) -> std::ostream & {
 }
 
 void IESolver::add(IE ie) {
-    auto &terms = ie.terms;
-
-    // sort according to variables
-    std::ranges::sort(terms);
-
-    // combine adjacent terms referring to the same variable
-    terms.erase(merge_adjancent(terms.begin(), terms.end(),
-                                [](auto &a, auto &b) {
-                                    if (a.variable == b.variable) {
-                                        a.coefficient += b.coefficient;
-                                        return true;
-                                    }
-                                    return false;
-                                }),
-                terms.end());
-
-    // remove terms not associated with a variable
-    auto last = std::ranges::partition(terms, [](auto &term) {
-                    return !term.variable.empty() && term.coefficient != 0;
-                }).begin();
-    for (auto end = terms.end(), current = last; current != end; ++current) {
-        ie.bound -= current->coefficient;
-    }
-    terms.erase(last, terms.end());
-
-    // add the preprocessed constraint
-    if (!terms.empty() || ie.bound < 0) {
+    ie.bound -= simplify(ie.terms);
+    // NOTE: constraints without variables are only kept if they are unsatisfiable
+    if (!ie.terms.empty() || ie.bound > 0) {
         ies_.emplace_back(std::move(ie));
     }
 }

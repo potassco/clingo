@@ -29,6 +29,9 @@ TEST_CASE("compute_bounds") {
     REQUIRE(cb_stm("h :- p(X),-0x80000000<=X, X<=0x2147483648.") ==
             "h :- p(X); -2147483648<=X; X=-2147483648..142929835592.");
     REQUIRE(cb_stm("h :- X>=0; X+Y=6; -3*X+Y=2.") == "h :- X=1; X+Y=6; -3*X+Y=2; Y=5.");
+    // inequalities whose variables cancel
+    REQUIRE(cb_stm("h :- X=0..3; X>X.") == "#true.");
+    REQUIRE(cb_stm("h :- X=0..3; X+1>=X.") == "h :- X=0..3; X+1>=X.");
 
     // body literals
     REQUIRE(cb_stm("h :- X>=0; p(X): X+Y=6, -3*X+Y=2.") == "h :- X>=0; p(X): X+Y=6, -3*X+Y=2, X=1, Y=5.");

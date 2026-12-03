@@ -41,6 +41,17 @@ TEST_CASE("iesolver") {
         REQUIRE(solver.domain().at(x) == IEInterval{Number{1}, Number{1}});
         REQUIRE(solver.domain().at(y) == IEInterval{Number{5}, Number{5}});
     }
+    SECTION("simplify") {
+        // x - x + 2 + y
+        auto terms = IETermVec{{{1}, x}, {{2}, String{}}, {{1}, y}, {{-1}, x}};
+        REQUIRE(simplify(terms) == 2);
+        REQUIRE(terms == IETermVec{{{1}, y}});
+    }
+    SECTION("constant") {
+        // 0 >= 1
+        solver.add(IE{{{{1}, x}, {{-1}, x}}, {1}});
+        REQUIRE(!solver.compute(log));
+    }
     SECTION("terminate") {
         // X >= 0
         // X - Y >= 0

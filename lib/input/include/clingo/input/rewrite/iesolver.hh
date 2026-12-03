@@ -38,7 +38,8 @@ using IETermVec = std::vector<IETerm>;
 void add_term(IETermVec &terms, IETerm term);
 //! Simplify the given sum of terms.
 //!
-//! Returns the sum constants and removes them from the sum.
+//! Combines terms with the same variable and removes terms whose coefficients
+//! cancel. Returns the sum of the constants and removes them from the sum.
 auto simplify(IETermVec &terms) -> Number;
 
 //! An inequality of form terms >= bound.

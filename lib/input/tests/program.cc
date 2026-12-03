@@ -122,6 +122,14 @@ TEST_CASE("rewrite_message_limit") {
     REQUIRE(msgs.back() == "rewriting failed");
 }
 
+TEST_CASE("rewrite_bounds") {
+    // products with constants on the side that is subtracted
+    REQUIRE(rewrite_program({"h :- X=0..3; Y=0..3; (X+Y+1)*2<=6."}) ==
+            SV{"#program base.", "h :- X=0..2; Y=0..2; (X+Y+1)*2<=6."});
+    REQUIRE(rewrite_program({"h :- X=0..3; Y=0..3; 6>=(X+Y+1)*2."}) ==
+            SV{"#program base.", "h :- X=0..2; Y=0..2; 6>=(X+Y+1)*2."});
+}
+
 TEST_CASE("check_const") {
     for (auto const *stm : {"#const n = X+1.", "#const n = |X|.", "#const n = -X."}) {
         REQUIRE(rewrite_messages({stm}).size() == 1);
@@ -159,8 +167,7 @@ TEST_CASE("rewrite_substitute") {
     REQUIRE(rewrite_program({"q(Y) :- X=1; Y=X+1."}) == SV{"#program base.", "q(2)."});
     // substitution can expose relations that have to be unpooled again
     REQUIRE(rewrite_program({"Z < { X<=0 } :- p(Z); X=0."}) == SV{"#program base.", " :- p(Z); Z>=1."});
-    REQUIRE(rewrite_program({"Z < { X<=0 } < 2 :- p(Z); X=0."}) ==
-            SV{"#program base.", " :- p(Z); Z>=1.", " :- p(Z); 1>=2."});
+    REQUIRE(rewrite_program({"Z < { X<=0 } < 2 :- p(Z); X=0."}) == SV{"#program base.", " :- p(Z); Z>=1."});
     REQUIRE(rewrite_program({"q(Z) :- p(Z); X=0; not Z < #count { 1: X<=0 }."}) ==
             SV{"#program base.", "q(Z) :- p(Z); Z>=1."});
     REQUIRE(rewrite_program({"q(Z) :- p(Z); X=0; Z < #count { 1: X<=0 } < 2."}) ==

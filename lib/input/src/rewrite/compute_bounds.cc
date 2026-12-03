@@ -158,7 +158,7 @@ class ExtractTerms {
                 }
                 auto fixed = fixed_lhs * fixed_rhs;
                 if (!add_) {
-                    fixed *= -fixed;
+                    fixed *= -1;
                 }
                 add_term(*terms_, IETerm{std::move(fixed), String{}});
                 if (!lhs.empty()) {
@@ -451,7 +451,6 @@ class ComputeBounds {
         // adjust relation literals in condition
         BoundStateMap states;
         states.resize(dom.size());
-        states.reserve(dom.size());
         for (auto const &lit : view) {
             Lit const *slit = nullptr;
             if constexpr (std::is_same_v<typename Span::value_type, BdLit>) {
