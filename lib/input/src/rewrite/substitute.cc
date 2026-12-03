@@ -651,6 +651,45 @@ class LocalRemover final : public Transformer {
     StringSet const *blocked_;
 };
 
+//! Count the local variables of elements.
+class LocalVariableCounter final : public Visitor {
+  public:
+    explicit LocalVariableCounter(VariableSet const &global, size_t &count) : global_{&global}, count_{&count} {}
+
+  private:
+    using Visitor::do_visit;
+
+    template <class E> void count_local(E const &elem) const {
+        for (auto const &var : select_variables(elem)) {
+            if (!global_->contains(var)) {
+                ++*count_;
+            }
+        }
+    }
+
+    void do_visit(CondLit const &lit) const override { count_local(lit); }
+    void do_visit(SetAggregateElement const &elem) const override { count_local(elem); }
+    void do_visit(HdLitAggregateElement const &elem) const override { count_local(elem); }
+    void do_visit(BdLitAggregateElement const &elem) const override { count_local(elem); }
+    void do_visit(TheoryElement const &elem) const override { count_local(elem); }
+    void do_visit(OptimizeElement const &elem) const override { count_local(elem); }
+
+    VariableSet const *global_;
+    size_t *count_;
+};
+
+//! Count the variables of a statement per scope.
+//!
+//! This is the number of global variables plus the number of local variables
+//! of each element. Substituting a variable decreases the count while each
+//! auxiliary variable introduced by simplification increases it.
+auto count_scoped_variables(Stm const &stm) -> size_t {
+    auto global = select_variables(stm, VariableContext::global);
+    auto count = global.size();
+    LocalVariableCounter{global, count}.visit(stm);
+    return count;
+}
+
 } // namespace
 
 [[nodiscard]] auto map_params(RewriteContext &ctx, Term const &term) -> std::optional<Term> {
@@ -748,6 +787,11 @@ auto substitute(RewriteContext &ctx, Stm const &stm) -> Util::ResultState<Stm, T
         res_smp = simplify(ctx, *res_sub);
         if (!res_smp.value) {
             res_smp.value = *std::move(res_sub);
+        }
+        // NOTE: simplification can introduce auxiliary variables; requiring
+        // fewer variables ensures that repeated substitution terminates
+        if (count_scoped_variables(*res_smp.value) >= count_scoped_variables(stm)) {
+            return {TruthValue::unknown};
         }
     }
     return res_smp;

@@ -251,6 +251,11 @@ TEST_CASE("rewrite_substitute") {
             SV{"#program base.", "q(Z) :- p(Z); Z>=1."});
     REQUIRE(rewrite_program({"q(Z) :- p(Z); X=0; Z < #count { 1: X<=0 } < 2."}) ==
             SV{"#program base.", "q(Z) :- p(Z); 1<2; Z<1."});
+    // substitution does not introduce additional auxiliary variables
+    REQUIRE(rewrite_program({" :- X=1; Y < @g(Z*W); p(X,Y,Z,W)."}) ==
+            SV{"#program base.", " :- p(1,Y,Z,W); __A_0=@g(Z*W); Y<__A_0."});
+    REQUIRE(rewrite_program({"h(X) :- p(@g(X+1)); q(X)."}) ==
+            SV{"#program base.", "h(X) :- p(__A_0); q(X); __A_0=@g(1*X+1)."});
 }
 
 } // namespace CppClingo::Input::Test

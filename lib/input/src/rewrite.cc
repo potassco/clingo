@@ -89,18 +89,15 @@ class RewriteUnpooled {
 
     //! Substitute assignments and continue rewriting the result.
     //!
-    //! Returns false if there was nothing to substitute. If reduce is true,
-    //! the substitution is only applied if it reduces the number of variables.
-    [[nodiscard]] auto substitute_assignments_(Stm const &stm, std::string const &indent, bool reduce = false) const
-        -> bool {
+    //! Returns false if there was nothing to substitute.
+    //!
+    //! Each substitution reduces the number of variables (see substitute),
+    //! which bounds the depth of the recursion.
+    [[nodiscard]] auto substitute_assignments_(Stm const &stm, std::string const &indent) const -> bool {
         // NOTE: substituting assignments simplifies the statement, which can
         // introduce relations that have to be unpooled again
         auto [state_sub, res_sub] = substitute(*ctx_, stm);
         if (!res_sub) {
-            return false;
-        }
-        if (reduce && select_variables(*res_sub, VariableContext::all).size() >=
-                          select_variables(stm, VariableContext::all).size()) {
             return false;
         }
         CLINGO_REPORT(ctx_->logger(), debug) << indent << "substitute assignments: " << *res_sub;
@@ -118,10 +115,8 @@ class RewriteUnpooled {
         if (res_cb) {
             CLINGO_REPORT(ctx_->logger(), debug) << indent << "compute bounds: " << *res_cb;
             // NOTE: bounds can fix the value of a variable, which can then be
-            // substituted (simplification can introduce auxiliary variables, so
-            // this is only done if the number of variables decreases to ensure
-            // termination)
-            if (state_cb && substitute_assignments_(*res_cb, indent, true)) {
+            // substituted
+            if (state_cb && substitute_assignments_(*res_cb, indent)) {
                 return;
             }
         }
