@@ -190,28 +190,29 @@ auto TheoryAtomParser::parse(Logger &log, TheoryAtom<has_sign> const &atom, [[ma
     if (it == atom_table_.end()) {
         CLINGO_REPORT_LOC(log, error, atom.loc()) << "atom definition not found `" << name << "/" << arity << "`";
         has_error_ = true;
-        // maybe clear guard and elems...
         return std::nullopt;
     }
     auto const &[type, index, guard] = it->second;
     if constexpr (has_sign) {
-        if (type == TheoryAtomType::head || type == TheoryAtomType::directive) {
+        if (type == TheoryAtomType::head) {
             CLINGO_REPORT_LOC(log, error, atom.loc()) << "theory atom may only occur in head";
             has_error_ = true;
-            // maybe clear guard and elems...
+            return std::nullopt;
+        }
+        if (type == TheoryAtomType::directive) {
+            CLINGO_REPORT_LOC(log, error, atom.loc()) << "theory directive may only occur as fact";
+            has_error_ = true;
             return std::nullopt;
         }
     } else {
         if (type == TheoryAtomType::body) {
             CLINGO_REPORT_LOC(log, error, atom.loc()) << "theory atom may only occur in body";
             has_error_ = true;
-            // maybe clear guard and elems...
             return std::nullopt;
         }
         if (type == TheoryAtomType::directive && !fact) {
-            CLINGO_REPORT_LOC(log, error, atom.loc()) << "theory atom must be a directive";
+            CLINGO_REPORT_LOC(log, error, atom.loc()) << "theory directive may only occur as fact";
             has_error_ = true;
-            // maybe clear guard and elems...
             return std::nullopt;
         }
     }
@@ -221,14 +222,12 @@ auto TheoryAtomParser::parse(Logger &log, TheoryAtom<has_sign> const &atom, [[ma
         if (!guard) {
             CLINGO_REPORT_LOC(log, error, atom.loc()) << "unexpected guard in theory atom";
             has_error_ = true;
-            // maybe clear guard and elems...
             return std::nullopt;
         }
         auto const &[guard_set, guard_index] = *guard;
         if (!guard_set.contains(atom.rhs()->op())) {
             CLINGO_REPORT_LOC(log, error, atom.loc()) << "unexpected guard in theory atom";
             has_error_ = true;
-            // maybe clear guard and elems...
             return std::nullopt;
         }
         rhs = ParseTheoryTerm{log, term_parsers_[guard_index]}.transform(*atom.rhs());

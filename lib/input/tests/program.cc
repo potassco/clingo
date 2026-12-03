@@ -112,6 +112,27 @@ TEST_CASE("rewrite_theory_errors") {
     msgs = rewrite_messages({"#theory x { t { + : 0, binary, left }; &a/0: t, any }.", "&a { 1 ++ (2,3); 4 }."});
     REQUIRE(msgs.size() == 2);
     REQUIRE(msgs[0].starts_with("<string>:1:6-16: error: cannot parse operator `++`"));
+    // theory atoms are parsed once on the written statement
+    auto const *thy = "#theory x { t { + : 0, binary, left }; &a/0: t, any; &b/0: t, body; &d/1: t, directive }.";
+    msgs = rewrite_messages({thy, "&a { 1 ++ 2 } :- p(1;2)."});
+    REQUIRE(msgs.size() == 2);
+    REQUIRE(msgs[0].ends_with("cannot parse operator `++`"));
+    msgs = rewrite_messages({thy, "&a { 1 ++ 2 : 1>2 }."});
+    REQUIRE(msgs.size() == 2);
+    REQUIRE(msgs[0].ends_with("cannot parse operator `++`"));
+    msgs = rewrite_messages({thy, "&b { 1 } :- 1>2."});
+    REQUIRE(msgs.size() == 2);
+    REQUIRE(msgs[0].ends_with("theory atom may only occur in body"));
+    // directives are checked against the written body
+    msgs = rewrite_messages({thy, "&d(1) { 1 } :- 1<2."});
+    REQUIRE(msgs.size() == 2);
+    REQUIRE(msgs[0].ends_with("theory directive may only occur as fact"));
+    msgs = rewrite_messages({thy, "p :- &d(1) { 1 }."});
+    REQUIRE(msgs.size() == 2);
+    REQUIRE(msgs[0].ends_with("theory directive may only occur as fact"));
+    REQUIRE(rewrite_program({thy, "&d(1..2) { 1 }."}) ==
+            SV{"#theory x {\n  t { + : 0, binary, left };\n  &a/0: t, any;\n  &b/0: t, body;\n  &d/1: t, directive\n}.",
+               "#program base.", "&d(__A_0) { 1 } :- __A_0=1..2."});
 }
 
 TEST_CASE("rewrite_message_limit") {

@@ -11,6 +11,10 @@ namespace CppClingo::Input {
 //! @{
 
 //! Parse theory atoms in the given statement with the given parser.
+//!
+//! This is applied to the written statement before any other rewriting so
+//! that errors are reported once per statement and directives are checked
+//! against the written body.
 auto rewrite_theory(RewriteContext &ctx, Stm const &stm) -> std::optional<Stm>;
 
 //! @}

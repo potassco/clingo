@@ -130,15 +130,9 @@ class RewriteUnpooled {
         if (res_cs) {
             CLINGO_REPORT(ctx_->logger(), debug) << indent << "check safety: " << *res_cs;
         }
-        stm = std::move(res_cs).value_or(std::move(stm));
-        if (keep()) {
-            return;
+        if (!keep()) {
+            stms_->emplace_back(std::move(res_cs).value_or(std::move(stm)));
         }
-        auto res_thy = rewrite_theory(*ctx_, stm);
-        if (res_thy) {
-            CLINGO_REPORT(ctx_->logger(), debug) << indent << "theory: " << *res_thy;
-        }
-        stms_->emplace_back(std::move(res_thy).value_or(std::move(stm)));
     }
 
     RewriteContext *ctx_;
@@ -150,11 +144,18 @@ class RewriteUnpooled {
 void rewrite(RewriteContext &ctx, Stm const &stm, StmVec &stms) {
     ctx.init(select_variables(stm, VariableContext::all), "__A_");
     CLINGO_REPORT(ctx.logger(), debug) << "rewrite: " << stm;
-    auto opt = rewrite_anonymous(stm, ctx.gen());
+    // NOTE: theory atoms are parsed first so that errors are reported once
+    // per written statement and directives are checked on the written body
+    auto res_thy = rewrite_theory(ctx, stm);
+    if (res_thy) {
+        CLINGO_REPORT(ctx.logger(), debug) << "  theory: " << *res_thy;
+    }
+    auto const &stm_thy = res_thy ? *res_thy : stm;
+    auto opt = rewrite_anonymous(stm_thy, ctx.gen());
     if (opt) {
         CLINGO_REPORT(ctx.logger(), debug) << "  anonymous: " << *opt;
     }
-    auto res = std::move(opt).value_or(stm);
+    auto res = std::move(opt).value_or(stm_thy);
 
     auto rewrite_unpooled = RewriteUnpooled{ctx, stms};
     if (auto unpooled = unpool(ctx, res); unpooled) {

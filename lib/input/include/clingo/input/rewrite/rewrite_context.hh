@@ -78,6 +78,10 @@ class TheoryAtomParser {
     void add_theory(Logger &log, StmTheory const &stm);
 
     //! Parse the given theory atom.
+    //!
+    //! Reports an error if the atom is not defined, occurs in the wrong
+    //! position, or has an undefined guard. Directives must be facts, which is
+    //! indicated by the fact parameter (ignored for body atoms).
     template <bool has_sign>
     auto parse(Logger &log, TheoryAtom<has_sign> const &atom, bool fact) const -> std::optional<TheoryAtom<has_sign>>;
 
