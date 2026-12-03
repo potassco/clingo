@@ -146,6 +146,10 @@ TEST_CASE("rewrite_removed_parts") {
     REQUIRE(!unsafe({"h(X) :- X > 0; X < 3; 1 > 2."}));
     REQUIRE(!unsafe({"h(X) :- X > 0; X < 3; Y = 1; Y = 2."}));
     REQUIRE(!unsafe({"h(X,Y) :- X+Y > 5; X = 1..2; Y = 1..2."}));
+    // kept parts with auxiliary variables are safe
+    REQUIRE(!unsafe({"p(X+Y) : #false :- q(X,Y)."}));
+    REQUIRE(!unsafe({"p(@f(X)) : 1 > 2 | h :- q(X)."}));
+    REQUIRE(unsafe({"p(X+Z) : #false :- q(X,Y)."}));
     // the result does not depend on the values of constants
     for (auto const *n : {"#const n = 1.", "#const n = 3."}) {
         REQUIRE(!unsafe({n, "h(X) :- X > 0; X < 3; Y < n; Y > 1."}));

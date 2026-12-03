@@ -175,8 +175,7 @@ TEST_CASE("simplify_aux") {
     // intervals with equal bounds
     REQUIRE(simplify_term("1..1") == "1, U");
     REQUIRE(simplify_term("1..(2-1)") == "1, U");
-    REQUIRE(simplify_term("X..X") == "1*X+0, U");
-    REQUIRE(simplify_term("f(X..X)", SimplifyTermFlags::matchable) == "f(1*X+0), U");
+    REQUIRE(simplify_term("X..X") == "__A_0, __A_0=X..X, U");
     // empty intervals fail
     REQUIRE(simplify_term("2..1") == "<unchanged>, F");
     REQUIRE(simplify_term("f(2..1)") == "<unchanged>, F");

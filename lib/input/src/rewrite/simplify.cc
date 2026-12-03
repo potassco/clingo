@@ -777,11 +777,6 @@ class SimplifyTerm {
         };
 
         if (term.op() == BinaryOperator::dots) {
-            // an interval with equal bounds contains the bound if it is a number
-            if (*term.lhs() == *term.rhs()) {
-                auto zero = TermSymbol{term.loc(), SymbolStore::num_ref(0)};
-                return (*this)(TermBinary{term.loc(), term.lhs(), BinaryOperator::plus, std::move(zero)}, flags);
-            }
             // nested intervals are not preserved
             auto sub_flags = flags & ~SimplifyTermFlags::preserve_toplevel;
             auto res_lhs = (*this)(*term.lhs(), sub_flags);
@@ -1248,6 +1243,8 @@ class SimplifyLiteral {
             if (can_remove(ctx, lits)) {
                 if (lits.size() != 1 || value.has_value()) {
                     res_lits.replace_all(Util::make_vec<Lit>(std::move(value).value_or(lit)));
+                } else {
+                    res_lits.keep();
                 }
                 continue;
             }
@@ -1262,7 +1259,8 @@ class SimplifyLiteral {
         }
         res_lits.update(std::move(value));
     }
-    if (state_lits != state_fixed || keep) {
+    // NOTE: in keep mode, kept parts can refer to auxiliary variables
+    if (state_lits != state_fixed || ctx.keep_parts()) {
         extend(res_lits, ctx.aux(), conjunctive);
     }
     return {state_lits, std::move(res_lits).as_optional()};
@@ -1818,6 +1816,9 @@ class SimplifyBodyLiteral {
         }
         auto elems = std::move(res_elems).as_optional();
         if (elems && elems->empty()) {
+            if (!can_remove(*ctx_, BdLit{lit})) {
+                return {TruthValue::bot};
+            }
             return {TruthValue::bot, BdLitSimple{make_constant(lit.loc(), false)}};
         }
         return {TruthValue::unknown, lit.rewrite(a_lhs = std::move(res_lhs), a_elems = std::move(elems))};
@@ -1859,7 +1860,8 @@ class SimplifyBodyLiteral {
             state_body = TruthValue::unknown;
         }
     }
-    if (state_body != TruthValue::bot || keep) {
+    // NOTE: in keep mode, kept parts can refer to auxiliary variables
+    if (state_body != TruthValue::bot || ctx.keep_parts()) {
         extend(res_body, ctx.aux());
     }
     return {state_body, std::move(res_body).as_optional()};
