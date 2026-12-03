@@ -1062,7 +1062,16 @@ class SimplifyLiteral {
 
     //! Simplify literals dispatching based on type stored in variant.
     auto operator()(Lit const &lit, SimplifyLiteralFlags flags) const -> SimplifyResult<Lit> {
-        return std::visit(*this, lit, std::variant<SimplifyLiteralFlags>{flags});
+        auto size = ctx_->aux().size();
+        auto res = std::visit(*this, lit, std::variant<SimplifyLiteralFlags>{flags});
+        if (!res.value.has_value()) {
+            // NOTE: in keep mode, literals with a fixed truth value are kept
+            // as is and cannot refer to auxiliary variables introduced while
+            // simplifying them
+            auto &aux = ctx_->aux();
+            aux.erase(aux.begin() + static_cast<std::ptrdiff_t>(size), aux.end());
+        }
+        return res;
     }
 
     //! Simplify Boolean literals.
