@@ -40,10 +40,17 @@ void LitInterval::do_vars(VariableSet &vars, VarSelectMode mode) const {
             break;
         }
         case VarSelectMode::provide: {
-            lhs_->vars(vars);
+            lhs_->vars(vars, true);
             break;
         }
         case VarSelectMode::depend: {
+            // Note: the rewriting ensures that if variables can be provided,
+            //       then all of them can be provided.
+            VariableSet provide;
+            lhs_->vars(provide, true);
+            if (provide.empty()) {
+                lhs_->vars(vars);
+            }
             lower_->vars(vars);
             upper_->vars(vars);
             break;
@@ -247,24 +254,28 @@ auto LitExternal::do_single_pass() const -> bool {
 }
 
 void LitExternal::do_vars(VariableSet &vars, VarSelectMode mode) const {
-    if (mode == VarSelectMode::all) {
-        lhs_->vars(vars);
+    switch (mode) {
+        case VarSelectMode::all: {
+            lhs_->vars(vars);
+            break;
+        }
+        case VarSelectMode::provide: {
+            lhs_->vars(vars, true);
+            return;
+        }
+        case VarSelectMode::depend: {
+            // Note: the rewriting ensures that if variables can be provided,
+            //       then all of them can be provided.
+            VariableSet provide;
+            lhs_->vars(provide, true);
+            if (provide.empty()) {
+                lhs_->vars(vars);
+            }
+            break;
+        }
     }
-    if (mode == VarSelectMode::provide) {
-        VariableSet provide;
-        lhs_->vars(vars);
-        VariableSet depend;
-        for (auto const &arg : args_) {
-            arg->vars(vars);
-        }
-        for (auto const &var : depend) {
-            provide.erase(var);
-        }
-        vars.insert(provide.begin(), provide.end());
-    } else {
-        for (auto const &arg : args_) {
-            arg->vars(vars);
-        }
+    for (auto const &arg : args_) {
+        arg->vars(vars);
     }
 }
 

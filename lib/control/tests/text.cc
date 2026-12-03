@@ -510,6 +510,19 @@ TEST_CASE("grounder_text") {
                                   "p(15).\n"
                                   "#show.\n");
         }
+        SECTION("interval_unmatchable") {
+            // the left-hand side does not provide variables
+            grd.parse(R"(
+                #show.
+                p(X,Y) :- Y=1..2, X=-1..1, X+Y=1..2.
+                )");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "p(0,1).\n"
+                                  "p(1,1).\n"
+                                  "p(-1,2).\n"
+                                  "p(0,2).\n"
+                                  "#show.\n");
+        }
         SECTION("assign_rec") {
             grd.parse(R"(
                 #show.
