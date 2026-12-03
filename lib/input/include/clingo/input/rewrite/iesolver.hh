@@ -1,12 +1,13 @@
 #pragma once
 
-#include <clingo/input/program.hh>
-
 #include <clingo/core/logger.hh>
 #include <clingo/core/number.hh>
 #include <clingo/core/symbol.hh>
 
 #include <clingo/util/ordered_map.hh>
+
+#include <optional>
+#include <vector>
 
 namespace CppClingo::Input {
 
@@ -75,7 +76,7 @@ class IEInterval {
     void set_value(Type type, Number bound);
     //! Refine the value of the given bound.
     //!
-    //! The interval can only value smaller.
+    //! The interval can only get smaller.
     //! Return true if the interval changed.
     auto refine(Type type, Number const &bound) -> bool;
 
@@ -87,10 +88,8 @@ class IEInterval {
 
     //! Operator to print intervals.
     friend auto operator<<(std::ostream &out, IEInterval const &bound) -> std::ostream &;
-    //! Equality compare two terms.
+    //! Equality compare two intervals.
     friend auto operator==(IEInterval const &a, IEInterval const &b) -> bool = default;
-    //! Inequality compare two terms.
-    friend auto operator!=(IEInterval const &a, IEInterval const &b) -> bool = default;
 
   private:
     //! The lower bound of the interval.
@@ -123,7 +122,7 @@ class IESolver {
     //! Update the bound of the given term's variable.
     //!
     //! The term must be part of an inequality with the given slack.
-    //! The number of bounded terms is used to infer whether bounds can be updated.
+    //! The number of unbounded terms is used to infer whether bounds can be updated.
     //!
     //! Returns true if the bound could be refined.
     auto update_bound_(IETerm const &term, Number slack, size_t num_unbounded) -> bool;

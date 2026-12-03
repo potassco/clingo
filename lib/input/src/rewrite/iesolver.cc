@@ -1,5 +1,6 @@
-#include <algorithm>
 #include <clingo/input/rewrite/iesolver.hh>
+
+#include <algorithm>
 
 namespace CppClingo::Input {
 

@@ -1,10 +1,11 @@
-#include <clingo/input/rewrite/iesolver.hh>
+#include <clingo/input/rewrite/compute_bounds.hh>
 
 #include <clingo/input/rewrite/analyze.hh>
-#include <clingo/input/rewrite/compute_bounds.hh>
+#include <clingo/input/rewrite/iesolver.hh>
 
 #include <clingo/util/result.hh>
 #include <clingo/util/type_traits.hh>
+
 #include <span>
 #include <utility>
 
@@ -404,8 +405,8 @@ class ApplyBounds {
             state.set_value(bound_type);
             // update if changed
             if (cmp(bound, rel, sym->value().num() + Number{bound_type == IEInterval::Lower ? 1 : -1})) {
-                auto rel = bound_type == IEInterval::Lower ? Relation::greater_equal : Relation::less_equal;
-                return {true, make_relation(lhs, rel, location(rhs), std::move(bound))};
+                auto res_rel = bound_type == IEInterval::Lower ? Relation::greater_equal : Relation::less_equal;
+                return {true, make_relation(lhs, res_rel, location(rhs), std::move(bound))};
             }
             return {true};
         };
@@ -453,28 +454,28 @@ class ComputeBounds {
         // NOTE: Adjusting relation literals assumes consistent bounds.
         BoundStateMap states;
         states.resize(dom.size());
-        for (auto const &lit : view) {
-            if (!satisfiable) {
-                res_lits.keep();
-                continue;
-            }
-            Lit const *slit = nullptr;
-            if constexpr (std::is_same_v<typename Span::value_type, BdLit>) {
-                if (auto sblit = std::get_if<BdLitSimple>(&lit); sblit != nullptr) {
-                    slit = &sblit->lit();
-                }
-            } else {
-                slit = &lit;
-            }
-            if (slit != nullptr) {
-                auto res = ApplyBounds{dom, states, ctx_->store()}(*slit);
-                if (!res.state) {
-                    res_lits.remove();
+        if (!satisfiable) {
+            res_lits.keep_all();
+        } else {
+            for (auto const &lit : view) {
+                Lit const *slit = nullptr;
+                if constexpr (std::is_same_v<typename Span::value_type, BdLit>) {
+                    if (auto sblit = std::get_if<BdLitSimple>(&lit); sblit != nullptr) {
+                        slit = &sblit->lit();
+                    }
                 } else {
-                    res_lits.update(std::move(res.value));
+                    slit = &lit;
                 }
-            } else {
-                res_lits.keep();
+                if (slit != nullptr) {
+                    auto res = ApplyBounds{dom, states, ctx_->store()}(*slit);
+                    if (!res.state) {
+                        res_lits.remove();
+                    } else {
+                        res_lits.update(std::move(res.value));
+                    }
+                } else {
+                    res_lits.keep();
+                }
             }
         }
 
