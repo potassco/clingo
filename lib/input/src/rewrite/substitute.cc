@@ -470,8 +470,9 @@ class AssignmentSubstituter final : public Transformer {
 
 class AssignmentRemover final : public Transformer {
   public:
-    explicit AssignmentRemover(Util::unordered_map<String, Term> &rep, StringSet const &blocked, StringSet const &kept)
-        : blocked_{&blocked}, kept_{&kept}, rep_{&rep} {}
+    explicit AssignmentRemover(Util::unordered_map<String, Term> &rep, StringSet const &blocked,
+                               StringSet const &numeric, StringSet const &kept)
+        : blocked_{&blocked}, numeric_{&numeric}, kept_{&kept}, rep_{&rep} {}
 
   private:
     using Transformer::do_transform;
@@ -530,7 +531,8 @@ class AssignmentRemover final : public Transformer {
     }
 
     [[nodiscard]] auto check(String name, Term const &rhs) const -> bool {
-        bool status = !rep_->contains(name) && !blocked_->contains(name) && !kept_->contains(name);
+        bool status = !rep_->contains(name) && !blocked_->contains(name) && !kept_->contains(name) &&
+                      (!numeric_->contains(name) || !never_numeric(rhs));
         auto visit = [&, this](auto const &term) {
             if (status) {
                 visit_variables(term, [&, this]([[maybe_unused]] auto const &loc, String var) {
@@ -547,8 +549,44 @@ class AssignmentRemover final : public Transformer {
         return status;
     }
     StringSet const *blocked_;
+    StringSet const *numeric_;
     StringSet const *kept_;
     Util::unordered_map<String, Term> *rep_;
+};
+
+//! Collect variables that are operands of arithmetic operations or intervals.
+class ArithmeticVariables final : public Visitor {
+  public:
+    explicit ArithmeticVariables(StringSet &vars) : vars_{&vars} {}
+
+  private:
+    using Visitor::do_visit;
+
+    void add(Term const &term) const {
+        if (auto const *var = std::get_if<TermVariable>(&term); var != nullptr) {
+            vars_->emplace(var->name());
+        }
+    }
+
+    void do_visit(TermAbs const &term) const override {
+        for (auto const &arg : term.pool()) {
+            add(arg);
+        }
+        Visitor::do_visit(term);
+    }
+
+    void do_visit(TermUnary const &term) const override {
+        add(*term.rhs());
+        Visitor::do_visit(term);
+    }
+
+    void do_visit(TermBinary const &term) const override {
+        add(*term.lhs());
+        add(*term.rhs());
+        Visitor::do_visit(term);
+    }
+
+    StringSet *vars_;
 };
 
 class BlockedTheoryVars final : public Visitor {
@@ -572,17 +610,42 @@ class BlockedTheoryVars final : public Visitor {
     StringSet *vars_;
 };
 
+//! Get the variables of a statement or element in its scope.
+//!
+//! These are the global variables of statements and all variables of
+//! elements.
+template <class T> auto scope_variables(T const &x) -> VariableSet {
+    if constexpr (std::is_same_v<T, Stm>) {
+        return select_variables(x, VariableContext::global);
+    } else if constexpr (requires(VarVisitFun fun) { visit_variables(x, fun); }) {
+        return select_variables(x);
+    } else {
+        // elements that are variants of conditional literals and literals
+        return std::visit([](auto const &y) { return select_variables(y); }, x);
+    }
+}
+
 //! Remove assignments from the given expression and substitute the assigned
 //! variables.
 //!
 //! Assignments of terms whose evaluation can fail are kept as checks if their
 //! variables no longer occur where an undefined term removes the expression.
-template <class T> auto remove_assignments(T const &x, StringSet const &blocked) -> std::optional<T> {
+//!
+//! Variables in numeric are not substituted by terms that are never numbers.
+//!
+//! An assignment X=t is also kept if a variable of t would no longer occur in
+//! its scope. For statements, the variables of t have to remain global. For
+//! elements, they have to remain in the element unless they are global (given
+//! by outer). Otherwise, unsafe variables could disappear or global variables
+//! could become local.
+template <class T>
+auto remove_assignments(T const &x, StringSet const &blocked, StringSet const &numeric,
+                        VariableSet const *outer = nullptr) -> std::optional<T> {
     auto kept = StringSet{};
     auto rep = Util::unordered_map<String, Term>{};
     while (true) {
         rep.clear();
-        auto rem = AssignmentRemover{rep, blocked, kept}.transform(x);
+        auto rem = AssignmentRemover{rep, blocked, numeric, kept}.transform(x);
         if (!rem) {
             return std::nullopt;
         }
@@ -593,24 +656,35 @@ template <class T> auto remove_assignments(T const &x, StringSet const &blocked)
                 kept.emplace(var);
             }
         }
+        if (kept.size() != size) {
+            continue;
+        }
+        auto sub = AssignmentSubstituter{rep}.transform(*rem);
+        auto const &res = sub ? *sub : *rem;
+        auto scope = scope_variables(res);
+        for (auto const &[var, term] : rep) {
+            visit_variables(term, [&]([[maybe_unused]] Location const &loc, String const &term_var) {
+                if (!scope.contains(term_var) && (outer == nullptr || !outer->contains(term_var))) {
+                    kept.emplace(var);
+                }
+            });
+        }
         if (kept.size() == size) {
-            if (auto sub = AssignmentSubstituter{rep}.transform(*rem)) {
-                return sub;
-            }
-            return rem;
+            return sub ? std::move(sub) : std::move(rem);
         }
     }
 }
 
 class LocalRemover final : public Transformer {
   public:
-    explicit LocalRemover(StringSet const &blocked) : blocked_{&blocked} {}
+    explicit LocalRemover(StringSet const &blocked, StringSet const &numeric)
+        : blocked_{&blocked}, numeric_{&numeric} {}
 
   private:
     using Transformer::do_transform;
 
     template <class T> [[nodiscard]] auto remove_local(T const &elem) const -> std::optional<T> {
-        return remove_assignments(elem, *blocked_);
+        return remove_assignments(elem, *blocked_, *numeric_, blocked_);
     }
 
     [[nodiscard]] auto do_transform(HdLitDisjunctionElement const &elem) const
@@ -645,10 +719,11 @@ class LocalRemover final : public Transformer {
             visit_variables(term,
                             [&]([[maybe_unused]] Location const &loc, String const &var) { blocked.emplace(var); });
         }
-        return remove_assignments(elem, blocked);
+        return remove_assignments(elem, blocked, *numeric_, blocked_);
     }
 
     StringSet const *blocked_;
+    StringSet const *numeric_;
 };
 
 //! Count the local variables of elements.
@@ -683,7 +758,7 @@ class LocalVariableCounter final : public Visitor {
 //! This is the number of global variables plus the number of local variables
 //! of each element. Substituting a variable decreases the count while each
 //! auxiliary variable introduced by simplification increases it.
-auto count_scoped_variables(Stm const &stm) -> size_t {
+[[maybe_unused]] auto count_scoped_variables(Stm const &stm) -> size_t {
     auto global = select_variables(stm, VariableContext::global);
     auto count = global.size();
     LocalVariableCounter{global, count}.visit(stm);
@@ -770,17 +845,17 @@ auto substitute(RewriteContext &ctx, Stm const &stm) -> Util::ResultState<Stm, T
     // substituted by arbitrary terms
     StringSet blocked;
     BlockedTheoryVars{blocked}.visit(stm);
-    auto res_sub = remove_assignments(stm, blocked);
-    if (res_sub) {
-        // NOTE: it might happen in (constructed) statements that a global
-        // variable becomes local during rewriting. Such statements are
-        // reported as errors here.
-        if (!check_global(ctx.logger(), select_variables(stm, VariableContext::global), *res_sub)) {
-            ctx.set_error();
-        }
-    } else {
+    // NOTE: in keep mode, substituting a term that is never a number into an
+    // arithmetic operation would turn a removed part that is kept into a part
+    // whose variables cannot be bound anymore
+    StringSet numeric;
+    if (ctx.keep_parts()) {
+        ArithmeticVariables{numeric}.visit(stm);
+    }
+    auto res_sub = remove_assignments(stm, blocked, numeric);
+    if (!res_sub) {
         VariableSet global = select_variables(stm, VariableContext::global);
-        res_sub = LocalRemover{global}.transform(stm);
+        res_sub = LocalRemover{global, numeric}.transform(stm);
     }
     auto res_smp = SimplifyResult<Stm>{TruthValue::unknown};
     if (res_sub) {
@@ -788,11 +863,11 @@ auto substitute(RewriteContext &ctx, Stm const &stm) -> Util::ResultState<Stm, T
         if (!res_smp.value) {
             res_smp.value = *std::move(res_sub);
         }
-        // NOTE: simplification can introduce auxiliary variables; requiring
-        // fewer variables ensures that repeated substitution terminates
-        if (count_scoped_variables(*res_smp.value) >= count_scoped_variables(stm)) {
-            return {TruthValue::unknown};
-        }
+        // NOTE: substitution inserts matchable terms where the variables
+        // occur. Simplifying the result never needs more auxiliary variables
+        // than the substitution removes, which ensures that repeated
+        // substitution terminates.
+        assert(count_scoped_variables(*res_smp.value) < count_scoped_variables(stm));
     }
     return res_smp;
 }

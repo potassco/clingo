@@ -173,6 +173,11 @@ TEST_CASE("rewrite_removed_parts") {
     REQUIRE(!unsafe({" :- p(f(Y,@g(a*Y)))."}));
     REQUIRE(!unsafe({" :- not (X..Y)>=@g(X); not (1..a)>=(((Y..1)/X)..X)."}));
     REQUIRE(unsafe({" :- not a!=f((Y..a),X)."}));
+    // in kept parts, terms that are never numbers are not substituted into arithmetic operations
+    REQUIRE(!unsafe({"h :- r(W); Z=f(W); p(Z+1)."}));
+    REQUIRE(!unsafe({"h :- r(W); Z=(W,0); #count { X : p(Z+1), q(X) } < 1."}));
+    REQUIRE(unsafe({" :- (W..a)!=Y=0."}));
+    REQUIRE(!unsafe({" :- p(f(X,(X?a)))."}));
     // the result does not depend on the values of constants
     for (auto const *n : {"#const n = 1.", "#const n = 3."}) {
         REQUIRE(!unsafe({n, "h(X) :- X > 0; X < 3; Y < n; Y > 1."}));
@@ -255,6 +260,16 @@ TEST_CASE("rewrite_substitute") {
             SV{"#program base.", "q(Z) :- p(Z); Z>=1."});
     REQUIRE(rewrite_program({"q(Z) :- p(Z); X=0; Z < #count { 1: X<=0 } < 2."}) ==
             SV{"#program base.", "q(Z) :- p(Z); 1<2; Z<1."});
+    // assignments are kept if variables would leave their scope
+    REQUIRE(rewrite_messages({"h :- X=Y."}).back() == "rewriting failed");
+    REQUIRE(rewrite_messages({"h :- X=f(Y)."}).back() == "rewriting failed");
+    REQUIRE(rewrite_messages({"h :- #count { 1 : X=Y } > 0."}).back() == "rewriting failed");
+    REQUIRE(rewrite_messages({"h(Y) :- #count { X : p(X), W < 1 } >= Y; W=X; q(Y)."}).back() == "rewriting failed");
+    REQUIRE(rewrite_program({"h :- p(X); Y=X."}) == SV{"#program base.", "h :- p(X)."});
+    REQUIRE(rewrite_program({"h :- #count { 1 : X=Y, p(Y) } > 0."}) ==
+            SV{"#program base.", "h :- #count { 1: p(Y) } > 0."});
+    REQUIRE(rewrite_program({"h(Y) :- q(Y); #count { X : p(X), W < 1 } >= Y; W=X; r(X)."}) ==
+            SV{"#program base.", "h(Y) :- q(Y); r(X); #count { X: p(X), X<1 } >= Y."});
     // substitution does not introduce additional auxiliary variables
     REQUIRE(rewrite_program({" :- X=1; Y < @g(Z*W); p(X,Y,Z,W)."}) ==
             SV{"#program base.", " :- p(1,Y,Z,W); __A_0=@g(Z*W); Y<__A_0."});
