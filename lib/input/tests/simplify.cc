@@ -31,6 +31,15 @@ template <class F, class T> auto simplify_str_(ParseHelper &ph, std::optional<T>
         if (changed && !res) {
             res = ures->at(0);
         }
+        // simplifying the result again changes nothing
+        if (res.has_value()) {
+            auto again = call_simplify_(flags, ctx, res.value());
+            INFO("simplified: " << res.value());
+            CHECK_FALSE(again.value.has_value());
+            if (again.value.has_value()) {
+                UNSCOPED_INFO("simplified again: " << again.value.value());
+            }
+        }
         std::ostringstream oss;
         if (res.has_value()) {
             oss << res.value();
@@ -471,6 +480,14 @@ TEST_CASE("simplify_rule") {
     REQUIRE(simplify_statement("h(Y) :- Y+1=@x(X).") == "h(Y) :- 1*Y+1=@x(X)., U");
     REQUIRE(simplify_statement("h(Y) :- f(Y)=@x(X).") == "<unchanged>, U");
     REQUIRE(simplify_statement("h(Y) :- @y(Y)=@x(X).") == "h(Y) :- __A_0=@x(X); __A_0=@y(Y)., U");
+    // results that once changed when simplified again
+    REQUIRE(simplify_statement("h(X,Y) :- p(X,Y); q(-(X+Y)).") == "h(X,Y) :- p(X,Y); q(-1*__A_0+0); __A_0=X+Y., U");
+    REQUIRE(simplify_statement("h(X) :- p(X); (1..X)<a.") == "h(X) :- p(X); 1=1..X., U");
+    REQUIRE(simplify_statement("h(X,Y) :- p(X,Y); |X|!=1..Y.") ==
+            "h(X,Y) :- p(X,Y); not 1=__A_0=Y; Y=1..Y; __A_0=|X|., U");
+    REQUIRE(simplify_statement("h(X,W) :- p(X,W); ((W*-1)..X)<=3.") ==
+            "h(X,W) :- p(X,W); 3>=-1*W+0; -1*W+0=-1*W..X., U");
+    REQUIRE(simplify_statement("h(X) :- p(X); not (1..X)>=-1.") == "#true., T");
 }
 
 TEST_CASE("simplify_show") {

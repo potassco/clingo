@@ -83,6 +83,12 @@ using SimplifyTermResult = Util::ResultState<Term, bool>;
 //!
 //! The result consists of a truth value and an optional statement in case of change.
 //! The statement is simplified to \#true/\#false for truth values true/false.
+//!
+//! Simplifying a simplified statement again changes nothing. The rewrite loop
+//! relies on this to reach a fixed point: it only continues if unpooling
+//! relations or substituting assignments changes the statement. The same holds
+//! for the simplification of terms and literals with the same flags, which the
+//! unit tests check for every changed result.
 [[nodiscard]] auto simplify(RewriteContext &ctx, Stm const &stm) -> SimplifyResult<Stm>;
 
 //! @}
