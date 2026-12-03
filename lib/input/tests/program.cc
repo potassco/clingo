@@ -284,7 +284,7 @@ TEST_CASE("rewrite_substitute") {
     REQUIRE(rewrite_program({"q(Z) :- p(Z); X=0; not Z < #count { 1: X<=0 }."}) ==
             SV{"#program base.", "q(Z) :- p(Z); Z>=1."});
     REQUIRE(rewrite_program({"q(Z) :- p(Z); X=0; Z < #count { 1: X<=0 } < 2."}) ==
-            SV{"#program base.", "q(Z) :- p(Z); 1<2; Z<1."});
+            SV{"#program base.", "q(Z) :- p(Z); Z<1."});
     // assignments are kept if variables would leave their scope
     REQUIRE(rewrite_messages({"h :- X=Y."}).back() == "rewriting failed");
     REQUIRE(rewrite_messages({"h :- X=f(Y)."}).back() == "rewriting failed");

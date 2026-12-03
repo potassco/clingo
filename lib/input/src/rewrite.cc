@@ -67,71 +67,59 @@ class RewriteUnpooled {
             CLINGO_REPORT(ctx_->logger(), debug) << indent << "substitute parameters: " << *res_subst;
         }
         stm = std::move(res_subst).value_or(std::move(stm));
+        normalize_(std::move(stm), indent, true);
+    }
+
+    //! Simplify, unpool relations, and substitute assignments until nothing
+    //! changes.
+    //!
+    //! Each pass leaves its own result unchanged. Hence, the recursion ends
+    //! once no relations are unpooled and no assignments are substituted.
+    //! Each substitution reduces the number of variables (see substitute),
+    //! and unpooling relations only splits statements into simpler ones.
+    //!
+    //! Afterward, bounds are computed once if requested, and the result is
+    //! normalized again without computing bounds. Computing bounds only once
+    //! avoids iterating bound propagation, which is limited to a number of
+    //! rounds and need not reach a fixed point.
+    void normalize_(Stm stm, std::string const &indent, bool bounds) const {
         auto [state_stm, res_stm] = simplify(*ctx_, stm);
         if (res_stm) {
             CLINGO_REPORT(ctx_->logger(), debug) << indent << "simplify: " << *res_stm;
         }
-        if (state_stm != TruthValue::top || keep()) {
-            unpool_relations_(std::move(res_stm).value_or(std::move(stm)), indent);
+        if (state_stm == TruthValue::top && !keep()) {
+            return;
         }
-    }
-
-    void unpool_relations_(Stm stm, std::string const &indent) const {
+        stm = std::move(res_stm).value_or(std::move(stm));
         if (auto res_stms = unpool_relations(*ctx_, stm); res_stms) {
             for (auto &res_stm : *res_stms) {
                 CLINGO_REPORT(ctx_->logger(), debug) << indent << "unpool relations: " << res_stm;
-                substitute_(std::move(res_stm), indent + "  ");
+                normalize_(std::move(res_stm), indent + "  ", bounds);
             }
-        } else {
-            substitute_(std::move(stm), indent);
-        }
-    }
-
-    //! Substitute assignments and continue rewriting the result.
-    //!
-    //! Returns false if there was nothing to substitute.
-    //!
-    //! Each substitution reduces the number of variables (see substitute),
-    //! which bounds the depth of the recursion.
-    [[nodiscard]] auto substitute_assignments_(Stm const &stm, std::string const &indent) const -> bool {
-        // NOTE: substituting assignments simplifies the statement, which can
-        // introduce relations that have to be unpooled again
-        auto [state_sub, res_sub] = substitute(*ctx_, stm);
-        if (!res_sub) {
-            return false;
-        }
-        CLINGO_REPORT(ctx_->logger(), debug) << indent << "substitute assignments: " << *res_sub;
-        if (state_sub != TruthValue::top || keep()) {
-            unpool_relations_(*std::move(res_sub), indent + "  ");
-        }
-        return true;
-    }
-
-    void substitute_(Stm stm, std::string const &indent) const {
-        if (substitute_assignments_(stm, indent)) {
             return;
         }
-        auto [state_cb, res_cb] = compute_bounds(*ctx_, stm);
-        if (res_cb) {
-            CLINGO_REPORT(ctx_->logger(), debug) << indent << "compute bounds: " << *res_cb;
+        if (auto [state_sub, res_sub] = substitute(*ctx_, stm); res_sub) {
+            CLINGO_REPORT(ctx_->logger(), debug) << indent << "substitute assignments: " << *res_sub;
+            if (state_sub != TruthValue::top || keep()) {
+                normalize_(*std::move(res_sub), indent + "  ", bounds);
+            }
+            return;
+        }
+        if (bounds) {
             // NOTE: bounds can fix the value of a variable, which can then be
-            // substituted
-            if (state_cb && substitute_assignments_(*res_cb, indent)) {
+            // substituted, and unsatisfiable bounds add empty intervals,
+            // which simplification removes
+            if (auto res_cb = compute_bounds(*ctx_, stm).value; res_cb) {
+                CLINGO_REPORT(ctx_->logger(), debug) << indent << "compute bounds: " << *res_cb;
+                normalize_(*std::move(res_cb), indent + "  ", false);
                 return;
             }
         }
-        stm = std::move(res_cb).value_or(std::move(stm));
-        if (!state_cb) {
-            // remove the parts with empty intervals
-            auto [state_stm, res_stm] = simplify(*ctx_, stm);
-            if (res_stm) {
-                CLINGO_REPORT(ctx_->logger(), debug) << indent << "simplify: " << *res_stm;
-            }
-            if (state_stm == TruthValue::top && !keep()) {
-                return;
-            }
-            stm = std::move(res_stm).value_or(std::move(stm));
-        }
+        finish_(std::move(stm), indent);
+    }
+
+    //! Check safety and add the statement.
+    void finish_(Stm stm, std::string const &indent) const {
         auto [state_cs, res_cs] = check_safety(ctx_->logger(), stm);
         if (!state_cs) {
             ctx_->set_error();
