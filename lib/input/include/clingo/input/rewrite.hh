@@ -14,7 +14,10 @@ class TheoryAtomParser;
 //!
 //! This functions pulls together all the different rewriting steps.
 //! There are some optional rewriting steps that can be configured via options.
-void rewrite(RewriteContext &ctx, Stm const &stm, StmVec &stms);
+//!
+//! Returns false if errors have been reported. Then the added statements must
+//! not be used.
+[[nodiscard]] auto rewrite(RewriteContext &ctx, Stm const &stm, StmVec &stms) -> bool;
 
 //! @}
 

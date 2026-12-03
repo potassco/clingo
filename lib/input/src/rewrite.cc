@@ -141,7 +141,7 @@ class RewriteUnpooled {
 
 } // namespace
 
-void rewrite(RewriteContext &ctx, Stm const &stm, StmVec &stms) {
+auto rewrite(RewriteContext &ctx, Stm const &stm, StmVec &stms) -> bool {
     ctx.init(select_variables(stm, VariableContext::all), "__A_");
     CLINGO_REPORT(ctx.logger(), debug) << "rewrite: " << stm;
     // NOTE: theory atoms are parsed first so that errors are reported once
@@ -166,9 +166,7 @@ void rewrite(RewriteContext &ctx, Stm const &stm, StmVec &stms) {
     } else {
         rewrite_unpooled(res, "  ");
     }
-    if (ctx.clear_error()) {
-        throw rewrite_error();
-    }
+    return !ctx.clear_error();
 }
 
 } // namespace CppClingo::Input

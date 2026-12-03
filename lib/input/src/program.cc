@@ -108,6 +108,7 @@ void Program::join(Logger &log, SymbolStore &store, UnprocessedProgram const &pr
     }
     auto param_map = ParamMap{};
     auto ctx = RewriteContext{log, store, *opts_, parser, param_map, const_map_};
+    auto failed = parser.has_error();
 
     // process program parts
     for (auto const &[program_stm, stms, srcs, facts] : prg.parts()) {
@@ -139,7 +140,11 @@ void Program::join(Logger &log, SymbolStore &store, UnprocessedProgram const &pr
         for (auto const &stm : stms) {
             Stm const *src = nullptr;
             dst.clear();
-            rewrite(ctx, stm, dst);
+            // NOTE: rewriting continues after errors to report all of them
+            if (!rewrite(ctx, stm, dst)) {
+                failed = true;
+                continue;
+            }
             for (auto &&rew : dst) {
                 CppClingo::Input::analyze(rew, provide_, depend_);
                 if (auto fact = is_fact(store, rew); fact) {
@@ -157,7 +162,7 @@ void Program::join(Logger &log, SymbolStore &store, UnprocessedProgram const &pr
             }
         }
     }
-    if (ctx.has_error() || parser.has_error()) {
+    if (failed) {
         throw rewrite_error();
     }
 }

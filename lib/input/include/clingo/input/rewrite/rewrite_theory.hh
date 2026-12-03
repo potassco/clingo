@@ -14,7 +14,8 @@ namespace CppClingo::Input {
 //!
 //! This is applied to the written statement before any other rewriting so
 //! that errors are reported once per statement and directives are checked
-//! against the written body.
+//! against the written body. On errors, the context's error flag is set and
+//! std::nullopt is returned.
 auto rewrite_theory(RewriteContext &ctx, Stm const &stm) -> std::optional<Stm>;
 
 //! @}

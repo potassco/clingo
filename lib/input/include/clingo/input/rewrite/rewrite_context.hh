@@ -37,13 +37,15 @@ class TheoryTermParser {
     //! Add a theory operator definition to the term parser.
     void add(Logger &log, TheoryOpDefinition const &def);
 
-    //! Check if the given operator is in the parse table raising a runtime error if absent.
-    void check_operator(Logger &log, String op, Arity arity, Location const &loc) const;
+    //! Check if the given operator is in the parse table reporting an error if absent.
+    [[nodiscard]] auto check_operator(Logger &log, String op, Arity arity, Location const &loc) const -> bool;
 
     //! Parses the given unparsed term, replacing it by nested theory functions.
-    auto parse(Logger &log, TheoryTermUnparsed const &term) const -> TheoryTerm;
+    //!
+    //! Returns std::nullopt after reporting all unknown operators.
+    auto parse(Logger &log, TheoryTermUnparsed const &term) const -> std::optional<TheoryTerm>;
 
-    //! Check if there was a parse error.
+    //! Check if there was an error in the operator definitions.
     [[nodiscard]] auto has_error() const -> bool { return has_error_; }
 
   private:
@@ -68,7 +70,7 @@ class TheoryTermParser {
     Table table_;
     mutable Terms terms_;
     mutable Stack stack_;
-    mutable bool has_error_ = false;
+    bool has_error_ = false;
 };
 
 //! A parser for theory atoms.
@@ -79,13 +81,14 @@ class TheoryAtomParser {
 
     //! Parse the given theory atom.
     //!
-    //! Reports an error if the atom is not defined, occurs in the wrong
-    //! position, or has an undefined guard. Directives must be facts, which is
-    //! indicated by the fact parameter (ignored for body atoms).
+    //! Reports errors and returns std::nullopt if the atom is not defined,
+    //! occurs in the wrong position, has an undefined guard, or contains
+    //! unknown operators. Directives must be facts, which is indicated by the
+    //! fact parameter (ignored for body atoms).
     template <bool has_sign>
     auto parse(Logger &log, TheoryAtom<has_sign> const &atom, bool fact) const -> std::optional<TheoryAtom<has_sign>>;
 
-    //! Check if there was a parse error.
+    //! Check if there was an error in the theory definitions.
     [[nodiscard]] auto has_error() const -> bool;
 
   private:
@@ -96,7 +99,7 @@ class TheoryAtomParser {
 
     std::vector<TheoryTermParser> term_parsers_;
     AtomTable atom_table_;
-    mutable bool has_error_ = false;
+    bool has_error_ = false;
 };
 
 //! A vector of term pairs where the second has been substituted by the first in some other term.

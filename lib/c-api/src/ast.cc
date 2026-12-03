@@ -1563,7 +1563,9 @@ extern "C" auto clingo_ast_rewrite(clingo_ast_rewrite_context_t *context, clingo
         if (!check_statement(lib->log, stm)) {
             return fail_with(clingo_result_runtime, "invalid statement");
         }
-        rewrite(context->ctx, stm, stms);
+        if (!rewrite(context->ctx, stm, stms)) {
+            throw CppClingo::rewrite_error();
+        }
         ASTVec res{stms.size()};
         int i = 0;
         for (auto &stm : stms) {

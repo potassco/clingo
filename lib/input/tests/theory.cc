@@ -28,13 +28,11 @@ auto rewrite_statement(std::string const &str) -> std::string {
     ph.parser().add_theory(ph.logger(), thy);
 
     if (auto stm = ph.statement(str); stm) {
-        if (auto rev = rewrite_theory(ph.ctx(), *stm); rev) {
-            return to_str(*rev);
-        }
-        if (ph.parser().has_error()) {
+        auto rev = rewrite_theory(ph.ctx(), *stm);
+        if (ph.ctx().clear_error()) {
             return "<error>";
         }
-        return to_str(*stm);
+        return to_str(rev ? *rev : *stm);
     }
     return "<error>";
 }

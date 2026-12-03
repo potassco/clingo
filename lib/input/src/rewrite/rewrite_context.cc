@@ -10,7 +10,8 @@ namespace {
 //! Parser for theory terms.
 class ParseTheoryTerm final : public Transformer {
   public:
-    ParseTheoryTerm(Logger &log, TheoryTermParser const &parser) : log_{&log}, parser_{&parser} {}
+    ParseTheoryTerm(Logger &log, TheoryTermParser const &parser, bool &error)
+        : log_{&log}, parser_{&parser}, error_{&error} {}
 
   private:
     using Transformer::do_transform;
@@ -22,8 +23,9 @@ class ParseTheoryTerm final : public Transformer {
         } else if (term.args().size() == 2) {
             arity = Arity::binary;
         }
-        if (arity && is_theory_operator(term.name().view())) {
-            parser_->check_operator(*log_, term.name(), *arity, term.loc());
+        if (arity && is_theory_operator(term.name().view()) &&
+            !parser_->check_operator(*log_, term.name(), *arity, term.loc())) {
+            *error_ = true;
         }
 
         return rewrite(term, a_args);
@@ -33,11 +35,16 @@ class ParseTheoryTerm final : public Transformer {
         // NOTE: nested terms are parsed first so that the operators in the
         // parsed term are not checked again
         auto res = rewrite(term, a_elems);
-        return parser_->parse(*log_, res ? *res : term);
+        auto parsed = parser_->parse(*log_, res ? *res : term);
+        if (!parsed) {
+            *error_ = true;
+        }
+        return parsed;
     }
 
     Logger *log_;
     TheoryTermParser const *parser_;
+    bool *error_;
 };
 
 } // namespace
@@ -58,21 +65,23 @@ void TheoryTermParser::add(Logger &log, TheoryOpDefinition const &def) {
     }
 }
 
-void TheoryTermParser::check_operator(Logger &log, String op, Arity arity, Location const &loc) const {
+auto TheoryTermParser::check_operator(Logger &log, String op, Arity arity, Location const &loc) const -> bool {
     if (!table_.contains(std::pair(op, arity))) {
         CLINGO_REPORT_LOC(log, error, loc) << "cannot parse operator `" << op << "`";
-        has_error_ = true;
+        return false;
     }
+    return true;
 }
 
-auto TheoryTermParser::parse(Logger &log, TheoryTermUnparsed const &term) const -> TheoryTerm {
+auto TheoryTermParser::parse(Logger &log, TheoryTermUnparsed const &term) const -> std::optional<TheoryTerm> {
     stack_.clear();
     terms_.clear();
 
     auto arity = Arity::unary;
+    auto valid = true;
     for (auto const &elem : term.elems()) {
         for (auto const &op : elem.ops()) {
-            check_operator(log, op, arity, term.loc());
+            valid = check_operator(log, op, arity, term.loc()) && valid;
 
             while (arity == Arity::binary && check_(op)) {
                 reduce_();
@@ -86,6 +95,9 @@ auto TheoryTermParser::parse(Logger &log, TheoryTermUnparsed const &term) const 
         arity = Arity::binary;
     }
 
+    if (!valid) {
+        return std::nullopt;
+    }
     while (!stack_.empty()) {
         reduce_();
     }
@@ -189,50 +201,47 @@ auto TheoryAtomParser::parse(Logger &log, TheoryAtom<has_sign> const &atom, [[ma
     auto it = atom_table_.find(std::pair{name, arity});
     if (it == atom_table_.end()) {
         CLINGO_REPORT_LOC(log, error, atom.loc()) << "atom definition not found `" << name << "/" << arity << "`";
-        has_error_ = true;
         return std::nullopt;
     }
     auto const &[type, index, guard] = it->second;
     if constexpr (has_sign) {
         if (type == TheoryAtomType::head) {
             CLINGO_REPORT_LOC(log, error, atom.loc()) << "theory atom may only occur in head";
-            has_error_ = true;
             return std::nullopt;
         }
         if (type == TheoryAtomType::directive) {
             CLINGO_REPORT_LOC(log, error, atom.loc()) << "theory directive may only occur as fact";
-            has_error_ = true;
             return std::nullopt;
         }
     } else {
         if (type == TheoryAtomType::body) {
             CLINGO_REPORT_LOC(log, error, atom.loc()) << "theory atom may only occur in body";
-            has_error_ = true;
             return std::nullopt;
         }
         if (type == TheoryAtomType::directive && !fact) {
             CLINGO_REPORT_LOC(log, error, atom.loc()) << "theory directive may only occur as fact";
-            has_error_ = true;
             return std::nullopt;
         }
     }
-    auto elems = ParseTheoryTerm{log, term_parsers_[index]}.transform(atom.elems());
+    auto error = false;
+    auto elems = ParseTheoryTerm{log, term_parsers_[index], error}.transform(atom.elems());
     auto rhs = std::optional<TheoryRGuard>{};
     if (atom.rhs()) {
         if (!guard) {
             CLINGO_REPORT_LOC(log, error, atom.loc()) << "unexpected guard in theory atom";
-            has_error_ = true;
             return std::nullopt;
         }
         auto const &[guard_set, guard_index] = *guard;
         if (!guard_set.contains(atom.rhs()->op())) {
             CLINGO_REPORT_LOC(log, error, atom.loc()) << "unexpected guard in theory atom";
-            has_error_ = true;
             return std::nullopt;
         }
-        rhs = ParseTheoryTerm{log, term_parsers_[guard_index]}.transform(*atom.rhs());
+        rhs = ParseTheoryTerm{log, term_parsers_[guard_index], error}.transform(*atom.rhs());
     }
-    return atom.rewrite(a_elems = std::move(elems), a_rhs = std::move(rhs));
+    if (error) {
+        return std::nullopt;
+    }
+    return atom.rewrite(a_elems = std::move(elems), a_rhs = std::move(rhs)).value_or(atom);
 }
 template auto TheoryAtomParser::parse(Logger &, TheoryAtom<true> const &, bool) const
     -> std::optional<TheoryAtom<true>>;

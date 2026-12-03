@@ -135,6 +135,17 @@ TEST_CASE("rewrite_theory_errors") {
                "#program base.", "&d(__A_0) { 1 } :- __A_0=1..2."});
 }
 
+TEST_CASE("rewrite_errors") {
+    // errors of all statements are reported
+    auto msgs = rewrite_messages(
+        {"a :- X>1.", "b :- Y>1.", "#theory x { t { }; &a/0: t, any }.", "&a { 1 + 2 }.", "c :- &a { 1 }."});
+    REQUIRE(msgs.size() == 4);
+    REQUIRE(msgs[0].starts_with("<string>:1:1-10: error: unsafe variables"));
+    REQUIRE(msgs[1].starts_with("<string>:1:1-10: error: unsafe variables"));
+    REQUIRE(msgs[2].ends_with("cannot parse operator `+`"));
+    REQUIRE(msgs[3] == "rewriting failed");
+}
+
 TEST_CASE("rewrite_message_limit") {
     // errors are reported even if info messages exhausted the limit
     auto stms = std::vector<char const *>(default_message_limit, "p :- a+1 > 0.");
