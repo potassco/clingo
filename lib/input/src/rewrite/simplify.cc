@@ -1185,10 +1185,9 @@ class SimplifyLiteral {
         // a comparison between a symbol and an interval of numbers can be decided
         // (in the body, some value of the interval has to satisfy the signed comparison,
         // in the head, all values have to)
-        auto interval_flags = SimplifyTermFlags::none;
-        if (lit.rhs().size() == 1 && prev_symbol.has_value()) {
-            interval_flags = SimplifyTermFlags::preserve_constant_interval;
-        }
+        auto interval_symbol = lit.rhs().size() == 1 ? prev_symbol : std::nullopt;
+        auto interval_flags =
+            interval_symbol.has_value() ? SimplifyTermFlags::preserve_constant_interval : SimplifyTermFlags::none;
         size_t n = 0;
         for (auto const &[rel, term] : lit.rhs()) {
             ++n;
@@ -1202,12 +1201,12 @@ class SimplifyLiteral {
                 continue;
             }
             if (auto const *dots = std::get_if<TermBinary>(res_term.has_value() ? &*res_term : &term);
-                interval_flags != SimplifyTermFlags::none && dots != nullptr && is_interval(*dots)) {
+                interval_symbol.has_value() && dots != nullptr && is_interval(*dots)) {
                 auto lower = std::get<TermSymbol>(*dots->lhs()).value();
                 auto upper = std::get<TermSymbol>(*dots->rhs()).value();
                 auto signed_rel = lit.sign() == Sign::once ? complement(rel) : rel;
-                auto holds = head ? !evaluate_interval(prev_symbol.value(), complement(signed_rel), lower, upper)
-                                  : evaluate_interval(prev_symbol.value(), signed_rel, lower, upper);
+                auto holds = head ? !evaluate_interval(*interval_symbol, complement(signed_rel), lower, upper)
+                                  : evaluate_interval(*interval_symbol, signed_rel, lower, upper);
                 state = holds ? TruthValue::top : TruthValue::bot;
                 break;
             }
