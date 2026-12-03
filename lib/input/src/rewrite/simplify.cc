@@ -675,12 +675,7 @@ class SimplifyTerm {
                 if (res.type() == SymbolType::number) {
                     return ctx_->store().num_ref(abs(res.num()));
                 }
-                if (ctx_->keep_parts()) {
-                    return check_change(TermType::numeric, term,
-                                        term.update(a_pool = Util::make_vec<Term>(TermSymbol{term.loc(), res})));
-                }
-                report_undefined(*ctx_, term.loc(), term);
-                return TermResultFail{};
+                return undefined_(term, term.update(a_pool = Util::make_vec<Term>(TermSymbol{term.loc(), res})));
             }
             if constexpr (std::is_same_v<T, TermResultLinear>) {
                 std::vector<Term> pool;
@@ -689,23 +684,18 @@ class SimplifyTerm {
             }
             // the argument did not change
             if constexpr (std::is_same_v<T, TermResultUnchanged>) {
-                if ((res == TermType::symbolic || res == TermType::tuple) && !ctx_->keep_parts()) {
-                    report_undefined(*ctx_, term.loc(), term);
-                    return TermResultFail{};
+                if (res == TermType::symbolic || res == TermType::tuple) {
+                    return undefined_(term, term);
                 }
                 return TermResultUnchanged{TermType::numeric};
             }
             // the argument changed
             if constexpr (std::is_same_v<T, TermResultChanged>) {
-                // handle invalid terms
-                if ((res.type == TermType::symbolic || res.type == TermType::tuple) && !ctx_->keep_parts()) {
-                    report_undefined(*ctx_, term.loc(), term);
-                    return TermResultFail{};
+                auto res_term = Term{term.update(a_pool = Util::make_vec<Term>(std::move(res.term)))};
+                if (res.type == TermType::symbolic || res.type == TermType::tuple) {
+                    return undefined_(term, std::move(res_term));
                 }
-                // construct a new term
-                std::vector<Term> pool;
-                pool.emplace_back(std::move(res.term));
-                return TermResultChanged{TermType::numeric, term.update(a_pool = std::move(pool))};
+                return TermResultChanged{TermType::numeric, std::move(res_term)};
             }
         };
 
@@ -728,11 +718,7 @@ class SimplifyTerm {
                 if (opt_sym.has_value()) {
                     return TermResultSymbol{opt_sym.value()};
                 }
-                if (ctx_->keep_parts()) {
-                    return check_change(TermType::numeric, term, term.update(a_rhs = TermSymbol{term.loc(), res}));
-                }
-                report_undefined(*ctx_, term.loc(), term);
-                return TermResultFail{};
+                return undefined_(term, term.update(a_rhs = TermSymbol{term.loc(), res}));
             }
             if constexpr (std::is_same_v<T, TermResultLinear>) {
                 if (term.op() == UnaryOperator::minus) {
@@ -743,14 +729,12 @@ class SimplifyTerm {
                 return check_change(TermType::numeric, term,
                                     term.update(a_rhs = linear_as_term(*ctx_, std::move(res))));
             }
-            // get type of term based on the given type of its argument
-            auto check_type = [this, &term](TermType type) -> std::optional<TermType> {
-                if ((type == TermType::tuple || (term.op() == UnaryOperator::negate && type == TermType::symbolic)) &&
-                    !ctx_->keep_parts()) {
-                    report_undefined(*ctx_, term.loc(), term);
-                    return std::nullopt;
-                }
-                // ~term is always numeric
+            // check whether the operation is undefined for arguments of the given type
+            auto invalid = [&term](TermType type) {
+                return type == TermType::tuple || (term.op() == UnaryOperator::negate && type == TermType::symbolic);
+            };
+            // get type of term based on the given type of its argument (~term is always numeric)
+            auto get_type = [&term](TermType type) {
                 return term.op() == UnaryOperator::negate ? TermType::numeric : type;
             };
             // simplify --symbolic to symbolic and ---any to -any
@@ -775,27 +759,27 @@ class SimplifyTerm {
             };
             // the argument did not change
             if constexpr (std::is_same_v<T, TermType>) {
-                auto type = check_type(res);
-                if (!type.has_value()) {
-                    return TermResultFail{};
+                if (invalid(res)) {
+                    return undefined_(term, term);
                 }
+                auto type = get_type(res);
                 // fold if possible
-                if (auto opt_res = fold(type.value(), term.rhs()); opt_res.has_value()) {
+                if (auto opt_res = fold(type, term.rhs()); opt_res.has_value()) {
                     return std::move(opt_res).value();
                 }
-                return TermResultUnchanged{type.value()};
+                return TermResultUnchanged{type};
             }
             // the argument changed
             if constexpr (std::is_same_v<T, TermResultChanged>) {
-                auto type = check_type(res.type);
-                if (!type.has_value()) {
-                    return TermResultFail{};
+                if (invalid(res.type)) {
+                    return undefined_(term, term.update(a_rhs = std::move(res.term)));
                 }
+                auto type = get_type(res.type);
                 // fold if possible
-                if (auto opt_res = fold(type.value(), res.term); opt_res.has_value()) {
+                if (auto opt_res = fold(type, res.term); opt_res.has_value()) {
                     return std::move(opt_res).value();
                 }
-                return TermResultChanged{type.value(), term.update(a_rhs = std::move(res.term))};
+                return TermResultChanged{type, term.update(a_rhs = std::move(res.term))};
             }
         };
         return std::visit(simplify, (*this)(*term.rhs(), flags));
@@ -807,10 +791,6 @@ class SimplifyTerm {
     //! visiting all pairs of alternatives, which keeps the number of template
     //! instantiations small.
     auto operator()(TermBinary const &term, SimplifyTermFlags flags) const -> TermResult {
-        auto undefined = [&]() -> TermResult {
-            report_undefined(*ctx_, term.loc(), term);
-            return TermResultFail{};
-        };
         auto as_term = [this](TermResult res, Term const &orig) -> Term {
             return std::visit(ResultAsTerm{*ctx_, orig}, std::move(res));
         };
@@ -827,19 +807,21 @@ class SimplifyTerm {
             if (failed(res_lhs, res_rhs)) {
                 return TermResultFail{};
             }
+            // NOTE: in keep mode, intervals that are empty or have
+            // non-numeric bounds are kept like other intervals
+            auto numeric = is_numeric(res_lhs) && is_numeric(res_rhs);
+            if (!numeric && !ctx_->keep_parts()) {
+                report_undefined(*ctx_, term.loc(), term);
+                return TermResultFail{};
+            }
             auto const *sym_lhs = std::get_if<TermResultSymbol>(&res_lhs);
             auto const *sym_rhs = std::get_if<TermResultSymbol>(&res_rhs);
-            if (!is_numeric(res_lhs) || !is_numeric(res_rhs)) {
-                if (!ctx_->keep_parts()) {
-                    return undefined();
-                }
-            } else if (sym_lhs != nullptr && sym_rhs != nullptr) {
+            if (numeric && sym_lhs != nullptr && sym_rhs != nullptr) {
                 // an empty interval behaves like a term whose evaluation fails
-                if (*sym_rhs < *sym_lhs) {
-                    if (!ctx_->keep_parts()) {
-                        return TermResultFail{};
-                    }
-                } else if (*sym_lhs == *sym_rhs) {
+                if (*sym_rhs < *sym_lhs && !ctx_->keep_parts()) {
+                    return TermResultFail{};
+                }
+                if (*sym_lhs == *sym_rhs) {
                     return *sym_lhs;
                 }
             }
@@ -863,14 +845,13 @@ class SimplifyTerm {
         if (failed(res_lhs, res_rhs)) {
             return TermResultFail{};
         }
-        // in keep mode, an operation whose evaluation fails is kept
-        auto keep = [&]() -> TermResult {
-            return check_change(TermType::numeric, term,
-                                term.update(a_lhs = as_term(std::move(res_lhs), term.lhs()),
-                                            a_rhs = as_term(std::move(res_rhs), term.rhs())));
+        // the operation with its simplified arguments
+        auto rebuild = [&]() -> Term {
+            return term.update(a_lhs = as_term(std::move(res_lhs), term.lhs()),
+                               a_rhs = as_term(std::move(res_rhs), term.rhs()));
         };
         if (!is_numeric(res_lhs) || !is_numeric(res_rhs)) {
-            return ctx_->keep_parts() ? keep() : undefined();
+            return undefined_(term, rebuild());
         }
 
         auto *sym_lhs = std::get_if<TermResultSymbol>(&res_lhs);
@@ -883,7 +864,7 @@ class SimplifyTerm {
             if (auto res = evaluate(ctx_->store(), *sym_lhs, term.op(), *sym_rhs); res.has_value()) {
                 return *res;
             }
-            return ctx_->keep_parts() ? keep() : undefined();
+            return undefined_(term, rebuild());
         }
         // fold numbers into linear terms
         if (sym_lhs != nullptr && lin_rhs != nullptr) {
@@ -908,12 +889,22 @@ class SimplifyTerm {
             return TermType::numeric;
         }
         // at least one of the arguments changed
-        return check_change(TermType::numeric, term,
-                            term.update(a_lhs = as_term(std::move(res_lhs), term.lhs()),
-                                        a_rhs = as_term(std::move(res_rhs), term.rhs())));
+        return check_change(TermType::numeric, term, rebuild());
     }
 
   private:
+    //! Handle an operation whose evaluation fails.
+    //!
+    //! The operation is reported and its evaluation fails. In keep mode, the
+    //! operation is kept instead, with its simplified arguments given by res.
+    [[nodiscard]] auto undefined_(Term const &term, Term res) const -> TermResult {
+        if (ctx_->keep_parts()) {
+            return check_change(TermType::numeric, term, std::move(res));
+        }
+        report_undefined(*ctx_, location(term), term);
+        return TermResultFail{};
+    }
+
     RewriteContext *ctx_; //!< Context used during simplification.
 };
 
