@@ -1,4 +1,3 @@
-
 #include <clingo/input/rewrite/analyze.hh>
 #include <clingo/input/rewrite/check_syntax.hh>
 
@@ -11,16 +10,22 @@ namespace CppClingo::Input {
 
 namespace {
 
+//! Flags controlling which terms are permitted.
 enum class SyntaxCheck : uint8_t {
-    none = 0,
-    project = 1,
-    project_tuple = 2,
-    is_const = 4,
+    none = 0,     //!< no restrictions
+    project = 1,  //!< permit projections
+    is_const = 2, //!< restrict to terms permitted in constant definitions
 };
 
 CLINGO_ENABLE_BITSET_ENUM(SyntaxCheck);
 
-struct CheckSyntax {
+//! Check terms, literals, and statements that are not ensured by the parser.
+//!
+//! Projections are only permitted in the arguments of symbolic literals in
+//! the body, in conditions, and in negative literals. There, they can be
+//! nested in symbolic functions, their classical negations, and tuples but
+//! not in arithmetic terms, external functions, or format strings.
+class CheckSyntax {
   public:
     explicit CheckSyntax(Logger &log) : log_{&log} {}
 
@@ -57,7 +62,7 @@ struct CheckSyntax {
     }
 
     auto operator()(TermFormatString const &term, SyntaxCheck check) const -> bool {
-        check &= ~(SyntaxCheck::project | SyntaxCheck::project_tuple);
+        check &= ~SyntaxCheck::project;
         return std::ranges::all_of(term.elems(), [this, check](auto const &elem) {
             return std::visit(*this, elem, std::variant<SyntaxCheck>{check});
         });
@@ -81,9 +86,6 @@ struct CheckSyntax {
     }
 
     auto operator()(TupleElement const &elem, SyntaxCheck check) const -> bool {
-        if (!intersects(check, SyntaxCheck::project_tuple)) {
-            check &= ~SyntaxCheck::project;
-        }
         return std::visit(*this, elem, std::variant<SyntaxCheck>{check});
     }
 
@@ -107,6 +109,9 @@ struct CheckSyntax {
                 return false;
             }
         }
+        if (term.external()) {
+            check &= ~SyntaxCheck::project;
+        }
         return std::ranges::all_of(term.pool(), [this, check](auto const &tuple) { return (*this)(tuple, check); });
     }
 
@@ -120,20 +125,18 @@ struct CheckSyntax {
     }
 
     auto operator()(TermUnary const &term, SyntaxCheck check) const -> bool {
-        switch (term.op()) {
-            case UnaryOperator::negate: {
-                check &= ~SyntaxCheck::project_tuple;
-                break;
-            }
-            case UnaryOperator::minus: {
-                check &= ~SyntaxCheck::project;
-                break;
-            }
+        // NOTE: classical negation of a symbolic function is not arithmetic
+        if (!is_atom(term)) {
+            check &= SyntaxCheck::is_const;
         }
         return (*this)(*term.rhs(), check);
     }
 
     auto operator()(TermBinary const &term, SyntaxCheck check) const -> bool {
+        if (intersects(check, SyntaxCheck::is_const) && term.op() == BinaryOperator::dots) {
+            CLINGO_REPORT_LOC(*log_, error, term.loc()) << "intervals not permitted in this context";
+            return false;
+        }
         check &= SyntaxCheck::is_const;
         return (*this)(*term.lhs(), check) && (*this)(*term.rhs(), check);
     }
@@ -170,14 +173,11 @@ struct CheckSyntax {
     }
 
     auto operator()(LitSymbolic const &lit, SyntaxCheck check) const -> bool {
-        // NOTE: the parser only creates symbolic literals for atoms but the API
-        // permits arbitrary terms
-        if (!is_atom(lit.term())) {
-            CLINGO_REPORT_LOC(*log_, error, lit.loc()) << "atom expected";
+        if (!check_atom_(lit)) {
             return false;
         }
         if (lit.sign() != Sign::none) {
-            check = SyntaxCheck::project | SyntaxCheck::project_tuple;
+            check = SyntaxCheck::project;
         }
         return (*this)(lit.term(), check);
     }
@@ -186,7 +186,7 @@ struct CheckSyntax {
 
     auto operator()(LitArray const &lits) const -> bool {
         return std::ranges::all_of(
-            lits, [this](auto const &lit) { return (*this)(lit, SyntaxCheck::project | SyntaxCheck::project_tuple); });
+            lits, [this](auto const &lit) { return (*this)(lit, SyntaxCheck::project); });
     }
 
     auto operator()(CondLit const &lit, SyntaxCheck check = SyntaxCheck::none) const -> bool {
@@ -211,7 +211,7 @@ struct CheckSyntax {
                                        // negated symbolic literals in set
                                        // aggregates
                                        if (auto *sym = std::get_if<LitSymbolic>(&elem.lit())) {
-                                           res = (*this)(sym->term(), SyntaxCheck::none);
+                                           res = check_atom_(*sym) && (*this)(sym->term(), SyntaxCheck::none);
                                        } else {
                                            res = (*this)(elem.lit(), SyntaxCheck::none);
                                        }
@@ -265,11 +265,11 @@ struct CheckSyntax {
     auto operator()(BdLit const &lit) const -> bool { return std::visit(*this, lit); }
 
     auto operator()(BdLitSimple const &lit) const -> bool {
-        return (*this)(lit.lit(), SyntaxCheck::project | SyntaxCheck::project_tuple);
+        return (*this)(lit.lit(), SyntaxCheck::project);
     }
 
     auto operator()(BdLitConjunction const &lit) const -> bool {
-        return (*this)(lit.lit(), SyntaxCheck::project | SyntaxCheck::project_tuple);
+        return (*this)(lit.lit(), SyntaxCheck::project);
     }
 
     auto operator()(BdLitAggregate const &lit) const -> bool {
@@ -331,6 +331,17 @@ struct CheckSyntax {
     auto operator()(StmConst const &stm) const -> bool { return (*this)(stm.value(), SyntaxCheck::is_const); }
 
   private:
+    //! Check that the term of a symbolic literal is an atom.
+    [[nodiscard]] auto check_atom_(LitSymbolic const &lit) const -> bool {
+        // NOTE: the parser only creates symbolic literals for atoms but the API
+        // permits arbitrary terms
+        if (!is_atom(lit.term())) {
+            CLINGO_REPORT_LOC(*log_, error, lit.loc()) << "atom expected";
+            return false;
+        }
+        return true;
+    }
+
     Logger *log_;
 };
 
@@ -341,7 +352,7 @@ auto check_term(Logger &log, Term const &term) -> bool {
 }
 
 auto check_literal(Logger &log, Lit const &lit) -> bool {
-    return CheckSyntax{log}(lit, SyntaxCheck::project | SyntaxCheck::project_tuple);
+    return CheckSyntax{log}(lit, SyntaxCheck::project);
 }
 
 auto check_head_literal(Logger &log, HdLit const &lit) -> bool {

@@ -175,6 +175,21 @@ TEST_CASE("check_const") {
             SV{"<string>:1:12-17: error: pools not permitted in this context"});
     REQUIRE(rewrite_messages({"#const n = @f(1)+1."}) ==
             SV{"<string>:1:12-17: error: external functions not permitted in this context"});
+    REQUIRE(rewrite_messages({"#const n = -(1..2)."}) ==
+            SV{"<string>:1:14-18: error: intervals not permitted in this context"});
+}
+
+TEST_CASE("check_projection") {
+    // projections in symbolic functions, their classical negations, and tuples
+    for (auto const *stm : {"h :- p(*).", "h :- -p(*).", "h :- not -p(*).", "h :- p(-f(*)).", "h :- q: p(*)."}) {
+        REQUIRE(rewrite_messages({stm}).empty());
+    }
+    // projections in heads, arithmetic terms, and external functions
+    for (auto const *stm : {"p(*).", "h :- p(~f(*)).", "h :- p(@f(*)).", "#show p(*): q."}) {
+        auto msgs = rewrite_messages({stm});
+        REQUIRE(msgs.size() == 1);
+        REQUIRE(msgs.front().ends_with("error: projection not permitted in this context"));
+    }
 }
 
 TEST_CASE("rewrite_substitute") {

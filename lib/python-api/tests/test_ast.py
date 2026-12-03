@@ -1120,6 +1120,16 @@ class TestAST:
             ast.Program(lib).add(stm)
         assert any("atom expected" in msg for msg in messages)
         messages.clear()
+        stm = ast.parse_statement(lib, "{ q }.")
+        elem = stm.head.elements[0]
+        lit = elem.literal.update(lib, atom=var)
+        stm = stm.update(
+            lib, head=stm.head.update(lib, elements=[elem.update(lib, literal=lit)])
+        )
+        with pytest.raises(RuntimeError, match="invalid statement"):
+            ast.Program(lib).add(stm)
+        assert any("atom expected" in msg for msg in messages)
+        messages.clear()
         stm = ast.parse_statement(lib, "&a { }.")
         stm = stm.update(lib, head=stm.head.update(lib, name=var))
         with pytest.raises(RuntimeError, match="invalid statement"):
