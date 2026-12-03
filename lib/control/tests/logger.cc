@@ -23,6 +23,22 @@ TEST_CASE("logger_test") {
         REQUIRE(grd.ground(params) == GroundResult::ok);
         return msgs;
     };
+    SECTION("interval order") {
+        // NOTE: an interval over a bound variable is only a check, so the atom is instantiated first
+        auto msgs = V{};
+        auto opts = Input::RewriteOptions{};
+        auto gopts = Control::GroundOptions{};
+        auto log = Logger{[&msgs]([[maybe_unused]] MessageCode code, std::string_view msg) { msgs.emplace_back(msg); }};
+        log.set_level(LogLevel::debug);
+        auto buf = Util::OutputBuffer{};
+        auto out = Output::make_text_output(buf);
+        Control::Grounder grd{log, *store, opts, gopts, *out};
+        grd.parse("p(1). r(X) :- p(X), X=0..1000000000.");
+        auto params = Input::ProgramParamVec{{store->string("base"), {}}};
+        REQUIRE(grd.ground(params) == GroundResult::ok);
+        REQUIRE(std::ranges::any_of(
+            msgs, [](auto const &msg) { return msg.find("r(X_0) <- p(X_0) [a; 0]") != std::string::npos; }));
+    }
     SECTION("term") {
         REQUIRE(ground("p(a). q(X*X) :- p(X).") == V{"<string>:1:9-10: info: number expected (got a)"});
         REQUIRE(ground("p(a). q(|X|) :- p(X).") == V{"<string>:1:10-11: info: number expected (got a)"});

@@ -57,29 +57,40 @@ auto LitInterval::do_matcher([[maybe_unused]] std::pmr::monotonic_buffer_resourc
     return {make_interval_matcher(bound, *lhs_, *lower_, *upper_), std::nullopt};
 }
 
+namespace {
+
+//! The size of an interval with numeric bounds.
+//!
+//! Returns zero for an empty interval and nullopt if the bounds are not
+//! symbols. Intervals with non-numeric bounds are empty, too.
+auto interval_size(Term const &lower, Term const &upper) -> std::optional<double> {
+    auto const *l = dynamic_cast<TermSymbol const *>(&lower);
+    auto const *u = dynamic_cast<TermSymbol const *>(&upper);
+    if (l == nullptr || u == nullptr) {
+        return std::nullopt;
+    }
+    auto sl = l->symbol();
+    auto su = u->symbol();
+    if (sl.type() != SymbolType::number || su.type() != SymbolType::number || sl.num() > su.num()) {
+        return 0;
+    }
+    auto d = su.num() - sl.num();
+    if (auto id = d.as_int(); id) {
+        return static_cast<double>(*id) + 1;
+    }
+    return std::numeric_limits<double>::max();
+}
+
+} // namespace
+
 auto LitInterval::do_score(std::vector<bool> const &bound, [[maybe_unused]] double estimate) const -> double {
-    if (auto *l = dynamic_cast<TermSymbol *>(lower_.get()), *r = dynamic_cast<TermSymbol *>(lower_.get());
-        l != nullptr && r != nullptr) {
-        VariableSet vars;
-        lhs_->vars(vars);
-        if (std::ranges::all_of(vars, [&bound](auto var) { return bound[var]; })) {
-            return score_fast;
-        }
-        auto sl = l->symbol();
-        auto sr = r->symbol();
-        if (sl.type() != SymbolType::number || sr.type() != SymbolType::number) {
-            return score_fast;
-        }
-        auto const &nl = sl.num();
-        auto const &nr = sr.num();
-        if (nl > nr) {
-            return score_fast;
-        }
-        auto d = nr - nl;
-        if (auto id = d.as_int(); id) {
-            return *id;
-        }
-        return std::numeric_limits<double>::max();
+    auto vars = VariableSet{};
+    lhs_->vars(vars);
+    if (std::ranges::all_of(vars, [&bound](auto var) { return bound[var]; })) {
+        return score_fast;
+    }
+    if (auto size = interval_size(*lower_, *upper_); size) {
+        return *size == 0 ? score_fast : *size;
     }
     // NOLINTNEXTLINE(readability-magic-numbers)
     return 100;
@@ -89,26 +100,7 @@ auto LitInterval::do_domain_size(EstimateSelector sel) const -> std::optional<do
     if (sel != EstimateSelector::all) {
         return std::nullopt;
     }
-    if (auto *l = dynamic_cast<TermSymbol *>(lower_.get()), *r = dynamic_cast<TermSymbol *>(lower_.get());
-        l != nullptr && r != nullptr) {
-        auto sl = l->symbol();
-        auto sr = r->symbol();
-        if (sl.type() != SymbolType::number || sr.type() != SymbolType::number) {
-            return std::nullopt;
-        }
-        auto const &nl = sl.num();
-        auto const &nr = sr.num();
-        if (nl > nr) {
-            return std::nullopt;
-        }
-        auto d = nr - nl;
-        if (auto id = d.as_int(); id) {
-            return *id;
-        }
-        return std::numeric_limits<double>::max();
-    }
-    // NOLINTNEXTLINE(readability-magic-numbers)
-    return std::nullopt;
+    return interval_size(*lower_, *upper_);
 }
 
 auto LitInterval::do_hash() const -> size_t {
