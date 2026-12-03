@@ -185,8 +185,7 @@ class CheckSyntax {
     // conditional literal
 
     auto operator()(LitArray const &lits) const -> bool {
-        return std::ranges::all_of(
-            lits, [this](auto const &lit) { return (*this)(lit, SyntaxCheck::project); });
+        return std::ranges::all_of(lits, [this](auto const &lit) { return (*this)(lit, SyntaxCheck::project); });
     }
 
     auto operator()(CondLit const &lit, SyntaxCheck check = SyntaxCheck::none) const -> bool {
@@ -264,13 +263,9 @@ class CheckSyntax {
 
     auto operator()(BdLit const &lit) const -> bool { return std::visit(*this, lit); }
 
-    auto operator()(BdLitSimple const &lit) const -> bool {
-        return (*this)(lit.lit(), SyntaxCheck::project);
-    }
+    auto operator()(BdLitSimple const &lit) const -> bool { return (*this)(lit.lit(), SyntaxCheck::project); }
 
-    auto operator()(BdLitConjunction const &lit) const -> bool {
-        return (*this)(lit.lit(), SyntaxCheck::project);
-    }
+    auto operator()(BdLitConjunction const &lit) const -> bool { return (*this)(lit.lit(), SyntaxCheck::project); }
 
     auto operator()(BdLitAggregate const &lit) const -> bool {
         return std::ranges::all_of(
