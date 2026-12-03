@@ -92,7 +92,7 @@ TEST_CASE("unpool_head_literal") {
     REQUIRE(unpool_head_literal("&p { : a(1;2) }") == "[&p { : a(1); : a(2) }]");
     REQUIRE(unpool_head_literal("&p(1;2) { : a(1;2) }") == "[&p(1) { : a(1); : a(2) }. &p(2) { : a(1); : a(2) }]");
     REQUIRE(unpool_head_literal("S = { X<(Y;X): q(X,Y); X<Y: q(X,Y); p(X;Y); not p(X;Y); not not p(X;Y) }") ==
-            "[S = #count { 3,X,Y: X<Y: q(X,Y); 3,X,Y: X<X: q(X,Y)"
+            "[S = #count { 3,X,Y: X<Y: q(X,Y); 3,X,Y: #false: q(X,Y)"
             "; 4,X,Y: X<Y: q(X,Y)"
             "; 0,p(X): p(X); 0,p(Y): p(Y)"
             "; 1,p(X): not p(X); 1,p(Y): not p(Y)"
@@ -133,7 +133,7 @@ TEST_CASE("unpool_body_literal") {
     REQUIRE(unpool_body_literal("&p { : a(1;2) }") == "[&p { : a(1); : a(2) }]");
     REQUIRE(unpool_body_literal("&p(1;2) { : a(1;2) }") == "[&p(1) { : a(1); : a(2) }. &p(2) { : a(1); : a(2) }]");
     REQUIRE(unpool_body_literal("S = { X<(Y;X): q(X,Y); X<Y: q(X,Y); p(X;Y); not p(X;Y); not not p(X;Y) }") ==
-            "[S = #count { 3,X,Y: q(X,Y), X<Y; 3,X,Y: q(X,Y), X<X"
+            "[S = #count { 3,X,Y: q(X,Y), X<Y; 3,X,Y: q(X,Y), #false"
             "; 4,X,Y: q(X,Y), X<Y"
             "; 0,p(X): p(X); 0,p(Y): p(Y)"
             "; 1,p(X): not p(X); 1,p(Y): not p(Y)"

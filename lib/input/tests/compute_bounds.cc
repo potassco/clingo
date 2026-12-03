@@ -1,6 +1,7 @@
 #include "test.hh"
 
 #include <clingo/input/rewrite/compute_bounds.hh>
+#include <clingo/input/rewrite/simplify.hh>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -8,14 +9,20 @@ namespace CppClingo::Input::Test {
 
 namespace {
 
-auto cb_stm(char const *str) -> std::string {
+//! Compute bounds and simplify if they are unsatisfiable (like the rewrite pipeline).
+auto cb_stm(char const *str, bool simp = true) -> std::string {
     ParseHelper ph;
     auto stm = ph.statement(str);
     if (!stm) {
         return "<failed>";
     }
     auto [state, res] = compute_bounds(ph.ctx(), *stm);
-    return to_str(std::move(res).value_or(*stm));
+    auto res_stm = std::move(res).value_or(*stm);
+    if (!state && simp) {
+        auto [state_simp, res_simp] = simplify(ph.ctx(), res_stm);
+        return to_str(std::move(res_simp).value_or(res_stm));
+    }
+    return to_str(res_stm);
 }
 
 } // namespace
@@ -31,6 +38,8 @@ TEST_CASE("compute_bounds") {
     REQUIRE(cb_stm("h :- X>=0; X+Y=6; -3*X+Y=2.") == "h :- X=1; X+Y=6; -3*X+Y=2; Y=5.");
     // inequalities whose variables cancel
     REQUIRE(cb_stm("h :- X=0..3; X>X.") == "#true.");
+    REQUIRE(cb_stm("h :- X=0..3; X>X.", false) == "h :- X=0..3; X>X; X=0..3.");
+    REQUIRE(cb_stm("h :- X=0..3; X+1>X+2.") == "h :- X=0..3; 1*X+1>1*X+2; X=0..3.");
     REQUIRE(cb_stm("h :- X=0..3; X+1>=X.") == "h :- X=0..3; X+1>=X.");
 
     // body literals
@@ -39,8 +48,11 @@ TEST_CASE("compute_bounds") {
             "h :- X>=0; #count { X: X+Y=6, -3*X+Y=2, X=1, Y=5 } >= 1.");
     REQUIRE(cb_stm("h :- X>=0; &count { X: X+Y=6, -3*X+Y=2 } >= 1.") ==
             "h :- X>=0; &count { X: X+Y=6, -3*X+Y=2, X=1, Y=5 } >= 1.");
-    REQUIRE(cb_stm("h :- p(X): X>2, X<1.") == "h :- #true.");
-    REQUIRE(cb_stm("h :- not p(X): X>2, X<1.") == "h :- #true.");
+    REQUIRE(cb_stm("h :- p(X): X>2, X<1.") == "h.");
+    REQUIRE(cb_stm("h :- p(X): X>2, X<1.", false) == "h :- p(X): X>2, X<1, X=3..0.");
+    REQUIRE(cb_stm("h :- X>2; X<1; p(X).", false) == "h :- X>2; X<1; p(X); X=3..0.");
+    REQUIRE(cb_stm("h :- X>2; X<1; p(X).") == "#true.");
+    REQUIRE(cb_stm("h :- not p(X): X>2, X<1.") == "h.");
 
     // head literals
     REQUIRE(cb_stm("p(X): X>2, X<1; q :- r.") == "q :- r.");
@@ -51,6 +63,9 @@ TEST_CASE("compute_bounds") {
             "#count { X: p(X): X+Y=6, -3*X+Y=2, X=1, Y=5 } >= 1 :- X>=0.");
     REQUIRE(cb_stm("&count { X: X+Y=6, -3*X+Y=2 } >= 1 :- X>=0.") ==
             "&count { X: X+Y=6, -3*X+Y=2, X=1, Y=5 } >= 1 :- X>=0.");
+
+    // bounds of nested contexts after a variable whose bounds are not strengthened
+    REQUIRE(cb_stm("h :- A=1..2; p(Z): A+Z>=3, A+Z<=3.") == "h :- A=1..2; p(Z): A+Z>=3, A+Z<=3, Z=1..2.");
 
     // statements
     REQUIRE(cb_stm("#heuristic a(X): X>=1; X<=3. [level@1,true]") == "#heuristic a(X): X=1..3. [level@1,true]");

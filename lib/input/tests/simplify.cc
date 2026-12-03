@@ -172,6 +172,16 @@ TEST_CASE("simplify_symbolic") {
 TEST_CASE("simplify_aux") {
     REQUIRE(simplify_term("1..2") == "__A_0, __A_0=1..2, U");
     REQUIRE(simplify_term("f(1..2)") == "f(__A_0), __A_0=1..2, U");
+    // intervals with equal bounds
+    REQUIRE(simplify_term("1..1") == "1, U");
+    REQUIRE(simplify_term("1..(2-1)") == "1, U");
+    REQUIRE(simplify_term("X..X") == "1*X+0, U");
+    REQUIRE(simplify_term("f(X..X)", SimplifyTermFlags::matchable) == "f(1*X+0), U");
+    // empty intervals fail
+    REQUIRE(simplify_term("2..1") == "<unchanged>, F");
+    REQUIRE(simplify_term("f(2..1)") == "<unchanged>, F");
+    // nested intervals
+    REQUIRE(simplify_term("1..(2..3)") == "__A_1, __A_0=2..3, __A_1=1..__A_0, U");
     REQUIRE(simplify_term("@f") == "__A_0, __A_0=@f, U");
     REQUIRE(simplify_term("@f(@g(1+2))") == "__A_1, __A_0=@g(3), __A_1=@f(__A_0), U");
 }
@@ -202,6 +212,18 @@ TEST_CASE("simplify_literal") {
 
     REQUIRE(simplify_literal("X=2<1", flags) == "#false, B");
     REQUIRE(simplify_literal("X=2>1", flags) == "<unchanged>, U");
+    REQUIRE(simplify_literal("X=1..1", flags) == "X=1, U");
+    REQUIRE(simplify_literal("X=2..1", flags) == "#false, B");
+    REQUIRE(simplify_literal("not X!=2..1", flags) == "#false, B");
+    REQUIRE(simplify_literal("X!=2..1", SimplifyLiteralFlags::head) == "#true, T");
+    REQUIRE(simplify_literal("X=1..(2..3)", flags) == "X=1..__A_0, __A_0=2..3, U");
+    // a variable compares equal to itself
+    REQUIRE(simplify_literal("X<X", flags) == "#false, B");
+    REQUIRE(simplify_literal("not X<X", flags) == "#true, T");
+    REQUIRE(simplify_literal("X<=X", flags) == "#true, T");
+    REQUIRE(simplify_literal("X<X", SimplifyLiteralFlags::head) == "#false, B");
+    REQUIRE(simplify_literal("Y<X<X", flags) == "#false, B");
+    REQUIRE(simplify_literal("X+1<X+1", flags) == "1*X+1<1*X+1, U");
     REQUIRE(simplify_literal("not X!=2<1", flags) == "#true, T");
     REQUIRE(simplify_literal("not X!=2>1", flags) == "<unchanged>, U");
     REQUIRE(simplify_literal("1<2<3<4", flags) == "#true, T");

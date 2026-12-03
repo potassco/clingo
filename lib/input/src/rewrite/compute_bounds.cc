@@ -426,10 +426,11 @@ class ComputeBounds {
     explicit ComputeBounds(RewriteContext &ctx) : ctx_{&ctx} {}
 
     //! Compute bounds given a set of literals/body literals.
-    template <class Span>
-    auto compute_bounds(IESolver &slv, Location const &loc, Span const &lits)
-        -> std::pair<bool, decltype(Util::ResultVec{lits})> {
-
+    //!
+    //! If the bounds are unsatisfiable, the literals are kept and the
+    //! (possibly empty) intervals are added. Simplification then removes the
+    //! literals.
+    template <class Span> auto compute_bounds(IESolver &slv, Location const &loc, Span const &lits) {
         auto res_lits = Util::ResultVec{lits};
         // NOTE: a local view helps the static analyzer to see that both loops below iterate the same elements
         auto view = std::span{lits};
@@ -440,23 +441,23 @@ class ComputeBounds {
         }
 
         // compute bounds
-        //
-        // NOTE: In keep mode, bounds are also computed for unsatisfiable
-        // inequalities to check the safety of the literals.
-        if (!slv.compute(ctx_->logger(), ctx_->keep_parts()) && !ctx_->keep_parts()) {
-            // the caller removes the literals
-            ctx_->set_removed();
-            return {false, std::move(res_lits)};
-        }
+        auto satisfiable = slv.compute(ctx_->logger());
+        unsatisfiable_ = unsatisfiable_ || !satisfiable;
         auto const &dom = slv.domain();
         if (dom.empty()) {
-            return {true, std::move(res_lits)};
+            return res_lits;
         }
 
         // adjust relation literals in condition
+        //
+        // NOTE: Adjusting relation literals assumes consistent bounds.
         BoundStateMap states;
         states.resize(dom.size());
         for (auto const &lit : view) {
+            if (!satisfiable) {
+                res_lits.keep();
+                continue;
+            }
             Lit const *slit = nullptr;
             if constexpr (std::is_same_v<typename Span::value_type, BdLit>) {
                 if (auto sblit = std::get_if<BdLitSimple>(&lit); sblit != nullptr) {
@@ -496,42 +497,35 @@ class ComputeBounds {
         };
         auto it = dom.begin();
         for (auto &state : states) {
-            if (!slv.strengthens(it->first)) {
+            auto const &[var, interval] = *it++;
+            if (!slv.strengthens(var)) {
                 continue;
             }
-            if (it->second.has_value(IEInterval::Lower) && it->second.has_value(IEInterval::Upper)) {
+            if (interval.has_value(IEInterval::Lower) && interval.has_value(IEInterval::Upper)) {
                 if (state.both == 0) {
-                    res_lits.append(make_interval(it->first, it->second.value(IEInterval::Lower),
-                                                  it->second.value(IEInterval::Upper)));
-                }
-            } else if (it->second.has_value(IEInterval::Lower)) {
-                if (state.lower == 0) {
                     res_lits.append(
-                        make_relation(it->first, Relation::greater_equal, it->second.value(IEInterval::Lower)));
+                        make_interval(var, interval.value(IEInterval::Lower), interval.value(IEInterval::Upper)));
                 }
-            } else if (it->second.has_value(IEInterval::Upper) && (state.upper == 0)) {
-                res_lits.append(make_relation(it->first, Relation::less_equal, it->second.value(IEInterval::Upper)));
+            } else if (interval.has_value(IEInterval::Lower)) {
+                if (state.lower == 0) {
+                    res_lits.append(make_relation(var, Relation::greater_equal, interval.value(IEInterval::Lower)));
+                }
+            } else if (interval.has_value(IEInterval::Upper) && (state.upper == 0)) {
+                res_lits.append(make_relation(var, Relation::less_equal, interval.value(IEInterval::Upper)));
             }
-
-            ++it;
         }
-        return {true, res_lits};
+        return res_lits;
     }
 
     //! Helper to compute bounds for a set of elements.
     template <class E, class R> auto compute_bounds_elem(E const &elem, R &elems) {
         auto sub_slv = IESolver{&slv_};
-        auto [state_lits, res_lits] = compute_bounds(sub_slv, elem.loc(), elem.cond());
-        if (!state_lits) {
-            elems.remove();
-        } else {
-            elems.update(elem.rewrite(a_cond = std::move(res_lits)));
-        }
+        elems.update(elem.rewrite(a_cond = compute_bounds(sub_slv, elem.loc(), elem.cond())));
     }
 
     // set aggregates and theory atoms
 
-    template <bool Body> using HBRes = std::conditional_t<Body, Util::ResultState<BdLit>, std::optional<HdLit>>;
+    template <bool Body> using HBRes = std::conditional_t<Body, std::optional<BdLit>, std::optional<HdLit>>;
 
     template <bool Body> auto operator()([[maybe_unused]] SetAggregate<Body> const &lit) -> HBRes<Body> {
         throw std::runtime_error("unpool must be called before computing bounds");
@@ -542,11 +536,7 @@ class ComputeBounds {
         for (auto const &elem : lit.elems()) {
             compute_bounds_elem(elem, res_elems);
         }
-        if constexpr (Body) {
-            return {true, lit.rewrite(a_elems = std::move(res_elems))};
-        } else {
-            return lit.rewrite(a_elems = std::move(res_elems));
-        }
+        return lit.rewrite(a_elems = std::move(res_elems));
     }
 
     // head literals
@@ -577,94 +567,86 @@ class ComputeBounds {
 
     // body literals
 
-    auto operator()(BdLit const &lit) -> Util::ResultState<BdLit> { return std::visit(*this, lit); }
+    auto operator()(BdLit const &lit) -> std::optional<BdLit> { return std::visit(*this, lit); }
 
-    auto operator()([[maybe_unused]] BdLitSimple const &lit) -> Util::ResultState<BdLit> { return {true}; }
+    auto operator()([[maybe_unused]] BdLitSimple const &lit) -> std::optional<BdLit> { return std::nullopt; }
 
-    auto operator()(BdLitConjunction const &conj) -> Util::ResultState<BdLit> {
+    auto operator()(BdLitConjunction const &conj) -> std::optional<BdLit> {
         auto sub_slv = IESolver{&slv_};
-        auto [state_cond, res_cond] = compute_bounds(sub_slv, conj.lit().loc(), conj.lit().cond());
-        // a conditional literal with an unsatisfiable condition is true
-        if (!state_cond) {
-            return {true, BdLitSimple{LitBool{conj.lit().loc(), Sign::none, true}}};
-        }
-        return {true, conj.lit().rewrite(a_cond = std::move(res_cond))};
+        return conj.lit().rewrite(a_cond = compute_bounds(sub_slv, conj.lit().loc(), conj.lit().cond()));
     }
 
-    auto operator()(BdLitAggregate const &lit) -> Util::ResultState<BdLit> {
+    auto operator()(BdLitAggregate const &lit) -> std::optional<BdLit> {
         auto res_elems = Util::ResultVec{lit.elems()};
         for (auto const &elem : lit.elems()) {
             compute_bounds_elem(elem, res_elems);
         }
-        return {true, lit.rewrite(a_elems = std::move(res_elems))};
+        return lit.rewrite(a_elems = std::move(res_elems));
     }
 
-    auto operator()(BdLitSort const &lit) -> Util::ResultState<BdLit> {
+    auto operator()(BdLitSort const &lit) -> std::optional<BdLit> {
         auto res_elems = Util::ResultVec{lit.elems()};
         for (auto const &elem : lit.elems()) {
             compute_bounds_elem(elem, res_elems);
         }
-        return {true, lit.rewrite(a_elems = std::move(res_elems))};
+        return lit.rewrite(a_elems = std::move(res_elems));
     }
 
     // statements
 
-    template <class T, class F> auto compute_bounds_body(T const &stm, F &&fun) -> Util::ResultState<Stm> {
-        // compute bounds
-        auto [state_body, res_body] = compute_bounds(slv_, stm.loc(), stm.body());
-        if (!state_body) {
-            return {false, StmRule{stm.loc(), HdLitSimple{LitBool{stm.loc(), Sign::none, true}}, {}}};
-        }
+    template <class T, class F> auto compute_bounds_body(T const &stm, F &&fun) -> std::optional<Stm> {
+        auto res_body = compute_bounds(slv_, stm.loc(), stm.body());
 
         // refine bounds in nested contexts
         auto res_body_nested = Util::ResultVec{res_body.value()};
         for (auto const &lit : res_body.value()) {
-            // Note: only the case that a literal became false is handled here.
-            if (auto res_lit = (*this)(lit); res_lit.state) {
-                res_body_nested.update(std::move(res_lit).value);
-            } else {
-                return {false, StmRule{stm.loc(), HdLitSimple{LitBool{stm.loc(), Sign::none, true}}, {}}};
-            }
+            res_body_nested.update((*this)(lit));
         }
         if (res_body_nested.has_value()) {
             res_body.replace_all(std::move(res_body_nested).value());
         }
 
-        return {true, std::invoke(std::forward<F>(fun), std::move(res_body))};
+        return std::invoke(std::forward<F>(fun), std::move(res_body));
     }
 
-    auto operator()(Stm const &stm) -> Util::ResultState<Stm> { return std::visit(*this, stm); }
+    auto operator()(Stm const &stm) -> std::optional<Stm> { return std::visit(*this, stm); }
 
-    auto operator()(StmRule const &stm) -> Util::ResultState<Stm> {
+    auto operator()(StmRule const &stm) -> std::optional<Stm> {
         return compute_bounds_body(stm, [&](auto res_body) -> std::optional<Stm> {
             return stm.rewrite(a_head = (*this)(stm.head()), a_body = std::move(res_body));
         });
     }
 
-    auto operator()([[maybe_unused]] StmOptimize const &stm) -> Util::ResultState<Stm> {
+    auto operator()([[maybe_unused]] StmOptimize const &stm) -> std::optional<Stm> {
         throw std::runtime_error("unpool must be called before computing bounds");
     }
 
-    template <class T> auto operator()([[maybe_unused]] T const &stm) -> Util::ResultState<Stm> {
+    template <class T> auto operator()([[maybe_unused]] T const &stm) -> std::optional<Stm> {
         if constexpr (Util::is_among<T, StmWeakConstraint, StmShow, StmProject, StmExternal, StmEdge, StmHeuristic>) {
             return compute_bounds_body(
                 stm, [&](auto res_body) -> std::optional<Stm> { return stm.rewrite(a_body = std::move(res_body)); });
         } else {
             static_assert(Util::is_among<T, StmTheory, StmProjectSig, StmDefined, StmShowNothing, StmShowSig, StmScript,
                                          StmInclude, StmProgram, StmConst, StmParts, StmComment>);
-            return {true};
+            return std::nullopt;
         }
     }
+
+    //! Check whether the bounds of some set of literals are unsatisfiable.
+    [[nodiscard]] auto unsatisfiable() const -> bool { return unsatisfiable_; }
 
   private:
     RewriteContext *ctx_;
     IESolver slv_;
+    bool unsatisfiable_ = false;
 };
 
 } // namespace
 
 [[nodiscard]] auto compute_bounds(RewriteContext &ctx, Stm const &stm) -> Util::ResultState<Stm> {
-    return ComputeBounds{ctx}(stm);
+    auto cb = ComputeBounds{ctx};
+    auto res = cb(stm);
+    return {!cb.unsatisfiable(), std::move(res)};
 }
 
 } // namespace CppClingo::Input

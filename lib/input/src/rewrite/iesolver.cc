@@ -151,7 +151,7 @@ void IESolver::add(IE ie) {
     }
 }
 
-auto IESolver::compute(Logger &log, bool complete) -> bool {
+auto IESolver::compute(Logger &log) -> bool {
     if (ies_.empty()) {
         return true;
     }
@@ -193,10 +193,6 @@ auto IESolver::compute(Logger &log, bool complete) -> bool {
             if (num_unbounded == 0 && slack > 0) {
                 if (satisfiable) {
                     CLINGO_REPORT(log, trace) << "  the inequalities are unsatisfiable";
-                }
-                if (!complete) {
-                    domain_.clear();
-                    return false;
                 }
                 satisfiable = false;
             }

@@ -777,10 +777,28 @@ class SimplifyTerm {
         };
 
         if (term.op() == BinaryOperator::dots) {
-            auto res_lhs = (*this)(*term.lhs(), flags);
-            auto res_rhs = (*this)(*term.rhs(), flags);
+            // an interval with equal bounds contains the bound if it is a number
+            if (*term.lhs() == *term.rhs()) {
+                auto zero = TermSymbol{term.loc(), SymbolStore::num_ref(0)};
+                return (*this)(TermBinary{term.loc(), term.lhs(), BinaryOperator::plus, std::move(zero)}, flags);
+            }
+            // nested intervals are not preserved
+            auto sub_flags = flags & ~SimplifyTermFlags::preserve_toplevel;
+            auto res_lhs = (*this)(*term.lhs(), sub_flags);
+            auto res_rhs = (*this)(*term.rhs(), sub_flags);
             if (!is_numeric(res_lhs) || !is_numeric(res_rhs)) {
                 return undefined();
+            }
+            auto const *sym_lhs = std::get_if<TermResultSymbol>(&res_lhs);
+            auto const *sym_rhs = std::get_if<TermResultSymbol>(&res_rhs);
+            if (sym_lhs != nullptr && sym_rhs != nullptr) {
+                // an empty interval behaves like a term whose evaluation fails
+                if (*sym_rhs < *sym_lhs) {
+                    return TermResultFail{};
+                }
+                if (*sym_lhs == *sym_rhs) {
+                    return *sym_lhs;
+                }
             }
             auto res = term.update(a_lhs = as_term(std::move(res_lhs), term.lhs()), a_op = BinaryOperator::dots,
                                    a_rhs = as_term(std::move(res_rhs), term.rhs()));
@@ -1124,6 +1142,7 @@ class SimplifyLiteral {
         // simplify rhs
         auto res_rhs = Util::ResultVec{lit.rhs()};
         auto prev_symbol = get_constant(lit.lhs(), res_lhs);
+        auto const *prev_term = &lit.lhs();
         size_t n = 0;
         for (auto const &[rel, term] : lit.rhs()) {
             ++n;
@@ -1143,11 +1162,18 @@ class SimplifyLiteral {
                 if (!evaluate(prev_symbol.value(), rel, cur_symbol.value())) {
                     state = state_fixed;
                 }
+            } else if (is_variable(term) && *prev_term == term) {
+                // a variable compares equal to itself
+                // (other terms can be undefined or take different values, e.g., intervals)
+                if (rel != Relation::equal && rel != Relation::less_equal && rel != Relation::greater_equal) {
+                    state = state_fixed;
+                }
             } else {
                 state = TruthValue::unknown;
             }
 
             prev_symbol = cur_symbol;
+            prev_term = &term;
         }
 
         // construct result

@@ -101,10 +101,18 @@ class RewriteUnpooled {
         if (res_cb) {
             CLINGO_REPORT(ctx_->logger(), debug) << indent << "compute bounds: " << *res_cb;
         }
-        if (!state_cb) {
-            return;
-        }
         stm = std::move(res_cb).value_or(std::move(stm));
+        if (!state_cb) {
+            // remove the parts with empty intervals
+            auto [state_stm, res_stm] = simplify(*ctx_, stm);
+            if (res_stm) {
+                CLINGO_REPORT(ctx_->logger(), debug) << indent << "simplify: " << *res_stm;
+            }
+            if (state_stm == TruthValue::top && !keep()) {
+                return;
+            }
+            stm = std::move(res_stm).value_or(std::move(stm));
+        }
         auto [state_cs, res_cs] = check_safety(ctx_->logger(), stm);
         if (!state_cs) {
             ctx_->set_error();

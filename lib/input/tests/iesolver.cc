@@ -27,7 +27,8 @@ TEST_CASE("iesolver") {
         solver.add(IE{{{{3}, x}}, {5}});
         solver.add(IE{{{{-5}, x}}, {-9}});
         REQUIRE(!solver.compute(log));
-        REQUIRE(solver.domain().empty());
+        // the bounds are empty
+        REQUIRE(solver.domain().at(x) == IEInterval{Number{2}, Number{1}});
     }
     SECTION("complex") {
         auto solver = IESolver{};
@@ -76,14 +77,14 @@ TEST_CASE("iesolver") {
         solver.add(IE{{{{-1}, x}, {{1}, y}}, {1}});
         REQUIRE(!solver.compute(log));
     }
-    SECTION("complete") {
+    SECTION("unsat bounds") {
         // 1 <= x, y <= 2, x + y >= 6
         solver.add(IE{{{{1}, x}}, {1}});
         solver.add(IE{{{{-1}, x}}, {-2}});
         solver.add(IE{{{{1}, y}}, {1}});
         solver.add(IE{{{{-1}, y}}, {-2}});
         solver.add(IE{{{{1}, x}, {{1}, y}}, {6}});
-        REQUIRE(!solver.compute(log, true));
+        REQUIRE(!solver.compute(log));
         // the bounds of both variables are computed and empty
         REQUIRE(solver.domain().size() == 2);
         for (auto const &[var, dom] : solver.domain()) {

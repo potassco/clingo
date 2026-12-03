@@ -13,6 +13,9 @@ namespace CppClingo::Input {
 //! @{
 
 //! Compute bounds from comparisons and intervals.
+//!
+//! The state is false if the bounds of some literals are unsatisfiable. Then
+//! the result contains empty intervals, which simplification removes.
 [[nodiscard]] auto compute_bounds(RewriteContext &ctx, Stm const &stm) -> Util::ResultState<Stm>;
 
 //! @}
