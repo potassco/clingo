@@ -170,6 +170,9 @@ TEST_CASE("rewrite_bounds") {
     // intervals at the end of written chains stay interval literals
     REQUIRE(rewrite_program({"h(X,Y) :- p(X,Y); X<Y=1..3."}) ==
             SV{"#program base.", "h(X,Y) :- p(X,Y); Y=1..3; X<Y; X<=2."});
+    // bounds are computed again after substituting a variable fixed by bounds
+    REQUIRE(rewrite_program({"h(Z) :- X>=1; X<=1; Z<X*X; Z>=0."}) == SV{"#program base.", "h(0)."});
+    REQUIRE(rewrite_program({"h(Z) :- X>=1; X<=1; Z<X*X+1; 0<=Z."}) == SV{"#program base.", "h(Z) :- Z=0..1."});
     // substitutions that introduce new auxiliary variables do not loop
     REQUIRE(rewrite_messages({" :- (Y-Y)=Y<=((Y&X)..|Y|)."}).back() == "rewriting failed");
 }

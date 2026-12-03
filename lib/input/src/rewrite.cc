@@ -71,17 +71,19 @@ class RewriteUnpooled {
     }
 
     //! Simplify, unpool relations, and substitute assignments until nothing
-    //! changes.
+    //! changes, computing bounds in between.
     //!
-    //! Each pass leaves its own result unchanged. Hence, the recursion ends
-    //! once no relations are unpooled and no assignments are substituted.
-    //! Each substitution reduces the number of variables (see substitute),
-    //! and unpooling relations only splits statements into simpler ones.
+    //! Simplification leaves its own result unchanged, so only unpooling
+    //! relations and substituting assignments continue the recursion.
+    //! Unpooling relations splits statements into simpler ones, and each
+    //! substitution reduces the number of variables (see substitute).
     //!
-    //! Afterward, bounds are computed once if requested, and the result is
-    //! normalized again without computing bounds. Computing bounds only once
-    //! avoids iterating bound propagation, which is limited to a number of
-    //! rounds and need not reach a fixed point.
+    //! Once nothing changes, bounds are computed if requested, and the
+    //! result is normalized again without computing bounds. Bound
+    //! propagation is limited to a number of rounds and need not reach a
+    //! fixed point, so it is not repeated on its own result. A substitution
+    //! requests bounds again because it can provide new information, e.g.,
+    //! substituting X=1 turns Z<X*X into Z<1.
     void normalize_(Stm stm, std::string const &indent, bool bounds) const {
         auto [state_stm, res_stm] = simplify(*ctx_, stm);
         if (res_stm) {
@@ -101,7 +103,7 @@ class RewriteUnpooled {
         if (auto [state_sub, res_sub] = substitute(*ctx_, stm); res_sub) {
             CLINGO_REPORT(ctx_->logger(), debug) << indent << "substitute assignments: " << *res_sub;
             if (state_sub != TruthValue::top || keep()) {
-                normalize_(*std::move(res_sub), indent + "  ", bounds);
+                normalize_(*std::move(res_sub), indent + "  ", true);
             }
             return;
         }
