@@ -24,8 +24,6 @@ enum class SimplifyTermFlags : uint8_t {
     unfailable = 2, //!< Ensure that terms do not evaluate to empty pools (should be used together with matchable).
     nested_matchable = 4,  //!< Do not make roots of terms matchable (should be used together with matchable).
     preserve_toplevel = 8, //!< Preserve toplevel terms terms like u..t or \@f.
-    //! Preserve toplevel intervals whose bounds are numbers instead of introducing auxiliary variables.
-    preserve_constant_interval = 16,
 };
 //! Indicate that the enum is a bitset.
 CLINGO_ENABLE_BITSET_ENUM(SimplifyTermFlags);

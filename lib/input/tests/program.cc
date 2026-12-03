@@ -136,6 +136,15 @@ TEST_CASE("rewrite_bounds") {
     REQUIRE(rewrite_program({"h(X) :- p(X); X>=3; X<=3."}) == SV{"#program base.", "h(3) :- p(3)."});
     REQUIRE(rewrite_program({"h :- 2=1..X; X=3."}) == SV{"#program base.", "h."});
     REQUIRE(rewrite_program({"h :- 7=1..X; X=3."}) == SV{"#program base."});
+    // interval literals with linear left-hand sides bound their variable
+    REQUIRE(rewrite_program({"h(X) :- X+1=1..3."}) == SV{"#program base.", "h(X) :- 1*X+1=1..3."});
+    REQUIRE(rewrite_program({"h(X) :- 2*X=1..7; X<3."}) == SV{"#program base.", "h(X) :- 2*X+0=1..7; X=1..2."});
+    REQUIRE(rewrite_program({"h(X) :- X+1=1..3; X>1."}) == SV{"#program base.", "h(2)."});
+    REQUIRE(rewrite_program({"h(X) :- X+1=1..3; X>5."}) == SV{"#program base."});
+    // comparisons with intervals do not need auxiliary variables
+    REQUIRE(rewrite_program({"h(X,Y) :- p(X,Y); X<1..Y."}) == SV{"#program base.", "h(X,Y) :- p(X,Y); X<Y; Y=1..Y."});
+    REQUIRE(rewrite_program({"X<1..Y :- p(X,Y)."}) == SV{"#program base.", " :- p(X,Y); X>=1; 1=1..Y."});
+    REQUIRE(rewrite_program({"h(X) :- p(X); X!=1..3."}) == SV{"#program base.", "h(X) :- p(X)."});
     // substitutions that introduce new auxiliary variables do not loop
     REQUIRE(rewrite_messages({" :- (Y-Y)=Y<=((Y&X)..|Y|)."}).back() == "rewriting failed");
 }

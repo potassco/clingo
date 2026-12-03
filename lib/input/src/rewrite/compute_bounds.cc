@@ -206,7 +206,8 @@ class ExtractInequalities {
         // handle intervals
         //   X = u..t -> X - u >= 0
         //               t - X >= 0
-        if (is_variable(lit.lhs()) && is_interval(rhs.second)) {
+        // (similarly for linear terms on the left-hand side)
+        if (is_interval(rhs.second)) {
             auto const &u = *std::get<TermBinary>(rhs.second).lhs();
             auto const &t = *std::get<TermBinary>(rhs.second).rhs();
             if (IETermVec terms; ExtractTerms{terms, true}(lit.lhs()) && ExtractTerms{terms, false}(u)) {
@@ -320,14 +321,12 @@ class ApplyBounds {
         if (is_variable(lit.lhs()) && is_interval(rhs.second)) {
             auto const *var = std::get_if<TermVariable>(&lit.lhs());
             auto it = dom_->find(var->name());
-            if (it == dom_->end()) {
-                return {true};
-            }
             auto const *u = std::get_if<TermSymbol>(&std::get<TermBinary>(rhs.second).lhs().get());
             auto const *t = std::get_if<TermSymbol>(&std::get<TermBinary>(rhs.second).rhs().get());
             // Note: in theory the lower/upper bounds could be refined even if only one of them is a number
-            if (u == nullptr || t == nullptr || u->value().type() != SymbolType::number ||
+            if (it == dom_->end() || u == nullptr || t == nullptr || u->value().type() != SymbolType::number ||
                 t->value().type() != SymbolType::number) {
+                cover_interval_(lit.lhs(), std::get<TermBinary>(rhs.second));
                 return {true};
             }
             auto &state = states_->operator[](std::distance(dom_->begin(), it));
@@ -346,6 +345,10 @@ class ApplyBounds {
             if (res_u || res_t) {
                 return make_interval(lit.lhs(), location(rhs.second), res_u.value_or(*u), res_t.value_or(*t));
             }
+            return {true};
+        }
+        if (is_interval(rhs.second)) {
+            cover_interval_(lit.lhs(), std::get<TermBinary>(rhs.second));
             return {true};
         }
         // Result=true  => keep
@@ -417,6 +420,39 @@ class ApplyBounds {
     }
 
   private:
+    //! Mark the bounds implied by t = l..u as covered.
+    //!
+    //! The literal implies t - l >= 0 and u - t >= 0.
+    void cover_interval_(Term const &lhs, TermBinary const &rng) const {
+        cover_(lhs, *rng.lhs());
+        cover_(*rng.rhs(), lhs);
+    }
+
+    //! Mark the bound of a variable as covered if it is implied by a >= b.
+    //!
+    //! This is the case if a - b is of form c*X+k and the value of X just
+    //! outside of its bound violates the inequality.
+    void cover_(Term const &a, Term const &b) const {
+        auto terms = IETermVec{};
+        if (!ExtractTerms{terms, true}(a) || !ExtractTerms{terms, false}(b)) {
+            return;
+        }
+        auto offset = simplify(terms);
+        if (terms.size() != 1) {
+            return;
+        }
+        auto const &[coefficient, var] = terms.front();
+        auto it = dom_->find(var);
+        auto type = coefficient > Number{0} ? IEInterval::Lower : IEInterval::Upper;
+        if (it == dom_->end() || !it->second.has_value(type)) {
+            return;
+        }
+        auto outside = it->second.value(type) + Number{type == IEInterval::Lower ? -1 : 1};
+        if (coefficient * outside + offset < Number{0}) {
+            states_->operator[](std::distance(dom_->begin(), it)).set_value(type);
+        }
+    }
+
     IEDomain const *dom_;
     BoundStateMap *states_;
     SymbolStore *store_;
@@ -503,7 +539,7 @@ class ComputeBounds {
                 continue;
             }
             if (interval.has_value(IEInterval::Lower) && interval.has_value(IEInterval::Upper)) {
-                if (state.both == 0) {
+                if (!state.value(IEInterval::Lower) || !state.value(IEInterval::Upper)) {
                     res_lits.append(
                         make_interval(var, interval.value(IEInterval::Lower), interval.value(IEInterval::Upper)));
                 }

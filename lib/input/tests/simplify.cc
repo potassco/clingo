@@ -256,11 +256,40 @@ TEST_CASE("simplify_literal") {
     REQUIRE(simplify_literal("not 1..3=2", flags) == "#true, T");
     REQUIRE(simplify_literal("1..3<3", head) == "#false, B");
     REQUIRE(simplify_literal("1..3<=3", head) == "#true, T");
-    REQUIRE(simplify_literal("1..3<X", flags) == "__A_0<X, __A_0=1..3, U");
+    REQUIRE(simplify_literal("1..3<X", flags) == "X>1, U");
     REQUIRE(simplify_literal("1..3=X", flags) == "X=1..3, U");
-    // only binary comparisons with constant bounds are decided
-    REQUIRE(simplify_literal("2=1..X", flags) == "2=1*__A_0+0, __A_0=1..X, U");
+    REQUIRE(simplify_literal("1..3=X+1", flags) == "1*X+1=1..3, U");
+    REQUIRE(simplify_literal("1..X<1..3", flags) == "__A_0<3, __A_0=1..X, U");
+    REQUIRE(simplify_literal("1..X=1..3", flags) == "1*__A_0+0=1..3, __A_0=1..X, U");
+    // only binary comparisons with constant bounds and symbols are decided
+    REQUIRE(simplify_literal("2=1..X", flags) == "<unchanged>, U");
     REQUIRE(simplify_literal("2=1..3<5", flags) == "2=1*__A_0+0<5, __A_0=1..3, U");
+    // only intervals at the end of conjunctive chains are kept
+    REQUIRE(simplify_literal("X<Y=1..Y", flags) == "<unchanged>, U");
+    REQUIRE(simplify_literal("not X<Y=1..Y", flags) == "not X<Y=__A_0, __A_0=1..Y, U");
+    // comparisons with constant bounds become comparisons with a bound
+    REQUIRE(simplify_literal("X<1..3", flags) == "X<3, U");
+    REQUIRE(simplify_literal("X>=1..3", flags) == "X>=1, U");
+    REQUIRE(simplify_literal("not X<1..3", flags) == "X>=1, U");
+    REQUIRE(simplify_literal("X!=1..3", flags) == "#true, T");
+    REQUIRE(simplify_literal("not X=1..3", flags) == "#true, T");
+    REQUIRE(simplify_literal("X<1..3", head) == "X<1, U");
+    REQUIRE(simplify_literal("not X<1..3", head) == "X>=3, U");
+    REQUIRE(simplify_literal("X=1..3", head) == "#false, B");
+    REQUIRE(simplify_literal("X!=1..3", head) == "<unchanged>, U");
+    // other comparisons check that the interval is non-empty
+    REQUIRE(simplify_literal("X<1..Y", flags) == "X<Y=1..Y, U");
+    REQUIRE(simplify_literal("X>=1..Y", flags) == "X>=1=1..Y, U");
+    REQUIRE(simplify_literal("not X>1..Y", flags) == "X<=Y=1..Y, U");
+    REQUIRE(simplify_literal("X<1..Y", head) == "not X>=1=1..Y, U");
+    REQUIRE(simplify_literal("X!=1..Y", flags) == "X!=__A_0, __A_0=1..Y, U");
+    REQUIRE(simplify_literal("X=1..Y", head) == "X=__A_0, __A_0=1..Y, U");
+    // the left-hand side of interval literals is matchable
+    REQUIRE(simplify_literal("X+1=1..Y", flags) == "1*X+1=1..Y, U");
+    REQUIRE(simplify_literal("X+1!=1..Y", head) == "1*X+1!=1..Y, U");
+    REQUIRE(simplify_literal("f(X)=1..Y", flags) == "#false, B");
+    REQUIRE(simplify_literal("(X,Y)=1..Z", flags) == "#false, B");
+    REQUIRE(simplify_literal("f(X)<1..Y", flags) == "f(X)<Y=1..Y, U");
     REQUIRE(simplify_literal("2=f(1..3)", flags) == "2=f(1*__A_0+0), __A_0=1..3, U");
     // a variable compares equal to itself
     REQUIRE(simplify_literal("X<X", flags) == "#false, B");
@@ -407,13 +436,13 @@ TEST_CASE("simplify_body_aggregate") {
 
 TEST_CASE("simplify_head_theory") {
     REQUIRE(simplify_statement("&t(X+1..Y) { 1..X: X+1..Y>Z } >= f(1..X).") ==
-            "&t(__A_0) { 1 .. X: __A_1>Z, __A_1=X+1..Y } >= f(1 .. X) :- __A_0=X+1..Y., U");
+            "&t(__A_0) { 1 .. X: Z<Y=X+1..Y } >= f(1 .. X) :- __A_0=X+1..Y., U");
     REQUIRE(simplify_statement("&t { 1: #true; 2: #false }.") == "&t { 1 }., U");
 }
 
 TEST_CASE("simplify_body_theory") {
     REQUIRE(simplify_statement("p(X) :- &t(X+1..Y) { 1..X: X+1..Y>Z } >= f(1..X).") ==
-            "p(X) :- &t(__A_0) { 1 .. X: __A_1>Z, __A_1=X+1..Y } >= f(1 .. X); __A_0=X+1..Y., U");
+            "p(X) :- &t(__A_0) { 1 .. X: Z<Y=X+1..Y } >= f(1 .. X); __A_0=X+1..Y., U");
     REQUIRE(simplify_statement("p(X) :- &t { 1: #true; 2: #false }.") == "p(X) :- &t { 1 }., U");
 }
 
@@ -437,6 +466,10 @@ TEST_CASE("simplify_rule") {
     REQUIRE(simplify_statement("#false :- #true.") == " :- ., B");
     REQUIRE(simplify_statement("p(X) :- q(*).") == "<unchanged>, U");
     REQUIRE(simplify_statement("h(Y) :- X=1..2, Y=@x(X).") == "<unchanged>, U");
+    // external functions are kept on the right-hand side of assignments
+    REQUIRE(simplify_statement("h(Y) :- Y+1=@x(X).") == "h(Y) :- 1*Y+1=@x(X)., U");
+    REQUIRE(simplify_statement("h(Y) :- f(Y)=@x(X).") == "<unchanged>, U");
+    REQUIRE(simplify_statement("h(Y) :- @y(Y)=@x(X).") == "h(Y) :- __A_0=@x(X); __A_0=@y(Y)., U");
 }
 
 TEST_CASE("simplify_show") {

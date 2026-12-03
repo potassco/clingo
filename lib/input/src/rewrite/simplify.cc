@@ -79,7 +79,7 @@ void report_undefined(RewriteContext &ctx, Location const &loc, auto const &x) {
 }
 
 //! Flags that only apply to the toplevel of a term.
-constexpr auto toplevel_flags = SimplifyTermFlags::preserve_toplevel | SimplifyTermFlags::preserve_constant_interval;
+constexpr auto toplevel_flags = SimplifyTermFlags::preserve_toplevel;
 
 //! Check whether some value v in the interval l..u with l<u satisfies c rel v.
 [[nodiscard]] auto evaluate_interval(Symbol c, Relation rel, Symbol l, Symbol u) -> bool {
@@ -827,11 +827,9 @@ class SimplifyTerm {
                     return *sym_lhs;
                 }
             }
-            auto constant = sym_lhs != nullptr && sym_rhs != nullptr;
             auto res = term.update(a_lhs = as_term(std::move(res_lhs), term.lhs()), a_op = BinaryOperator::dots,
                                    a_rhs = as_term(std::move(res_rhs), term.rhs()));
-            if (intersects(flags, SimplifyTermFlags::preserve_toplevel) ||
-                (constant && intersects(flags, SimplifyTermFlags::preserve_constant_interval))) {
+            if (intersects(flags, SimplifyTermFlags::preserve_toplevel)) {
                 return check_change(TermType::numeric, term, std::move(res));
             }
             // Note: If the surrounding term does not have to be matchable,
@@ -1110,15 +1108,11 @@ class SimplifyLiteral {
     //! Note that cases (1) and (2) should be fine regarding safety.
     //! Further, simplifications in cases (2) and (3) are delayed until the comparisons are unpooled.
     //!
-    //! Terms of form t..u are preserved if preserve_toplevel_dots is set.
-    //! (This does not apply to nested terms.)
-    //!
     //! Assignments of form t=X are replaced by X=t if t is not a variable.
-    //! Similarly, comparisons of form l..u rel t with ground t are replaced by t rel' l..u.
+    //! Similarly, comparisons of form l..u rel t are replaced by t rel' l..u,
+    //! which are handled by simplify_interval_.
     //!
-    //! Comparisons of form c rel l..u where c is a symbol and l and u are
-    //! numbers are decided: in the body, some value of the interval has to
-    //! satisfy the signed comparison, in the head, all values have to.
+    //! External functions on the right-hand side of assignments are preserved.
     auto operator()(LitComparison const &lit, SimplifyLiteralFlags flags) const -> SimplifyResult<Lit> {
         // whether pools are treated disjunctively or conjunctively
         bool head = intersects(flags, SimplifyLiteralFlags::head);
@@ -1155,9 +1149,8 @@ class SimplifyLiteral {
             match_flags = SimplifyTermFlags::matchable | SimplifyTermFlags::nested_matchable;
         }
 
-        // comparisons of form l..u rel t with ground t are handled as t rel' l..u
-        if (lit.rhs().size() == 1 && is_interval(lit.lhs()) && !is_interval(lit.rhs().front().second) &&
-            !has_variables(lit.rhs().front().second)) {
+        // comparisons of form l..u rel t are handled as t rel' l..u
+        if (lit.rhs().size() == 1 && is_interval(lit.lhs()) && !is_interval(lit.rhs().front().second)) {
             auto const &[rel, rhs] = lit.rhs().front();
             auto inv = lit.update(a_lhs = rhs, a_rhs = Util::make_vec<Guard>(Guard{flip(rel), lit.lhs()}));
             auto res = (*this)(inv, flags);
@@ -1166,6 +1159,14 @@ class SimplifyLiteral {
             }
             return res;
         }
+        if (lit.rhs().size() == 1 && is_interval(lit.rhs().front().second)) {
+            if (auto res = simplify_interval_(lit, head, disjunctive); res.has_value()) {
+                return *std::move(res);
+            }
+        }
+
+        // flags that only apply to the right-hand side
+        auto rhs_flags = SimplifyTermFlags::none;
 
         // binary assignment
         if (lit.rhs().size() == 1 && lit.rhs().front().first == assign) {
@@ -1181,9 +1182,7 @@ class SimplifyLiteral {
                 return res;
             }
 
-            if (is_variable(lit.lhs())) {
-                fixed_flags |= SimplifyTermFlags::preserve_toplevel;
-            }
+            rhs_flags = SimplifyTermFlags::preserve_toplevel;
         }
 
         auto [succeeded, res_lhs] = simplify(fixed_flags | match_flags, *ctx_, lit.lhs());
@@ -1192,12 +1191,6 @@ class SimplifyLiteral {
         auto res_rhs = Util::ResultVec{lit.rhs()};
         auto prev_symbol = get_constant(lit.lhs(), res_lhs);
         auto const *prev_term = &lit.lhs();
-        // a comparison between a symbol and an interval of numbers can be decided
-        // (in the body, some value of the interval has to satisfy the signed comparison,
-        // in the head, all values have to)
-        auto interval_symbol = lit.rhs().size() == 1 ? prev_symbol : std::nullopt;
-        auto interval_flags =
-            interval_symbol.has_value() ? SimplifyTermFlags::preserve_constant_interval : SimplifyTermFlags::none;
         size_t n = 0;
         for (auto const &[rel, term] : lit.rhs()) {
             ++n;
@@ -1205,20 +1198,15 @@ class SimplifyLiteral {
             if (rel == assign || (n < lit.rhs().size() && lit.rhs()[n].first == assign)) {
                 match_flags = SimplifyTermFlags::matchable | SimplifyTermFlags::nested_matchable;
             }
-            auto [state_term, res_term] = simplify(fixed_flags | match_flags | interval_flags, *ctx_, term);
+            // an interval at the end of a conjunctive chain is kept because
+            // unpooling the chain turns it into an interval literal
+            if (!disjunctive && lit.rhs().size() > 1 && n == lit.rhs().size() && rel == assign && is_interval(term)) {
+                match_flags |= SimplifyTermFlags::preserve_toplevel;
+            }
+            auto [state_term, res_term] = simplify(fixed_flags | match_flags | rhs_flags, *ctx_, term);
             succeeded = succeeded && state_term;
             if (!succeeded || state == state_fixed) {
                 continue;
-            }
-            if (auto const *dots = std::get_if<TermBinary>(res_term.has_value() ? &*res_term : &term);
-                interval_symbol.has_value() && dots != nullptr && is_interval(*dots)) {
-                auto lower = std::get<TermSymbol>(*dots->lhs()).value();
-                auto upper = std::get<TermSymbol>(*dots->rhs()).value();
-                auto signed_rel = lit.sign() == Sign::once ? complement(rel) : rel;
-                auto holds = head ? !evaluate_interval(*interval_symbol, complement(signed_rel), lower, upper)
-                                  : evaluate_interval(*interval_symbol, signed_rel, lower, upper);
-                state = holds ? TruthValue::top : TruthValue::bot;
-                break;
             }
             res_rhs.update(Util::transform(res_term, [&rel](auto term) { return Guard{rel, std::move(term)}; }));
             auto cur_symbol = get_constant(term, res_term);
@@ -1283,6 +1271,96 @@ class SimplifyLiteral {
             return {state};
         }
         return {state, make_constant(lit.loc(), state == TruthValue::top)};
+    }
+
+    //! Simplify a comparison of form t rel l..u.
+    //!
+    //! In the body, the comparison holds if some value of the interval
+    //! satisfies the signed comparison. In the head, all values have to
+    //! satisfy it, which means that the comparison holds if the negated
+    //! comparison does not hold in the body. Note that head literals are
+    //! negated when they are shifted into the body. Hence, it suffices to
+    //! rewrite the body comparison t rel' l..u where rel' is the relation
+    //! after applying the sign and the negation for head literals.
+    //!
+    //! The body comparison is rewritten as follows:
+    //! - t = l..u is kept as is unless t is never a number,
+    //! - t < l..u becomes t < u = l..u (similarly for <=),
+    //! - t > l..u becomes t > l = l..u (similarly for >=), and
+    //! - t != l..u becomes t != A with an auxiliary variable A for l..u.
+    //! If the bounds are numbers, the interval is non-empty and the
+    //! comparisons with the bound suffice. Then, t != l..u is true because
+    //! the interval contains at least two values. Furthermore, if t is a
+    //! symbol, the comparison is decided.
+    //!
+    //! Returns nullopt if the interval simplifies to a number.
+    [[nodiscard]] auto simplify_interval_(LitComparison const &lit, bool head, bool disjunctive) const
+        -> std::optional<SimplifyResult<Lit>> {
+        auto const &[rel, rhs] = lit.rhs().front();
+        auto [state_rhs, res_rhs] = simplify(SimplifyTermFlags::preserve_toplevel, *ctx_, rhs);
+        auto const *dots = std::get_if<TermBinary>(res_rhs.has_value() ? &*res_rhs : &rhs);
+        if (state_rhs && (dots == nullptr || !is_interval(*dots))) {
+            return std::nullopt;
+        }
+        auto body_rel = disjunctive ? complement(rel) : rel;
+        auto lhs_flags = body_rel == Relation::equal
+                             ? SimplifyTermFlags::matchable | SimplifyTermFlags::nested_matchable
+                             : SimplifyTermFlags::none;
+        auto [state_lhs, res_lhs] = simplify(lhs_flags, *ctx_, lit.lhs());
+        if (!state_rhs || !state_lhs) {
+            return fixed(lit, head ? TruthValue::top : TruthValue::bot);
+        }
+        // the truth value of the literal given the truth value of the body comparison
+        auto state = [head](bool holds) { return holds != head ? TruthValue::top : TruthValue::bot; };
+        // the literal for a binary body comparison
+        auto make = [&](Term lhs, Relation rel, Term rhs) -> SimplifyResult<Lit> {
+            auto res = LitComparison{lit.loc(), Sign::none, std::move(lhs),
+                                     Util::make_vec<Guard>(Guard{head ? complement(rel) : rel, std::move(rhs)})};
+            if (res == lit) {
+                return {TruthValue::unknown};
+            }
+            return {TruthValue::unknown, std::move(res)};
+        };
+        auto lhs = res_lhs.has_value() ? *std::move(res_lhs) : lit.lhs();
+        auto interval = Term{*dots};
+        auto const *lower = std::get_if<TermSymbol>(&*dots->lhs());
+        auto const *upper = std::get_if<TermSymbol>(&*dots->rhs());
+        auto constant = lower != nullptr && upper != nullptr;
+        if (auto const *sym = std::get_if<TermSymbol>(&lhs); sym != nullptr && constant) {
+            return fixed(lit, state(evaluate_interval(sym->value(), body_rel, lower->value(), upper->value())));
+        }
+        auto const *bound = &*dots->lhs();
+        switch (body_rel) {
+            case Relation::equal: {
+                if (never_numeric(lhs)) {
+                    return fixed(lit, state(false));
+                }
+                return make(std::move(lhs), body_rel, std::move(interval));
+            }
+            case Relation::not_equal: {
+                if (constant) {
+                    return fixed(lit, state(true));
+                }
+                return make(std::move(lhs), body_rel, map_term(*ctx_, std::move(interval)));
+            }
+            case Relation::less:
+            case Relation::less_equal: {
+                bound = &*dots->rhs();
+                break;
+            }
+            case Relation::greater:
+            case Relation::greater_equal: {
+                break;
+            }
+        }
+        if (constant) {
+            return make(std::move(lhs), body_rel, *bound);
+        }
+        // the negated chain is split when shifting the literal into the body
+        return SimplifyResult<Lit>{
+            TruthValue::unknown,
+            LitComparison{lit.loc(), head ? Sign::once : Sign::none, std::move(lhs),
+                          Util::make_vec<Guard>(Guard{body_rel, *bound}, Guard{Relation::equal, std::move(interval)})}};
     }
 
     RewriteContext *ctx_; //!< Context used during simplification.

@@ -41,6 +41,14 @@ TEST_CASE("compute_bounds") {
     REQUIRE(cb_stm("h :- X=0..3; X>X.", false) == "h :- X=0..3; X>X; X=0..3.");
     REQUIRE(cb_stm("h :- X=0..3; X+1>X+2.") == "h :- X=0..3; 1*X+1>1*X+2; X=0..3.");
     REQUIRE(cb_stm("h :- X=0..3; X+1>=X.") == "h :- X=0..3; X+1>=X.");
+    // bounds implied by intervals are not added
+    REQUIRE(cb_stm("h :- X+1=1..3.") == "h :- X+1=1..3.");
+    REQUIRE(cb_stm("h :- 2*X=1..7.") == "h :- 2*X=1..7.");
+    REQUIRE(cb_stm("h :- Y=1..Y; X<Y.") == "h :- Y=1..Y; X<Y.");
+    REQUIRE(cb_stm("h :- 1=1..Y; p(Y).") == "h :- 1=1..Y; p(Y).");
+    REQUIRE(cb_stm("h :- X+1=1..3; X<=5.") == "h :- X+1=1..3.");
+    REQUIRE(cb_stm("h :- X+1=1..3; X>1.") == "h :- X+1=1..3; X=2.");
+    REQUIRE(cb_stm("h :- X+1=1..3; X>5.") == "#true.");
 
     // body literals
     REQUIRE(cb_stm("h :- X>=0; p(X): X+Y=6, -3*X+Y=2.") == "h :- X>=0; p(X): X+Y=6, -3*X+Y=2, X=1, Y=5.");
