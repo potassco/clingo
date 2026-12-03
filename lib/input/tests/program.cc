@@ -169,6 +169,10 @@ TEST_CASE("rewrite_removed_parts") {
     REQUIRE(!unsafe({"p(X+Y) : #false :- q(X,Y)."}));
     REQUIRE(!unsafe({"p(@f(X)) : 1 > 2 | h :- q(X)."}));
     REQUIRE(unsafe({"p(X+Z) : #false :- q(X,Y)."}));
+    // operations whose evaluation fails are kept with their simplified arguments
+    REQUIRE(!unsafe({" :- p(f(Y,@g(a*Y)))."}));
+    REQUIRE(!unsafe({" :- not (X..Y)>=@g(X); not (1..a)>=(((Y..1)/X)..X)."}));
+    REQUIRE(unsafe({" :- not a!=f((Y..a),X)."}));
     // the result does not depend on the values of constants
     for (auto const *n : {"#const n = 1.", "#const n = 3."}) {
         REQUIRE(!unsafe({n, "h(X) :- X > 0; X < 3; Y < n; Y > 1."}));

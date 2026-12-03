@@ -548,8 +548,10 @@ class SimplifyTerm {
             if (auto res = evaluate_format(ctx_->store(), fmt, as_symbol); res.has_value()) {
                 return *res;
             }
-            report_undefined(*ctx_, term.loc(), fmt);
-            return TermResultFail{};
+            if (!ctx_->keep_parts()) {
+                report_undefined(*ctx_, term.loc(), fmt);
+                return TermResultFail{};
+            }
         }
 
         // check if the format string has to be moved into an auxiliary term
@@ -670,11 +672,15 @@ class SimplifyTerm {
             }
             // the argument evaluated to a symbol
             if constexpr (std::is_same_v<T, TermResultSymbol>) {
-                if (res.type() != SymbolType::number) {
-                    report_undefined(*ctx_, term.loc(), term);
-                    return TermResultFail{};
+                if (res.type() == SymbolType::number) {
+                    return ctx_->store().num_ref(abs(res.num()));
                 }
-                return ctx_->store().num_ref(abs(res.num()));
+                if (ctx_->keep_parts()) {
+                    return check_change(TermType::numeric, term,
+                                        term.update(a_pool = Util::make_vec<Term>(TermSymbol{term.loc(), res})));
+                }
+                report_undefined(*ctx_, term.loc(), term);
+                return TermResultFail{};
             }
             if constexpr (std::is_same_v<T, TermResultLinear>) {
                 std::vector<Term> pool;
@@ -683,7 +689,7 @@ class SimplifyTerm {
             }
             // the argument did not change
             if constexpr (std::is_same_v<T, TermResultUnchanged>) {
-                if (res == TermType::symbolic || res == TermType::tuple) {
+                if ((res == TermType::symbolic || res == TermType::tuple) && !ctx_->keep_parts()) {
                     report_undefined(*ctx_, term.loc(), term);
                     return TermResultFail{};
                 }
@@ -692,7 +698,7 @@ class SimplifyTerm {
             // the argument changed
             if constexpr (std::is_same_v<T, TermResultChanged>) {
                 // handle invalid terms
-                if (res.type == TermType::symbolic || res.type == TermType::tuple) {
+                if ((res.type == TermType::symbolic || res.type == TermType::tuple) && !ctx_->keep_parts()) {
                     report_undefined(*ctx_, term.loc(), term);
                     return TermResultFail{};
                 }
@@ -719,11 +725,14 @@ class SimplifyTerm {
             if constexpr (std::is_same_v<T, TermResultSymbol>) {
                 // we can always evaluate constants
                 auto opt_sym = evaluate(ctx_->store(), term.op(), res);
-                if (!opt_sym.has_value()) {
-                    report_undefined(*ctx_, term.loc(), term);
-                    return TermResultFail{};
+                if (opt_sym.has_value()) {
+                    return TermResultSymbol{opt_sym.value()};
                 }
-                return TermResultSymbol{opt_sym.value()};
+                if (ctx_->keep_parts()) {
+                    return check_change(TermType::numeric, term, term.update(a_rhs = TermSymbol{term.loc(), res}));
+                }
+                report_undefined(*ctx_, term.loc(), term);
+                return TermResultFail{};
             }
             if constexpr (std::is_same_v<T, TermResultLinear>) {
                 if (term.op() == UnaryOperator::minus) {
@@ -736,7 +745,8 @@ class SimplifyTerm {
             }
             // get type of term based on the given type of its argument
             auto check_type = [this, &term](TermType type) -> std::optional<TermType> {
-                if (type == TermType::tuple || (term.op() == UnaryOperator::negate && type == TermType::symbolic)) {
+                if ((type == TermType::tuple || (term.op() == UnaryOperator::negate && type == TermType::symbolic)) &&
+                    !ctx_->keep_parts()) {
                     report_undefined(*ctx_, term.loc(), term);
                     return std::nullopt;
                 }
@@ -817,17 +827,19 @@ class SimplifyTerm {
             if (failed(res_lhs, res_rhs)) {
                 return TermResultFail{};
             }
-            if (!is_numeric(res_lhs) || !is_numeric(res_rhs)) {
-                return undefined();
-            }
             auto const *sym_lhs = std::get_if<TermResultSymbol>(&res_lhs);
             auto const *sym_rhs = std::get_if<TermResultSymbol>(&res_rhs);
-            if (sym_lhs != nullptr && sym_rhs != nullptr) {
+            if (!is_numeric(res_lhs) || !is_numeric(res_rhs)) {
+                if (!ctx_->keep_parts()) {
+                    return undefined();
+                }
+            } else if (sym_lhs != nullptr && sym_rhs != nullptr) {
                 // an empty interval behaves like a term whose evaluation fails
                 if (*sym_rhs < *sym_lhs) {
-                    return TermResultFail{};
-                }
-                if (*sym_lhs == *sym_rhs) {
+                    if (!ctx_->keep_parts()) {
+                        return TermResultFail{};
+                    }
+                } else if (*sym_lhs == *sym_rhs) {
                     return *sym_lhs;
                 }
             }
@@ -851,8 +863,14 @@ class SimplifyTerm {
         if (failed(res_lhs, res_rhs)) {
             return TermResultFail{};
         }
+        // in keep mode, an operation whose evaluation fails is kept
+        auto keep = [&]() -> TermResult {
+            return check_change(TermType::numeric, term,
+                                term.update(a_lhs = as_term(std::move(res_lhs), term.lhs()),
+                                            a_rhs = as_term(std::move(res_rhs), term.rhs())));
+        };
         if (!is_numeric(res_lhs) || !is_numeric(res_rhs)) {
-            return undefined();
+            return ctx_->keep_parts() ? keep() : undefined();
         }
 
         auto *sym_lhs = std::get_if<TermResultSymbol>(&res_lhs);
@@ -865,7 +883,7 @@ class SimplifyTerm {
             if (auto res = evaluate(ctx_->store(), *sym_lhs, term.op(), *sym_rhs); res.has_value()) {
                 return *res;
             }
-            return undefined();
+            return ctx_->keep_parts() ? keep() : undefined();
         }
         // fold numbers into linear terms
         if (sym_lhs != nullptr && lin_rhs != nullptr) {
@@ -1065,9 +1083,8 @@ class SimplifyLiteral {
         auto size = ctx_->aux().size();
         auto res = std::visit(*this, lit, std::variant<SimplifyLiteralFlags>{flags});
         if (!res.value.has_value()) {
-            // NOTE: in keep mode, literals with a fixed truth value are kept
-            // as is and cannot refer to auxiliary variables introduced while
-            // simplifying them
+            // NOTE: unchanged literals cannot refer to auxiliary variables
+            // introduced while simplifying them
             auto &aux = ctx_->aux();
             aux.erase(aux.begin() + static_cast<std::ptrdiff_t>(size), aux.end());
         }
@@ -1222,10 +1239,13 @@ class SimplifyLiteral {
             }
             auto [state_term, res_term] = simplify(fixed_flags | match_flags | rhs_flags, *ctx_, term);
             succeeded = succeeded && state_term;
-            if (!succeeded || state == state_fixed) {
+            if (!succeeded) {
                 continue;
             }
             res_rhs.update(Util::transform(res_term, [&rel](auto term) { return Guard{rel, std::move(term)}; }));
+            if (state == state_fixed) {
+                continue;
+            }
             auto cur_symbol = get_constant(term, res_term);
             if (prev_symbol.has_value() && cur_symbol.has_value()) {
                 // the truth value of the relation literal is fixed if the comparison is false
@@ -1247,14 +1267,14 @@ class SimplifyLiteral {
 
         // construct result
         if (!succeeded) {
-            state = state_fail;
-        }
-        if (state != TruthValue::unknown) {
-            return fixed(lit, state);
+            return fixed(lit, state_fail);
         }
         auto res_sign = lit.sign() == Sign::twice ? std::make_optional(Sign::none) : std::optional<Sign>();
-        return {TruthValue::unknown,
-                lit.rewrite(a_sign = res_sign, a_lhs = std::move(res_lhs), a_rhs = std::move(res_rhs))};
+        auto res = lit.rewrite(a_sign = res_sign, a_lhs = std::move(res_lhs), a_rhs = std::move(res_rhs));
+        if (state != TruthValue::unknown) {
+            return fixed(lit, state, std::move(res));
+        }
+        return {TruthValue::unknown, std::move(res)};
     }
 
     //! Simplify symbolic literals.
@@ -1282,10 +1302,13 @@ class SimplifyLiteral {
   private:
     //! Replace a literal with a fixed truth value by a Boolean constant.
     //!
-    //! In keep mode, literals with variables are kept unchanged.
-    template <class T> [[nodiscard]] auto fixed(T const &lit, TruthValue state) const -> SimplifyResult<Lit> {
+    //! In keep mode, literals with variables are kept in their simplified
+    //! form if given and unchanged otherwise.
+    template <class T>
+    [[nodiscard]] auto fixed(T const &lit, TruthValue state, std::optional<T> res = std::nullopt) const
+        -> SimplifyResult<Lit> {
         if (!can_remove(*ctx_, Lit{lit})) {
-            return {state};
+            return {state, std::move(res)};
         }
         return {state, make_constant(lit.loc(), state == TruthValue::top)};
     }
@@ -1343,6 +1366,12 @@ class SimplifyLiteral {
         auto const *lower = std::get_if<TermSymbol>(&*dots->lhs());
         auto const *upper = std::get_if<TermSymbol>(&*dots->rhs());
         auto constant = lower != nullptr && upper != nullptr;
+        // NOTE: intervals that are empty or have non-numeric bounds are only
+        // kept in keep mode
+        if (constant && (lower->value().type() != SymbolType::number || upper->value().type() != SymbolType::number ||
+                         !(lower->value() < upper->value()))) {
+            return fixed(lit, head ? TruthValue::top : TruthValue::bot);
+        }
         if (auto const *sym = std::get_if<TermSymbol>(&lhs); sym != nullptr && constant) {
             return fixed(lit, state(evaluate_interval(sym->value(), body_rel, lower->value(), upper->value())));
         }
