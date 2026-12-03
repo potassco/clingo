@@ -436,13 +436,6 @@ class Collect final : public Visitor {
     StringSet *ids_;
 };
 
-//! Check whether the evaluation of the term can fail.
-auto can_fail(Term const &term) -> bool {
-    auto res = std::vector<Term>{};
-    extract_can_fail(term, res);
-    return !res.empty();
-}
-
 //! Get the variables whose undefined terms remove the whole expression.
 //!
 //! In a statement, these are the global variables because undefined terms in
@@ -596,7 +589,7 @@ template <class T> auto remove_assignments(T const &x, StringSet const &blocked)
         auto vars = strict_variables(*rem);
         auto size = kept.size();
         for (auto const &[var, term] : rep) {
-            if (!vars.contains(var) && can_fail(term)) {
+            if (!vars.contains(var) && !has_unique_value(term)) {
                 kept.emplace(var);
             }
         }

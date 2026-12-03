@@ -292,6 +292,42 @@ struct GetSignature {
     }
 };
 
+struct HasUniqueValue {
+    auto operator()(TermFunction const &term) const -> bool {
+        return !term.external() && term.pool().size() == 1 && (*this)(term.pool().front());
+    }
+
+    auto operator()(TermTuple const &term) const -> bool {
+        return term.pool().size() == 1 && (*this)(term.pool().front());
+    }
+
+    auto operator()(ArgumentTuple const &tuple) const -> bool { return std::ranges::all_of(tuple.elems(), *this); }
+
+    auto operator()(TermUnary const &term) const -> bool {
+        // NOTE: classical negation of a function or number is defined
+        if (term.op() != UnaryOperator::minus) {
+            return false;
+        }
+        if (auto const *sym = std::get_if<TermSymbol>(&*term.rhs()); sym != nullptr) {
+            auto type = sym->value().type();
+            return type == SymbolType::number || type == SymbolType::function;
+        }
+        auto const *fun = std::get_if<TermFunction>(&*term.rhs());
+        return fun != nullptr && (*this)(*fun);
+    }
+
+    template <class T> auto operator()(T const &term) const -> bool {
+        if constexpr (Util::is_among<T, Term, Argument, TupleElement>) {
+            return std::visit(*this, term);
+        } else if constexpr (Util::is_among<T, TermSymbol, TermVariable>) {
+            return true;
+        } else {
+            static_assert(Util::is_among<T, Projection, TermAbs, TermBinary, TermFormatString>);
+            return false;
+        }
+    }
+};
+
 class ExtractCanFail final : public Visitor {
   public:
     explicit ExtractCanFail(std::vector<Term> &result) : result{&result} {}
@@ -505,6 +541,10 @@ auto check_global(Logger &log, VariableSet const &global, Stm const &stm) -> boo
 
 auto is_matchable(Term const &term) -> bool {
     return std::visit(IsMatchable{}, term);
+}
+
+auto has_unique_value(Term const &term) -> bool {
+    return HasUniqueValue{}(term);
 }
 
 auto signature(Term const &term) -> std::optional<std::tuple<String, size_t, bool>> {

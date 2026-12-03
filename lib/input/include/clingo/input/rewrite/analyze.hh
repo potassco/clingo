@@ -181,6 +181,14 @@ auto check_linear(Term const &term) -> std::optional<LinearTerm>;
 //! For example, the following terms is matchable: `f(1,c,X,X+1,-X,(X,Y))`.
 [[nodiscard]] auto is_matchable(Term const &term) -> bool;
 
+//! Check if a term evaluates to exactly one value for any assignment of its variables.
+//!
+//! Such terms only contain (non-external) functions and tuples without pools,
+//! constants, variables, and classical negations of functions and numbers.
+//! For example, `f(X,(a,-g(Y)))` has a unique value while `X+1` (possibly
+//! undefined), `1..2`, and `(1;2)` (possibly more than one value) do not.
+[[nodiscard]] auto has_unique_value(Term const &term) -> bool;
+
 //! Extract terms whose evaluation can fail.
 void extract_can_fail(Term const &term, std::vector<Term> &result);
 

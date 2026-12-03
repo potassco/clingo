@@ -1162,9 +1162,8 @@ class SimplifyLiteral {
                 if (!evaluate(prev_symbol.value(), rel, cur_symbol.value())) {
                     state = state_fixed;
                 }
-            } else if (is_variable(term) && *prev_term == term) {
-                // a variable compares equal to itself
-                // (other terms can be undefined or take different values, e.g., intervals)
+            } else if (*prev_term == term && has_unique_value(term)) {
+                // a term with a unique value compares equal to itself
                 if (rel != Relation::equal && rel != Relation::less_equal && rel != Relation::greater_equal) {
                     state = state_fixed;
                 }

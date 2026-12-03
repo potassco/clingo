@@ -223,7 +223,16 @@ TEST_CASE("simplify_literal") {
     REQUIRE(simplify_literal("X<=X", flags) == "#true, T");
     REQUIRE(simplify_literal("X<X", SimplifyLiteralFlags::head) == "#false, B");
     REQUIRE(simplify_literal("Y<X<X", flags) == "#false, B");
+    // terms with a unique value compare equal to themselves
+    REQUIRE(simplify_literal("f(X)<f(X)", flags) == "#false, B");
+    REQUIRE(simplify_literal("(X,a)<=(X,a)", flags) == "#true, T");
+    REQUIRE(simplify_literal("-f(X)>-f(X)", flags) == "#false, B");
+    // other terms can be undefined or have more than one value
     REQUIRE(simplify_literal("X+1<X+1", flags) == "1*X+1<1*X+1, U");
+    REQUIRE(simplify_literal("-X<-X", flags) == "<unchanged>, U");
+    REQUIRE(simplify_literal("f(X+1)<f(X+1)", flags) == "f(1*X+1)<f(1*X+1), U");
+    REQUIRE(simplify_literal("f(1..2)<f(1..2)", flags) == "f(__A_0)<f(__A_1), __A_0=1..2, __A_1=1..2, U");
+    REQUIRE(simplify_literal("@f(X)<@f(X)", flags) == "__A_0<__A_1, __A_0=@f(X), __A_1=@f(X), U");
     REQUIRE(simplify_literal("not X!=2<1", flags) == "#true, T");
     REQUIRE(simplify_literal("not X!=2>1", flags) == "<unchanged>, U");
     REQUIRE(simplify_literal("1<2<3<4", flags) == "#true, T");
