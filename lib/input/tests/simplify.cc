@@ -216,6 +216,52 @@ TEST_CASE("simplify_literal") {
     REQUIRE(simplify_literal("not X!=2..1", flags) == "#false, B");
     REQUIRE(simplify_literal("X!=2..1", SimplifyLiteralFlags::head) == "#true, T");
     REQUIRE(simplify_literal("X=1..(2..3)", flags) == "X=1..__A_0, __A_0=2..3, U");
+    // a symbol compared to an interval of numbers holds if some value of the interval satisfies the comparison
+    REQUIRE(simplify_literal("2=1..3", flags) == "#true, T");
+    REQUIRE(simplify_literal("5=1..3", flags) == "#false, B");
+    REQUIRE(simplify_literal("a=1..3", flags) == "#false, B");
+    REQUIRE(simplify_literal("2!=1..3", flags) == "#true, T");
+    REQUIRE(simplify_literal("2<1..3", flags) == "#true, T");
+    REQUIRE(simplify_literal("3<1..3", flags) == "#false, B");
+    REQUIRE(simplify_literal("3<=1..3", flags) == "#true, T");
+    REQUIRE(simplify_literal("2>1..3", flags) == "#true, T");
+    REQUIRE(simplify_literal("1>1..3", flags) == "#false, B");
+    REQUIRE(simplify_literal("1>=1..3", flags) == "#true, T");
+    REQUIRE(simplify_literal("a>1..3", flags) == "#true, T");
+    REQUIRE(simplify_literal("#inf>=1..3", flags) == "#false, B");
+    REQUIRE(simplify_literal("2=1..1+2", flags) == "#true, T");
+    // the sign applies to each value of the interval
+    REQUIRE(simplify_literal("not 2=1..3", flags) == "#true, T");
+    REQUIRE(simplify_literal("not 2!=1..3", flags) == "#true, T");
+    REQUIRE(simplify_literal("not 1<=1..3", flags) == "#false, B");
+    REQUIRE(simplify_literal("not not 5=1..3", flags) == "#false, B");
+    // in the head, all values of the interval have to satisfy the signed comparison
+    auto head = SimplifyLiteralFlags::head;
+    REQUIRE(simplify_literal("2=1..3", head) == "#false, B");
+    REQUIRE(simplify_literal("2!=1..3", head) == "#false, B");
+    REQUIRE(simplify_literal("5!=1..3", head) == "#true, T");
+    REQUIRE(simplify_literal("1<=1..3", head) == "#true, T");
+    REQUIRE(simplify_literal("2<=1..3", head) == "#false, B");
+    REQUIRE(simplify_literal("4>1..3", head) == "#true, T");
+    REQUIRE(simplify_literal("3>1..3", head) == "#false, B");
+    REQUIRE(simplify_literal("a>1..3", head) == "#true, T");
+    REQUIRE(simplify_literal("not 2=1..3", head) == "#false, B");
+    REQUIRE(simplify_literal("not 5=1..3", head) == "#true, T");
+    REQUIRE(simplify_literal("not 3>=1..3", head) == "#false, B");
+    REQUIRE(simplify_literal("not not 1<=1..3", head) == "#true, T");
+    // intervals on the left are moved to the right
+    REQUIRE(simplify_literal("1..3=2", flags) == "#true, T");
+    REQUIRE(simplify_literal("1..3<1", flags) == "#false, B");
+    REQUIRE(simplify_literal("1..3<a", flags) == "#true, T");
+    REQUIRE(simplify_literal("not 1..3=2", flags) == "#true, T");
+    REQUIRE(simplify_literal("1..3<3", head) == "#false, B");
+    REQUIRE(simplify_literal("1..3<=3", head) == "#true, T");
+    REQUIRE(simplify_literal("1..3<X", flags) == "__A_0<X, __A_0=1..3, U");
+    REQUIRE(simplify_literal("1..3=X", flags) == "X=1..3, U");
+    // only binary comparisons with constant bounds are decided
+    REQUIRE(simplify_literal("2=1..X", flags) == "2=1*__A_0+0, __A_0=1..X, U");
+    REQUIRE(simplify_literal("2=1..3<5", flags) == "2=1*__A_0+0<5, __A_0=1..3, U");
+    REQUIRE(simplify_literal("2=f(1..3)", flags) == "2=f(1*__A_0+0), __A_0=1..3, U");
     // a variable compares equal to itself
     REQUIRE(simplify_literal("X<X", flags) == "#false, B");
     REQUIRE(simplify_literal("not X<X", flags) == "#true, T");

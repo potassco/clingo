@@ -78,6 +78,31 @@ void report_undefined(RewriteContext &ctx, Location const &loc, auto const &x) {
     }
 }
 
+//! Flags that only apply to the toplevel of a term.
+constexpr auto toplevel_flags = SimplifyTermFlags::preserve_toplevel | SimplifyTermFlags::preserve_constant_interval;
+
+//! Check whether some value v in the interval l..u with l<u satisfies c rel v.
+[[nodiscard]] auto evaluate_interval(Symbol c, Relation rel, Symbol l, Symbol u) -> bool {
+    assert(l < u);
+    switch (rel) {
+        case Relation::equal: {
+            return evaluate(c, Relation::greater_equal, l) && evaluate(c, Relation::less_equal, u);
+        }
+        case Relation::not_equal: {
+            return true;
+        }
+        case Relation::less:
+        case Relation::less_equal: {
+            return evaluate(c, rel, u);
+        }
+        case Relation::greater:
+        case Relation::greater_equal: {
+            break;
+        }
+    }
+    return evaluate(c, rel, l);
+}
+
 //! Ensure that the term only matches numbers.
 [[nodiscard]] auto as_linear_term(Term term) -> Term {
     auto loc = location(term);
@@ -464,7 +489,7 @@ class SimplifyTerm {
 
         bool preserve = intersects(flags, SimplifyTermFlags::preserve_toplevel);
 
-        flags &= ~SimplifyTermFlags::preserve_toplevel;
+        flags &= ~toplevel_flags;
 
         // simplify the elements
         auto elems = Util::ResultVec{term.elems()};
@@ -548,7 +573,7 @@ class SimplifyTerm {
 
         bool preserve = intersects(flags, SimplifyTermFlags::preserve_toplevel);
 
-        flags &= ~SimplifyTermFlags::preserve_toplevel;
+        flags &= ~toplevel_flags;
 
         bool constant = !term.external();
         auto type = term.external() ? TermType::any : TermType::symbolic;
@@ -591,7 +616,7 @@ class SimplifyTerm {
             throw std::runtime_error("tuples must be unpooled before simplifying");
         }
 
-        flags &= ~SimplifyTermFlags::preserve_toplevel;
+        flags &= ~toplevel_flags;
 
         bool constant = true;
         auto type = TermType::tuple;
@@ -632,7 +657,7 @@ class SimplifyTerm {
             throw std::runtime_error("absolute terms must be unpooled before simplifying");
         }
 
-        flags &= ~SimplifyTermFlags::preserve_toplevel;
+        flags &= ~toplevel_flags;
 
         auto simplify = [&term, this]<class T>(T res) -> TermResult {
             // evaluation of argument failed
@@ -679,7 +704,7 @@ class SimplifyTerm {
 
     //! Simplify the given unary term.
     auto operator()(TermUnary const &term, SimplifyTermFlags flags) const -> TermResult {
-        flags &= ~SimplifyTermFlags::preserve_toplevel;
+        flags &= ~toplevel_flags;
 
         auto simplify = [&term, this]<class T>(T res) -> TermResult {
             // evaluation of argument failed
@@ -778,7 +803,7 @@ class SimplifyTerm {
 
         if (term.op() == BinaryOperator::dots) {
             // nested intervals are not preserved
-            auto sub_flags = flags & ~SimplifyTermFlags::preserve_toplevel;
+            auto sub_flags = flags & ~toplevel_flags;
             auto res_lhs = (*this)(*term.lhs(), sub_flags);
             auto res_rhs = (*this)(*term.rhs(), sub_flags);
             if (!is_numeric(res_lhs) || !is_numeric(res_rhs)) {
@@ -795,9 +820,11 @@ class SimplifyTerm {
                     return *sym_lhs;
                 }
             }
+            auto constant = sym_lhs != nullptr && sym_rhs != nullptr;
             auto res = term.update(a_lhs = as_term(std::move(res_lhs), term.lhs()), a_op = BinaryOperator::dots,
                                    a_rhs = as_term(std::move(res_rhs), term.rhs()));
-            if (intersects(flags, SimplifyTermFlags::preserve_toplevel)) {
+            if (intersects(flags, SimplifyTermFlags::preserve_toplevel) ||
+                (constant && intersects(flags, SimplifyTermFlags::preserve_constant_interval))) {
                 return check_change(TermType::numeric, term, std::move(res));
             }
             // Note: If the surrounding term does not have to be matchable,
@@ -808,7 +835,7 @@ class SimplifyTerm {
             }
             return TermResultChanged{TermType::numeric, std::move(var)};
         }
-        flags &= ~SimplifyTermFlags::preserve_toplevel;
+        flags &= ~toplevel_flags;
 
         auto res_lhs = var_to_linear(*term.lhs(), (*this)(*term.lhs(), flags));
         auto res_rhs = var_to_linear(*term.rhs(), (*this)(*term.rhs(), flags));
@@ -1077,6 +1104,11 @@ class SimplifyLiteral {
     //! (This does not apply to nested terms.)
     //!
     //! Assignments of form t=X are replaced by X=t if t is not a variable.
+    //! Similarly, comparisons of form l..u rel t with ground t are replaced by t rel' l..u.
+    //!
+    //! Comparisons of form c rel l..u where c is a symbol and l and u are
+    //! numbers are decided: in the body, some value of the interval has to
+    //! satisfy the signed comparison, in the head, all values have to.
     auto operator()(LitComparison const &lit, SimplifyLiteralFlags flags) const -> SimplifyResult<Lit> {
         // whether pools are treated disjunctively or conjunctively
         bool head = intersects(flags, SimplifyLiteralFlags::head);
@@ -1113,6 +1145,18 @@ class SimplifyLiteral {
             match_flags = SimplifyTermFlags::matchable | SimplifyTermFlags::nested_matchable;
         }
 
+        // comparisons of form l..u rel t with ground t are handled as t rel' l..u
+        if (lit.rhs().size() == 1 && is_interval(lit.lhs()) && !is_interval(lit.rhs().front().second) &&
+            !has_variables(lit.rhs().front().second)) {
+            auto const &[rel, rhs] = lit.rhs().front();
+            auto inv = lit.update(a_lhs = rhs, a_rhs = Util::make_vec<Guard>(Guard{flip(rel), lit.lhs()}));
+            auto res = (*this)(inv, flags);
+            if (!res.value.has_value()) {
+                res.value = std::move(inv);
+            }
+            return res;
+        }
+
         // binary assignment
         if (lit.rhs().size() == 1 && lit.rhs().front().first == assign) {
             // Note: in theory the left hand side could even be a more complex term that
@@ -1138,6 +1182,13 @@ class SimplifyLiteral {
         auto res_rhs = Util::ResultVec{lit.rhs()};
         auto prev_symbol = get_constant(lit.lhs(), res_lhs);
         auto const *prev_term = &lit.lhs();
+        // a comparison between a symbol and an interval of numbers can be decided
+        // (in the body, some value of the interval has to satisfy the signed comparison,
+        // in the head, all values have to)
+        auto interval_flags = SimplifyTermFlags::none;
+        if (lit.rhs().size() == 1 && prev_symbol.has_value()) {
+            interval_flags = SimplifyTermFlags::preserve_constant_interval;
+        }
         size_t n = 0;
         for (auto const &[rel, term] : lit.rhs()) {
             ++n;
@@ -1145,10 +1196,20 @@ class SimplifyLiteral {
             if (rel == assign || (n < lit.rhs().size() && lit.rhs()[n].first == assign)) {
                 match_flags = SimplifyTermFlags::matchable | SimplifyTermFlags::nested_matchable;
             }
-            auto [state_term, res_term] = simplify(fixed_flags | match_flags, *ctx_, term);
+            auto [state_term, res_term] = simplify(fixed_flags | match_flags | interval_flags, *ctx_, term);
             succeeded = succeeded && state_term;
             if (!succeeded || state == state_fixed) {
                 continue;
+            }
+            if (auto const *dots = std::get_if<TermBinary>(res_term.has_value() ? &*res_term : &term);
+                interval_flags != SimplifyTermFlags::none && dots != nullptr && is_interval(*dots)) {
+                auto lower = std::get<TermSymbol>(*dots->lhs()).value();
+                auto upper = std::get<TermSymbol>(*dots->rhs()).value();
+                auto signed_rel = lit.sign() == Sign::once ? complement(rel) : rel;
+                auto holds = head ? !evaluate_interval(prev_symbol.value(), complement(signed_rel), lower, upper)
+                                  : evaluate_interval(prev_symbol.value(), signed_rel, lower, upper);
+                state = holds ? TruthValue::top : TruthValue::bot;
+                break;
             }
             res_rhs.update(Util::transform(res_term, [&rel](auto term) { return Guard{rel, std::move(term)}; }));
             auto cur_symbol = get_constant(term, res_term);
