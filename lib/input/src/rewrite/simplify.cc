@@ -1018,8 +1018,13 @@ class MakeMatchableTerm {
     //! Make the given unary term matchable.
     auto operator()(TermUnary const &term, SimplifyTermFlags flags) const -> Result {
         if (!intersects(flags, SimplifyTermFlags::unfailable) && term.op() == UnaryOperator::minus) {
-            return Util::transform((*this)(term.rhs(), flags),
-                                   [&term](auto arg) -> Term { return term.update(a_rhs = std::move(arg)); });
+            return Util::transform((*this)(term.rhs(), flags), [this, &term](auto arg) -> Term {
+                // the negation of a linear term is a linear term
+                if (auto lin = check_linear(arg); lin.has_value()) {
+                    return linear_as_term(*ctx_, TermResultLinear{lin->term_x(), -lin->m(), -lin->n()}, false);
+                }
+                return term.update(a_rhs = std::move(arg));
+            });
         }
         if (!intersects(flags, SimplifyTermFlags::unfailable) &&
             intersects(flags, SimplifyTermFlags::nested_matchable)) {
@@ -1185,7 +1190,7 @@ class SimplifyLiteral {
             return res;
         }
         if (lit.rhs().size() == 1 && is_interval(lit.rhs().front().second)) {
-            if (auto res = simplify_interval_(lit, head, disjunctive); res.has_value()) {
+            if (auto res = simplify_interval_(lit, flags, disjunctive); res.has_value()) {
                 return *std::move(res);
             }
         }
@@ -1327,14 +1332,18 @@ class SimplifyLiteral {
     //! head comparison. In the head, the negation of the body comparison is
     //! used.
     //!
+    //! The resulting comparisons without interval are simplified like
+    //! written ones, so that simplifying the result again changes nothing.
+    //!
     //! If the bounds are numbers, the interval is non-empty and the
     //! comparisons with the bound suffice. Then, t != l..u is true because
     //! the interval contains at least two values. Furthermore, if t is a
     //! symbol, the comparison is decided.
     //!
     //! Returns nullopt if the interval simplifies to a number.
-    [[nodiscard]] auto simplify_interval_(LitComparison const &lit, bool head, bool disjunctive) const
+    [[nodiscard]] auto simplify_interval_(LitComparison const &lit, SimplifyLiteralFlags flags, bool disjunctive) const
         -> std::optional<SimplifyResult<Lit>> {
+        bool head = intersects(flags, SimplifyLiteralFlags::head);
         auto const &[rel, rhs] = lit.rhs().front();
         auto [state_rhs, res_rhs] = simplify(SimplifyTermFlags::preserve_toplevel, *ctx_, rhs);
         auto const *dots = std::get_if<TermBinary>(res_rhs.has_value() ? &*res_rhs : &rhs);
@@ -1351,25 +1360,47 @@ class SimplifyLiteral {
         }
         // the truth value of the literal given the truth value of the body comparison
         auto state = [head](bool holds) { return holds != head ? TruthValue::top : TruthValue::bot; };
-        // the literal for a binary body comparison
-        auto make = [&](Term lhs, Relation rel, Term rhs) -> SimplifyResult<Lit> {
-            auto res = LitComparison{lit.loc(), Sign::none, std::move(lhs),
-                                     Util::make_vec<Guard>(Guard{head ? complement(rel) : rel, std::move(rhs)})};
+        // the result for a comparison that still contains the interval
+        auto keep_interval = [&lit](LitComparison res) -> SimplifyResult<Lit> {
             if (res == lit) {
                 return {TruthValue::unknown};
             }
             return {TruthValue::unknown, std::move(res)};
         };
+        // simplify a comparison without interval like any other comparison
+        auto simplify_res = [&](LitComparison res) -> SimplifyResult<Lit> {
+            auto ret = (*this)(res, flags);
+            if (!ret.value.has_value()) {
+                ret.value = std::move(res);
+            }
+            return ret;
+        };
+        // the literal for a binary body comparison
+        auto make = [&](Term lhs, Relation rel, Term rhs) -> SimplifyResult<Lit> {
+            return simplify_res(
+                LitComparison{lit.loc(), Sign::none, std::move(lhs),
+                              Util::make_vec<Guard>(Guard{head ? complement(rel) : rel, std::move(rhs)})});
+        };
         auto lhs = res_lhs.has_value() ? *std::move(res_lhs) : lit.lhs();
         auto interval = Term{*dots};
+        // the auxiliary assignment u = l..u checking that the interval is non-empty
+        auto check = [&](Term const &bound) {
+            auto [state_bound, res_bound] =
+                simplify(SimplifyTermFlags::matchable | SimplifyTermFlags::nested_matchable, *ctx_, bound);
+            assert(state_bound);
+            ctx_->aux().emplace_back(std::move(res_bound).value_or(bound), interval);
+        };
         auto const *lower = std::get_if<TermSymbol>(&*dots->lhs());
         auto const *upper = std::get_if<TermSymbol>(&*dots->rhs());
         auto constant = lower != nullptr && upper != nullptr;
         // NOTE: intervals that are empty or have non-numeric bounds are only
-        // kept in keep mode
-        if (constant && (lower->value().type() != SymbolType::number || upper->value().type() != SymbolType::number ||
-                         !(lower->value() < upper->value()))) {
-            return fixed(lit, head ? TruthValue::top : TruthValue::bot);
+        // kept in keep mode, where they are treated like other failing terms
+        // that do not fix the truth value of the literal
+        if (never_numeric(*dots->lhs()) || never_numeric(*dots->rhs()) ||
+            (constant && !(lower->value() < upper->value()))) {
+            assert(ctx_->keep_parts());
+            return keep_interval(
+                lit.update(a_lhs = std::move(lhs), a_rhs = Util::make_vec<Guard>(Guard{rel, std::move(interval)})));
         }
         if (auto const *sym = std::get_if<TermSymbol>(&lhs); sym != nullptr && constant) {
             return fixed(lit, state(evaluate_interval(sym->value(), body_rel, lower->value(), upper->value())));
@@ -1380,17 +1411,18 @@ class SimplifyLiteral {
                 if (never_numeric(lhs)) {
                     return fixed(lit, state(false));
                 }
-                return make(std::move(lhs), body_rel, std::move(interval));
+                return keep_interval(LitComparison{
+                    lit.loc(), Sign::none, std::move(lhs),
+                    Util::make_vec<Guard>(Guard{head ? complement(body_rel) : body_rel, std::move(interval)})});
             }
             case Relation::not_equal: {
                 if (constant) {
                     return fixed(lit, state(true));
                 }
-                ctx_->aux().emplace_back(*dots->rhs(), std::move(interval));
-                return SimplifyResult<Lit>{TruthValue::unknown,
-                                           LitComparison{lit.loc(), head ? Sign::none : Sign::once, *dots->lhs(),
-                                                         Util::make_vec<Guard>(Guard{Relation::equal, std::move(lhs)},
-                                                                               Guard{Relation::equal, *dots->rhs()})}};
+                check(*dots->rhs());
+                return simplify_res(LitComparison{lit.loc(), head ? Sign::none : Sign::once, *dots->lhs(),
+                                                  Util::make_vec<Guard>(Guard{Relation::equal, std::move(lhs)},
+                                                                        Guard{Relation::equal, *dots->rhs()})});
             }
             case Relation::less:
             case Relation::less_equal: {
@@ -1403,7 +1435,7 @@ class SimplifyLiteral {
             }
         }
         if (!constant) {
-            ctx_->aux().emplace_back(*bound, std::move(interval));
+            check(*bound);
         }
         return make(std::move(lhs), body_rel, *bound);
     }
@@ -1443,7 +1475,9 @@ class SimplifyLiteral {
             }
             keep = true;
         }
-        if (state == state_empty && can_remove(ctx, lit)) {
+        // NOTE: the simplified literal decides because it is what a later
+        // simplification sees
+        if (state == state_empty && can_remove(ctx, value.has_value() ? *value : lit)) {
             res_lits.remove();
             continue;
         }
@@ -2037,7 +2071,9 @@ class SimplifyBodyLiteral {
         if (state_body == TruthValue::bot && !keep) {
             continue;
         }
-        if (state_lit == TruthValue::top && can_remove(ctx, lit)) {
+        // NOTE: the simplified literal decides because it is what a later
+        // simplification sees
+        if (state_lit == TruthValue::top && can_remove(ctx, res_lit.has_value() ? *res_lit : lit)) {
             res_body.remove();
         } else {
             res_body.update(std::move(res_lit));

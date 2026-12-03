@@ -157,6 +157,16 @@ TEST_CASE("rewrite_bounds") {
     REQUIRE(rewrite_program({"X=1..Y :- p(X,Y)."}) ==
             SV{"#program base.", " :- p(X,Y); Y=1..Y; 1!=X.", " :- p(X,Y); Y=1..Y; X!=Y."});
     REQUIRE(rewrite_program({"X!=1..Y :- p(X,Y)."}) == SV{"#program base.", " :- p(X,Y); X=1..Y; Y>=1."});
+    // the comparisons replacing intervals are simplified like written ones
+    REQUIRE(rewrite_program({"h(X) :- p(X); (1..X)<a."}) == SV{"#program base.", "h(X) :- p(X); 1=1..X."});
+    REQUIRE(rewrite_program({"h(X,Y) :- p(X,Y); |X|!=1..Y."}) == SV{"#program base.",
+                                                                    "h(X,Y) :- p(X,Y); Y=1..Y; __A_0=|X|; 1!=__A_0.",
+                                                                    "h(X,Y) :- p(X,Y); Y=1..Y; __A_0=|X|; __A_0!=Y."});
+    REQUIRE(rewrite_program({"h(X,W) :- p(X,W); ((W*-1)..X)<=3."}) ==
+            SV{"#program base.", "h(X,W) :- p(X,W); 3>=-1*W+0; -1*W+0=-1*W..X; W>=-3."});
+    // negated linear terms are linear terms
+    REQUIRE(rewrite_program({"h(X,Y) :- p(X,Y); q(-(X+Y))."}) ==
+            SV{"#program base.", "h(X,Y) :- p(X,Y); q(-1*__A_0+0); __A_0=X+Y."});
     // intervals at the end of written chains stay interval literals
     REQUIRE(rewrite_program({"h(X,Y) :- p(X,Y); X<Y=1..3."}) ==
             SV{"#program base.", "h(X,Y) :- p(X,Y); Y=1..3; X<Y; X<=2."});
