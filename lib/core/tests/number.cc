@@ -2,6 +2,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <functional>
 #include <random>
 #include <string>
 #include <vector>
@@ -278,6 +279,234 @@ TEST_CASE("number_bitwise") {
         }
     }
 }
+
+#ifdef __SIZEOF_INT128__
+
+namespace {
+
+using int128 = __int128;
+
+auto to_string(int128 x) -> std::string {
+    if (x == 0) {
+        return "0";
+    }
+    auto neg = x < 0;
+    auto str = std::string{};
+    while (x != 0) {
+        auto d = static_cast<int>(x % 10);
+        str.push_back(static_cast<char>('0' + (d < 0 ? -d : d)));
+        x /= 10;
+    }
+    if (neg) {
+        str.push_back('-');
+    }
+    return {str.rbegin(), str.rend()};
+}
+
+auto floor_div(int128 a, int128 b) -> int128 {
+    auto q = a / b;
+    if (a % b != 0 && ((a < 0) != (b < 0))) {
+        --q;
+    }
+    return q;
+}
+
+auto floor_mod(int128 a, int128 b) -> int128 {
+    auto r = a % b;
+    if (r != 0 && ((r < 0) != (b < 0))) {
+        r += b;
+    }
+    return r;
+}
+
+//! Numbers with the given value in all available representations.
+auto variants(int128 x) -> std::vector<Number> {
+    auto str = to_string(x);
+    auto res = std::vector<Number>{};
+    res.emplace_back(str);
+    auto small = x >= std::numeric_limits<int32_t>::min() && x <= std::numeric_limits<int32_t>::max();
+    if (small) {
+        res.emplace_back(static_cast<int32_t>(x));
+        // a big number assigned a small one keeps its big representation
+        auto big = Number{"99999999999999999999"};
+        big = Number{static_cast<int32_t>(x)};
+        res.emplace_back(std::move(big));
+    } else {
+        // results of operations overflowing the small representation
+        res.emplace_back(Number{str} + Number{0});
+        res.emplace_back(-(-Number{str}));
+    }
+    return res;
+}
+
+} // namespace
+
+TEST_CASE("number_random") {
+    // NOLINTNEXTLINE(bugprone-random-generator-seed): the tests should be reproducible
+    auto rng = std::mt19937_64{4711};
+    auto values = std::vector<int128>{
+        0,
+        1,
+        -1,
+        2,
+        -2,
+        std::numeric_limits<int32_t>::min(),
+        std::numeric_limits<int32_t>::max(),
+        int128{std::numeric_limits<int32_t>::min()} - 1,
+        int128{std::numeric_limits<int32_t>::max()} + 1,
+        int128{1} << 32,
+        -(int128{1} << 32),
+        int128{1} << 62,
+        -(int128{1} << 62),
+    };
+    for (int i = 0; i < 12; ++i) {
+        auto x = static_cast<int64_t>(rng() >> 1);
+        values.emplace_back(x >> (rng() % 63));
+        values.emplace_back(-(x >> (rng() % 63)));
+    }
+
+    using Op = std::function<int128(int128, int128)>;
+    auto check = [](Number const &x, int128 expected) {
+        auto str = to_string(expected);
+        CAPTURE(str, x);
+        REQUIRE(x == Number{str});
+        REQUIRE(compare(x, Number{str}) == 0);
+    };
+
+    // binary operators in all forms
+    auto test_binary = [&](auto op, auto op_assign, Op const &ref, bool nonzero) {
+        for (auto a : values) {
+            for (auto b : values) {
+                if (nonzero && b == 0) {
+                    continue;
+                }
+                auto expected = ref(a, b);
+                for (auto const &x : variants(a)) {
+                    for (auto const &y : variants(b)) {
+                        CAPTURE(to_string(a), to_string(b));
+                        check(op(x, y), expected);
+                        check(op(Number{x}, y), expected);
+                        check(op(x, Number{y}), expected);
+                        check(op(Number{x}, Number{y}), expected);
+                        auto z = x;
+                        op_assign(z, y);
+                        check(z, expected);
+                        z = x;
+                        op_assign(z, Number{y});
+                        check(z, expected);
+                        // the operands are unchanged
+                        check(x, a);
+                        check(y, b);
+                    }
+                    // aliasing input and output
+                    if (!nonzero || a != 0) {
+                        auto z = x;
+                        op_assign(z, z);
+                        check(z, ref(a, a));
+                    }
+                }
+            }
+        }
+    };
+    SECTION("add") {
+        test_binary([](auto &&a, auto &&b) { return std::forward<decltype(a)>(a) + std::forward<decltype(b)>(b); },
+                    [](Number &a, auto &&b) { a += std::forward<decltype(b)>(b); },
+                    [](int128 a, int128 b) { return a + b; }, false);
+    }
+    SECTION("sub") {
+        test_binary([](auto &&a, auto &&b) { return std::forward<decltype(a)>(a) - std::forward<decltype(b)>(b); },
+                    [](Number &a, auto &&b) { a -= std::forward<decltype(b)>(b); },
+                    [](int128 a, int128 b) { return a - b; }, false);
+    }
+    SECTION("mul") {
+        test_binary([](auto &&a, auto &&b) { return std::forward<decltype(a)>(a) * std::forward<decltype(b)>(b); },
+                    [](Number &a, auto &&b) { a *= std::forward<decltype(b)>(b); },
+                    [](int128 a, int128 b) { return a * b; }, false);
+    }
+    SECTION("div") {
+        test_binary([](auto &&a, auto &&b) { return std::forward<decltype(a)>(a) / std::forward<decltype(b)>(b); },
+                    [](Number &a, auto &&b) { a /= std::forward<decltype(b)>(b); }, floor_div, true);
+    }
+    SECTION("mod") {
+        test_binary([](auto &&a, auto &&b) { return std::forward<decltype(a)>(a) % std::forward<decltype(b)>(b); },
+                    [](Number &a, auto &&b) { a %= std::forward<decltype(b)>(b); }, floor_mod, true);
+    }
+    SECTION("and") {
+        test_binary([](auto &&a, auto &&b) { return std::forward<decltype(a)>(a) & std::forward<decltype(b)>(b); },
+                    [](Number &a, auto &&b) { a &= std::forward<decltype(b)>(b); },
+                    [](int128 a, int128 b) { return a & b; }, false);
+    }
+    SECTION("or") {
+        test_binary([](auto &&a, auto &&b) { return std::forward<decltype(a)>(a) | std::forward<decltype(b)>(b); },
+                    [](Number &a, auto &&b) { a |= std::forward<decltype(b)>(b); },
+                    [](int128 a, int128 b) { return a | b; }, false);
+    }
+    SECTION("xor") {
+        test_binary([](auto &&a, auto &&b) { return std::forward<decltype(a)>(a) ^ std::forward<decltype(b)>(b); },
+                    [](Number &a, auto &&b) { a ^= std::forward<decltype(b)>(b); },
+                    [](int128 a, int128 b) { return a ^ b; }, false);
+    }
+    SECTION("unary") {
+        for (auto a : values) {
+            for (auto const &x : variants(a)) {
+                CAPTURE(to_string(a));
+                check(-x, -a);
+                check(-Number{x}, -a);
+                check(~x, ~a);
+                check(~Number{x}, ~a);
+                check(abs(x), a < 0 ? -a : a);
+                check(abs(Number{x}), a < 0 ? -a : a);
+                REQUIRE(get_sign(x) == (a > 0) - (a < 0));
+                check(x, a);
+            }
+        }
+    }
+    SECTION("pow") {
+        for (auto a : values) {
+            if (a > (int128{1} << 20) || a < -(int128{1} << 20)) {
+                continue;
+            }
+            for (int32_t e = 0; e <= 5; ++e) {
+                auto expected = int128{1};
+                for (int32_t i = 0; i < e; ++i) {
+                    expected *= a;
+                }
+                for (auto const &x : variants(a)) {
+                    CAPTURE(to_string(a), e);
+                    check(pow(x, Number{e}), expected);
+                    check(pow(Number{x}, Number{e}), expected);
+                }
+            }
+        }
+    }
+    SECTION("compare and assign") {
+        for (auto a : values) {
+            for (auto b : values) {
+                for (auto const &x : variants(a)) {
+                    for (auto const &y : variants(b)) {
+                        CAPTURE(to_string(a), to_string(b));
+                        REQUIRE((compare(x, y) <=> 0) == (a <=> b));
+                        if (auto ib = y.as_int(); ib) {
+                            REQUIRE((compare(x, *ib) <=> 0) == (a <=> b));
+                            REQUIRE((compare(*ib, x) <=> 0) == (b <=> a));
+                        }
+                        auto z = x;
+                        z = y;
+                        check(z, b);
+                        check(y, b);
+                        z = x;
+                        z = Number{y};
+                        check(z, b);
+                        auto w = Number{x};
+                        check(w, a);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#endif
 
 } // namespace CppClingo::Test
 
