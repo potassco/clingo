@@ -150,8 +150,16 @@ TEST_CASE("rewrite_bounds") {
             SV{"#program base.", "h(X,Y) :- p(X,Y); X=1..Y; Y>=1."});
     // comparisons with intervals do not need auxiliary variables
     REQUIRE(rewrite_program({"h(X,Y) :- p(X,Y); X<1..Y."}) == SV{"#program base.", "h(X,Y) :- p(X,Y); X<Y; Y=1..Y."});
-    REQUIRE(rewrite_program({"X<1..Y :- p(X,Y)."}) == SV{"#program base.", " :- p(X,Y); X>=1; 1=1..Y."});
+    REQUIRE(rewrite_program({"X<1..Y :- p(X,Y)."}) == SV{"#program base.", " :- p(X,Y); 1=1..Y; X>=1."});
     REQUIRE(rewrite_program({"h(X) :- p(X); X!=1..3."}) == SV{"#program base.", "h(X) :- p(X)."});
+    REQUIRE(rewrite_program({"h(X,Y) :- p(X,Y); X!=1..Y."}) ==
+            SV{"#program base.", "h(X,Y) :- p(X,Y); 1!=X; Y=1..Y.", "h(X,Y) :- p(X,Y); X!=Y; Y=1..Y."});
+    REQUIRE(rewrite_program({"X=1..Y :- p(X,Y)."}) ==
+            SV{"#program base.", " :- p(X,Y); Y=1..Y; 1!=X.", " :- p(X,Y); Y=1..Y; X!=Y."});
+    REQUIRE(rewrite_program({"X!=1..Y :- p(X,Y)."}) == SV{"#program base.", " :- p(X,Y); X=1..Y; Y>=1."});
+    // intervals at the end of written chains stay interval literals
+    REQUIRE(rewrite_program({"h(X,Y) :- p(X,Y); X<Y=1..3."}) ==
+            SV{"#program base.", "h(X,Y) :- p(X,Y); Y=1..3; X<Y; X<=2."});
     // substitutions that introduce new auxiliary variables do not loop
     REQUIRE(rewrite_messages({" :- (Y-Y)=Y<=((Y&X)..|Y|)."}).back() == "rewriting failed");
 }

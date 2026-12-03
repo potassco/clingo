@@ -1223,8 +1223,9 @@ class SimplifyLiteral {
             if (rel == assign || (n < lit.rhs().size() && lit.rhs()[n].first == assign)) {
                 match_flags = SimplifyTermFlags::matchable | SimplifyTermFlags::nested_matchable;
             }
-            // an interval at the end of a conjunctive chain is kept because
-            // unpooling the chain turns it into an interval literal
+            // an interval at the end of a conjunctive chain like X<Y=1..3 is
+            // kept because unpooling the chain turns it into an interval
+            // literal
             if (!disjunctive && lit.rhs().size() > 1 && n == lit.rhs().size() && rel == assign && is_interval(term)) {
                 match_flags |= SimplifyTermFlags::preserve_toplevel;
             }
@@ -1316,9 +1317,16 @@ class SimplifyLiteral {
     //!
     //! The body comparison is rewritten as follows:
     //! - t = l..u is kept as is unless t is never a number,
-    //! - t < l..u becomes t < u = l..u (similarly for <=),
-    //! - t > l..u becomes t > l = l..u (similarly for >=), and
-    //! - t != l..u becomes t != A with an auxiliary variable A for l..u.
+    //! - t < l..u becomes t < u (similarly for <=),
+    //! - t > l..u becomes t > l (similarly for >=), and
+    //! - t != l..u becomes not l = t = u.
+    //! Except for t = l..u, the interval has to be non-empty, which is
+    //! checked by adding u = l..u (or l = l..u) to the auxiliary
+    //! assignments. They end up in the body or condition of the literal,
+    //! where they are a precondition for both the body comparison and the
+    //! head comparison. In the head, the negation of the body comparison is
+    //! used.
+    //!
     //! If the bounds are numbers, the interval is non-empty and the
     //! comparisons with the bound suffice. Then, t != l..u is true because
     //! the interval contains at least two values. Furthermore, if t is a
@@ -1378,7 +1386,11 @@ class SimplifyLiteral {
                 if (constant) {
                     return fixed(lit, state(true));
                 }
-                return make(std::move(lhs), body_rel, map_term(*ctx_, std::move(interval)));
+                ctx_->aux().emplace_back(*dots->rhs(), std::move(interval));
+                return SimplifyResult<Lit>{TruthValue::unknown,
+                                           LitComparison{lit.loc(), head ? Sign::none : Sign::once, *dots->lhs(),
+                                                         Util::make_vec<Guard>(Guard{Relation::equal, std::move(lhs)},
+                                                                               Guard{Relation::equal, *dots->rhs()})}};
             }
             case Relation::less:
             case Relation::less_equal: {
@@ -1390,14 +1402,10 @@ class SimplifyLiteral {
                 break;
             }
         }
-        if (constant) {
-            return make(std::move(lhs), body_rel, *bound);
+        if (!constant) {
+            ctx_->aux().emplace_back(*bound, std::move(interval));
         }
-        // the negated chain is split when shifting the literal into the body
-        return SimplifyResult<Lit>{
-            TruthValue::unknown,
-            LitComparison{lit.loc(), head ? Sign::once : Sign::none, std::move(lhs),
-                          Util::make_vec<Guard>(Guard{body_rel, *bound}, Guard{Relation::equal, std::move(interval)})}};
+        return make(std::move(lhs), body_rel, *bound);
     }
 
     RewriteContext *ctx_; //!< Context used during simplification.

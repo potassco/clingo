@@ -278,18 +278,19 @@ TEST_CASE("simplify_literal") {
     REQUIRE(simplify_literal("X=1..3", head) == "#false, B");
     REQUIRE(simplify_literal("X!=1..3", head) == "<unchanged>, U");
     // other comparisons check that the interval is non-empty
-    REQUIRE(simplify_literal("X<1..Y", flags) == "X<Y=1..Y, U");
-    REQUIRE(simplify_literal("X>=1..Y", flags) == "X>=1=1..Y, U");
-    REQUIRE(simplify_literal("not X>1..Y", flags) == "X<=Y=1..Y, U");
-    REQUIRE(simplify_literal("X<1..Y", head) == "not X>=1=1..Y, U");
-    REQUIRE(simplify_literal("X!=1..Y", flags) == "X!=__A_0, __A_0=1..Y, U");
-    REQUIRE(simplify_literal("X=1..Y", head) == "X=__A_0, __A_0=1..Y, U");
+    REQUIRE(simplify_literal("X<1..Y", flags) == "X<Y, Y=1..Y, U");
+    REQUIRE(simplify_literal("X>=1..Y", flags) == "X>=1, 1=1..Y, U");
+    REQUIRE(simplify_literal("not X>1..Y", flags) == "X<=Y, Y=1..Y, U");
+    REQUIRE(simplify_literal("X<1..Y", head) == "X<1, 1=1..Y, U");
+    REQUIRE(simplify_literal("X!=1..Y", flags) == "not 1=X=Y, Y=1..Y, U");
+    REQUIRE(simplify_literal("X=1..Y", head) == "1=X=Y, Y=1..Y, U");
+    REQUIRE(simplify_literal("not X=1..Y", flags) == "not 1=X=Y, Y=1..Y, U");
     // the left-hand side of interval literals is matchable
     REQUIRE(simplify_literal("X+1=1..Y", flags) == "1*X+1=1..Y, U");
     REQUIRE(simplify_literal("X+1!=1..Y", head) == "1*X+1!=1..Y, U");
     REQUIRE(simplify_literal("f(X)=1..Y", flags) == "#false, B");
     REQUIRE(simplify_literal("(X,Y)=1..Z", flags) == "#false, B");
-    REQUIRE(simplify_literal("f(X)<1..Y", flags) == "f(X)<Y=1..Y, U");
+    REQUIRE(simplify_literal("f(X)<1..Y", flags) == "f(X)<Y, Y=1..Y, U");
     REQUIRE(simplify_literal("2=f(1..3)", flags) == "2=f(1*__A_0+0), __A_0=1..3, U");
     // a variable compares equal to itself
     REQUIRE(simplify_literal("X<X", flags) == "#false, B");
@@ -436,13 +437,13 @@ TEST_CASE("simplify_body_aggregate") {
 
 TEST_CASE("simplify_head_theory") {
     REQUIRE(simplify_statement("&t(X+1..Y) { 1..X: X+1..Y>Z } >= f(1..X).") ==
-            "&t(__A_0) { 1 .. X: Z<Y=X+1..Y } >= f(1 .. X) :- __A_0=X+1..Y., U");
+            "&t(__A_0) { 1 .. X: Z<Y, Y=X+1..Y } >= f(1 .. X) :- __A_0=X+1..Y., U");
     REQUIRE(simplify_statement("&t { 1: #true; 2: #false }.") == "&t { 1 }., U");
 }
 
 TEST_CASE("simplify_body_theory") {
     REQUIRE(simplify_statement("p(X) :- &t(X+1..Y) { 1..X: X+1..Y>Z } >= f(1..X).") ==
-            "p(X) :- &t(__A_0) { 1 .. X: Z<Y=X+1..Y } >= f(1 .. X); __A_0=X+1..Y., U");
+            "p(X) :- &t(__A_0) { 1 .. X: Z<Y, Y=X+1..Y } >= f(1 .. X); __A_0=X+1..Y., U");
     REQUIRE(simplify_statement("p(X) :- &t { 1: #true; 2: #false }.") == "p(X) :- &t { 1 }., U");
 }
 
