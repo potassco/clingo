@@ -650,6 +650,25 @@ TEST_CASE("grounder_text") {
                                   "&p { ((-1)+1); ((-2)+1); ((-3)+1); 1; :  } < 5.\n"
                                   "#show.\n");
         }
+        SECTION("theory_elems_unique") {
+            // elements form a set keeping the first occurrence of each (grouped by tuple)
+            grd.parse(R"(
+                #show.
+                #theory t {
+                  t { + : 1, binary, left };
+                  &p/0: t, any
+                }.
+                { a; b }.
+                &p { x; 1+1; x; x : a; X : X=1..2; x : a; X : X=2..3; 1+1; x }.
+                c :- &p { y; y : b; y; y : b }.
+                )");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "{ a }.\n"
+                                  "{ b }.\n"
+                                  "&p { x; x: a; (1+1); 1; 2; 3 }.\n"
+                                  "c :- &p { y; y: b }.\n"
+                                  "#show.\n");
+        }
         SECTION("hd_theory_cond") {
             grd.parse(R"(
                 #show.

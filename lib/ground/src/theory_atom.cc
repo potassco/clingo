@@ -1,5 +1,9 @@
 #include <clingo/ground/theory_atom.hh>
 
+#include <algorithm>
+#include <limits>
+#include <numeric>
+
 namespace CppClingo::Ground {
 
 // definition of AtomTheory
@@ -171,6 +175,34 @@ void StateTheory::insert_elem(EvalContext const &ctx, AtomMap::iterator it, UThe
     jt.value().emplace_back(get_cond());
 }
 
+namespace {
+
+//! Remove duplicate element ids keeping the first occurrence of each.
+//!
+//! Like aggregate elements, the elements of a theory atom form a set. Outputs
+//! intern elements, so equal elements have equal ids. The order vector is
+//! scratch space to avoid allocations.
+void unique_elems(std::vector<size_t> &elems, std::vector<size_t> &order) {
+    if (elems.size() < 2) {
+        return;
+    }
+    order.resize(elems.size());
+    std::iota(order.begin(), order.end(), size_t{0});
+    std::ranges::sort(order, [&elems](size_t a, size_t b) { return std::pair{elems[a], a} < std::pair{elems[b], b}; });
+    auto removed = std::numeric_limits<size_t>::max();
+    auto prev = elems[order.front()];
+    for (auto it = order.begin() + 1; it != order.end(); ++it) {
+        if (elems[*it] == prev) {
+            elems[*it] = removed;
+        } else {
+            prev = elems[*it];
+        }
+    }
+    std::erase(elems, removed);
+}
+
+} // namespace
+
 void StateTheory::output(Logger &log, SymbolStore &store, OutputStm &out) {
     CLINGO_REPORT(log, debug) << "    delayed statements";
     for (auto const &stm : elems_) {
@@ -186,6 +218,7 @@ void StateTheory::output(Logger &log, SymbolStore &store, OutputStm &out) {
     std::ignore = queue.process(log, store, out);
     auto &thy = out.theory();
     std::vector<size_t> elems;
+    std::vector<size_t> order;
     auto guard = OutputTheory::OptGuard{};
     if (guard_) {
         guard.emplace(guard_->first, size_t{});
@@ -198,6 +231,7 @@ void StateTheory::output(Logger &log, SymbolStore &store, OutputStm &out) {
                 elems.emplace_back(thy.elem(tuple->span(), cond));
             }
         }
+        unique_elems(elems, order);
         if (guard_) {
             // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
             guard->second = *atm.second.rhs();
