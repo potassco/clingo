@@ -50,6 +50,30 @@ TEST_CASE("logger_test") {
                 V{"<string>:1:9-25: info: operation undefined:\n  f\"<{a:d}|{a}>{{\""});
         REQUIRE(ground(R"(p(a). q(f"{X+1}") :- p(X).)") == V{"<string>:1:12-13: info: number expected (got a)"});
     }
+    SECTION("external") {
+        // undefined functions are reported once per literal
+        class Callback : public Ground::ScriptCallback {
+            auto do_callable(std::string_view name, size_t args) -> bool override { return name == "f" && args == 1; }
+            void do_call([[maybe_unused]] Location const &loc, [[maybe_unused]] std::string_view name, SymbolSpan args,
+                         SymbolVec &out) override {
+                out.assign(args.begin(), args.end());
+            }
+        };
+        auto msgs = V{};
+        auto opts = Input::RewriteOptions{};
+        auto gopts = Control::GroundOptions{};
+        auto log = Logger{[&msgs]([[maybe_unused]] MessageCode code, std::string_view msg) { msgs.emplace_back(msg); }};
+        auto buf = Util::OutputBuffer{};
+        auto out = Output::make_text_output(buf);
+        Control::Grounder grd{log, *store, opts, gopts, *out};
+        grd.parse("p(1). p(2). q(@f(X)) :- p(X). r(@g(X)) :- p(X). s(@f).");
+        auto params = Input::ProgramParamVec{{store->string("base"), {}}};
+        auto cb = Callback{};
+        REQUIRE(grd.ground(params, &cb) == GroundResult::ok);
+        REQUIRE(msgs == V{"<string>:1:33-38: info: function not found `@g/1`",
+                          "<string>:1:51-53: info: function not found `@f/0`"});
+        REQUIRE(buf.view().starts_with("p(1).\np(2).\nq(1).\nq(2).\n#show"));
+    }
     SECTION("aggregate") {
         // head
         REQUIRE(ground("p(a). #sum { X: q(X): p(X) } >= 1.") ==
@@ -69,12 +93,12 @@ TEST_CASE("logger_test") {
     }
     SECTION("stm") {
         REQUIRE(ground("p(1). #heuristic p(X). [1@2,snarf]") ==
-                V{"<string>:1:29-35: info: unexpected heuristic modifier (got snarf)"});
+                V{"<string>:1:29-34: info: unexpected heuristic modifier (got snarf)"});
         REQUIRE(ground("p(1). #heuristic p(X). [foo@2,true]") ==
-                V{"<string>:1:25-29: info: number expected (got foo)"});
+                V{"<string>:1:25-28: info: number expected (got foo)"});
         REQUIRE(ground("p(1). #heuristic p(X). [1@bar,true]") ==
-                V{"<string>:1:27-31: info: number expected (got bar)"});
-        REQUIRE(ground("#external a. [snarf]") == V{"<string>:1:15-21: info: unexpected external type (got snarf)"});
+                V{"<string>:1:27-30: info: number expected (got bar)"});
+        REQUIRE(ground("#external a. [snarf]") == V{"<string>:1:15-20: info: unexpected external type (got snarf)"});
         REQUIRE(ground("p(a). #minimize { X: p(X) }.") == V{"<string>:1:19-20: info: number expected (a)"});
         REQUIRE(ground("p(a). #minimize { 1@X: p(X) }.") == V{"<string>:1:21-22: info: number expected (a)"});
     }

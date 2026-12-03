@@ -36,8 +36,6 @@ template <class F, bool stratify = false> class BuilderLit {
     //! Translate comparison literals.
     //!
     //! This function also handles intervals and external functions.
-    //!
-    //! @todo: External functions have not yet been implemented.
     void operator()(Input::LitComparison const &lit) const {
         if (Input::is_interval(lit.rhs().front().second)) {
             auto lhs = build_term(ctx_->var_map(), lit.lhs());
@@ -55,7 +53,7 @@ template <class F, bool stratify = false> class BuilderLit {
             auto args = CppClingo::Util::to_vec(rng.pool().front().elems(), [this](auto const &elem) {
                 return build_term(ctx_->var_map(), std::get<Input::Term>(elem));
             });
-            cb_(std::make_unique<Ground::LitExternal>(*ctx_->context(), lit.loc(), rng.name(), std::move(lhs),
+            cb_(std::make_unique<Ground::LitExternal>(*ctx_->context(), rng.loc(), rng.name(), std::move(lhs),
                                                       std::move(args)));
         } else {
             auto add_cmp = [this](auto const &lhs, auto rel, auto const &rhs) {

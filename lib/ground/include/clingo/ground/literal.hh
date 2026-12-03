@@ -142,7 +142,7 @@ class LitComparison : public Lit {
     Relation cmp_;
 };
 
-//! A literal representing a comparison.
+//! A literal assigning the results of an external function call.
 class LitExternal : public Lit {
   public:
     //! Construct the literal.
@@ -169,11 +169,16 @@ class LitExternal : public Lit {
     [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
     [[nodiscard]] auto do_compare_to(Lit const &other) const -> std::weak_ordering override;
 
+    //! Check if the function is callable reporting it once if not.
+    [[nodiscard]] auto callable_(EvalContext const &ctx) -> bool;
+
     ScriptCallback *ctx_;
     Location loc_;
     String name_;
     UTerm lhs_;
     UTermVec args_;
+    std::optional<bool> callable_cache_;
+    bool logged_ = false;
 };
 
 //! A literal representing an interval assignment.

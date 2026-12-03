@@ -230,6 +230,13 @@ auto LitComparison::do_compare_to(Lit const &other) const -> std::weak_ordering 
 
 // LitExternal
 
+auto LitExternal::callable_(EvalContext const &ctx) -> bool {
+    if (!callable_cache_) {
+        callable_cache_ = ctx_->callable(name_.view(), args_.size());
+    }
+    return *callable_cache_ || expect(ctx, loc_, logged_, "function not found `@", name_, "/", args_.size(), "`");
+}
+
 void LitExternal::do_print(std::ostream &out) const {
     out << *lhs_ << "=@" << name_;
     if (!args_.empty()) {
@@ -293,6 +300,10 @@ auto LitExternal::do_matcher([[maybe_unused]] std::pmr::monotonic_buffer_resourc
         void do_match(EvalContext const &ctx) override {
             syms_.clear();
             matches_.clear();
+            if (!lit_->callable_(ctx)) {
+                cur_ = matches_.begin();
+                return;
+            }
             for (auto const &arg : lit_->args_) {
                 if (auto sym = arg->eval(ctx)) {
                     syms_.emplace_back(*sym);

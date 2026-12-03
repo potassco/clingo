@@ -149,9 +149,20 @@ auto context_call(GroundModuleState *state, uint64_t serial, PyObject *ctx, char
     return symbol_callback(syms.data(), syms.size(), symbol_callback_data);
 }
 
-auto context_callable([[maybe_unused]] char const *name, [[maybe_unused]] size_t name_size,
-                      [[maybe_unused]] size_t arguments_size, [[maybe_unused]] void *data, bool *result) -> bool {
-    *result = true;
+//! Check if the context has a callable attribute with the given name.
+auto context_callable(PyObject *ctx, char const *name, size_t name_size, bool *result) -> bool {
+    auto gil = GILGuard{};
+    auto fun_name = steal(PyUnicode_FromStringAndSize(name, static_cast<Py_ssize_t>(name_size)));
+    auto fun = steal(fun_name.get() != nullptr ? PyObject_GetAttr(ctx, fun_name.get()) : nullptr);
+    if (fun.get() == nullptr) {
+        if (PyErr_ExceptionMatches(PyExc_AttributeError) == 0) {
+            return store_python_error("context lookup failed");
+        }
+        PyErr_Clear();
+        *result = false;
+        return true;
+    }
+    *result = PyCallable_Check(fun.get()) != 0;
     return true;
 }
 
@@ -159,6 +170,16 @@ struct BlockingData {
     GroundModuleState *state;
     PyObject *ctx;
 };
+
+auto blocking_callable(char const *name, size_t name_size, [[maybe_unused]] size_t arguments_size, void *data,
+                       bool *result) -> bool {
+    return context_callable(static_cast<BlockingData *>(data)->ctx, name, name_size, result);
+}
+
+auto start_callable(char const *name, size_t name_size, [[maybe_unused]] size_t arguments_size, void *data,
+                    bool *result) -> bool {
+    return context_callable(py_handle_cast(static_cast<PyObject *>(data))->ctx, name, name_size, result);
+}
 
 auto blocking_call(clingo_lib_t *lib, [[maybe_unused]] clingo_location_t const *location, char const *name,
                    size_t name_size, clingo_symbol_t const *arguments, size_t arguments_size, void *data,
@@ -574,7 +595,7 @@ auto py_ground(PyObject *type, clingo_control_t *ctl, clingo_part_t const *parts
     }
 
     auto data = BlockingData{state, ctx};
-    auto handler = clingo_ground_event_handler_t{context_callable, blocking_call, nullptr, nullptr};
+    auto handler = clingo_ground_event_handler_t{blocking_callable, blocking_call, nullptr, nullptr};
     auto ok = with_gil_released(
         [&] { return clingo_control_ground(ctl, parts, size, ctx != nullptr ? &handler : nullptr, &data); });
     if (!ok) {
@@ -608,7 +629,7 @@ auto py_ground_start(PyObject *type, clingo_control_t *ctl, PyObject *owner, cli
     }
 
     auto handler = clingo_ground_event_handler_t{
-        ctx != nullptr ? context_callable : nullptr,
+        ctx != nullptr ? start_callable : nullptr,
         ctx != nullptr ? start_call : nullptr,
         finish != nullptr ? start_finish : nullptr,
         nullptr,
@@ -653,7 +674,7 @@ auto py_ground_async(PyObject *type, clingo_control_t *ctl, PyObject *owner, cli
     a->result = result.release();
 
     auto handler = clingo_ground_event_handler_t{
-        ctx != nullptr ? context_callable : nullptr,
+        ctx != nullptr ? start_callable : nullptr,
         ctx != nullptr ? start_call : nullptr,
         async_finish,
         nullptr,

@@ -237,6 +237,25 @@ class TestControl:
             #show.
             """)
 
+    def test_ground_context_missing(self):
+        """
+        Test that functions missing in the grounding context are undefined.
+        """
+
+        msgs = []
+        lib = Library(logger=lambda code, msg: msgs.append(msg))
+        ctl = Control(lib, ["--convert=text"])
+
+        ctl.parse_string("p(@fun(1)). q(@hun(2)). #show.")
+        ctl.ground([("base", [])], context=Context(lib))
+
+        assert ctl.buffer == dedent("""\
+            p(1).
+            p(2).
+            #show.
+            """)
+        assert msgs == ["<string>:1:15-22: info: function not found `@hun/1`"]
+
     def test_join(self):
         """
         Test adding a single parsed statement to a program.

@@ -540,6 +540,8 @@ auto cont_fun(ParserState &state) -> bool {
         }
     }
     auto name = state.store().string_ref(state.view());
+    // NOTE: the location has to be taken before consuming the token
+    auto loc = Location{Position{state.file(), line, column}, state.cursor_pos()};
     state.consume();
     if (state.token() == TokenType::lpar) {
         state.push_value<Fun>(line, column, name, ext, state.scratch_pools().take(), state.scratch_args().take());
@@ -547,8 +549,6 @@ auto cont_fun(ParserState &state) -> bool {
             return false;
         }
     } else {
-        auto loc = Location{Position{state.file(), line, column},
-                            Position{state.file(), state.cursor_line(), state.cursor_column()}};
         if (ext) {
             state.push_value<Term>(std::in_place_type<TermFunction>, loc, name,
                                    Util::make_immutable_array<ArgumentTuple>(ArgumentTuple{{}}), true);
