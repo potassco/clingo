@@ -182,6 +182,22 @@ class RewriteContext {
     //! Check if there has been an error during rewriting.
     [[nodiscard]] auto has_error() const -> bool { return has_error_; }
 
+    //! Check whether parts with variables are kept although their truth value is fixed.
+    //!
+    //! Simplification and bound computation remove parts whose truth value is
+    //! fixed. In keep mode, parts with variables are kept instead to check
+    //! their safety; the result must not be grounded.
+    [[nodiscard]] auto keep_parts() const -> bool { return keep_parts_; }
+
+    //! Enable or disable keep mode.
+    void keep_parts(bool keep) { keep_parts_ = keep; }
+
+    //! Mark that a part with variables has been removed because its truth value is fixed.
+    void set_removed() { removed_ = true; }
+
+    //! Clear the removal flag and return its previous value.
+    [[nodiscard]] auto clear_removed() -> bool { return std::exchange(removed_, false); }
+
   private:
     Logger &log_;                    //!< Logger to report messages.
     RewriteOptions const &opts_;     //!< The rewrite options.
@@ -191,6 +207,8 @@ class RewriteContext {
     NameGen gen_;                    //!< Generator to create fresh variable names.
     std::vector<AuxTermVec> aux_;    //!< Vector of variable term pairs.
     bool has_error_ = false;         //!< Indicate that there was an error.
+    bool keep_parts_ = false;        //!< Keep parts with variables whose truth value is fixed.
+    bool removed_ = false;           //!< Indicate that parts with variables have been removed.
 };
 
 //! @}

@@ -20,12 +20,43 @@ namespace CppClingo::Input {
 
 namespace {
 
+//! Enable keep mode of a rewrite context for the lifetime of the object.
+class KeepParts {
+  public:
+    explicit KeepParts(RewriteContext &ctx) : ctx_{&ctx} { ctx.keep_parts(true); }
+    KeepParts(KeepParts const &) = delete;
+    KeepParts(KeepParts &&) = delete;
+    auto operator=(KeepParts const &) -> KeepParts & = delete;
+    auto operator=(KeepParts &&) -> KeepParts & = delete;
+    ~KeepParts() { ctx_->keep_parts(false); }
+
+  private:
+    RewriteContext *ctx_;
+};
+
 //! Rewrite an unpooled statement and add the results to a statement vector.
 class RewriteUnpooled {
   public:
     RewriteUnpooled(RewriteContext &ctx, StmVec &stms) : ctx_{&ctx}, stms_{&stms} {}
 
-    void operator()(Stm stm, std::string const &indent) const {
+    void operator()(Stm const &stm, std::string const &indent) const {
+        static_cast<void>(ctx_->clear_removed());
+        rewrite_(stm, indent);
+        // NOTE: Rewriting removes parts whose truth value is fixed. To report
+        // unsafe variables independently of such truth values, a statement
+        // whose parts with variables have been removed is rewritten again up
+        // to the safety check keeping these parts. The result is discarded.
+        if (ctx_->clear_removed() && !ctx_->has_error()) {
+            CLINGO_REPORT(ctx_->logger(), debug) << indent << "check safety keeping removed parts:";
+            auto keep = KeepParts{*ctx_};
+            rewrite_(stm, indent + "  ");
+        }
+    }
+
+  private:
+    [[nodiscard]] auto keep() const -> bool { return ctx_->keep_parts(); }
+
+    void rewrite_(Stm stm, std::string const &indent) const {
         auto res_project = project(ctx_->options(), stm);
         if (res_project) {
             CLINGO_REPORT(ctx_->logger(), debug) << indent << "project: " << *res_project;
@@ -40,12 +71,11 @@ class RewriteUnpooled {
         if (res_stm) {
             CLINGO_REPORT(ctx_->logger(), debug) << indent << "simplify: " << *res_stm;
         }
-        if (state_stm != TruthValue::top) {
+        if (state_stm != TruthValue::top || keep()) {
             unpool_relations_(std::move(res_stm).value_or(std::move(stm)), indent);
         }
     }
 
-  private:
     void unpool_relations_(Stm stm, std::string const &indent) const {
         if (auto res_stms = unpool_relations(*ctx_, stm); res_stms) {
             for (auto &res_stm : *res_stms) {
@@ -62,7 +92,7 @@ class RewriteUnpooled {
         // introduce relations that have to be unpooled again
         if (auto [state_sub, res_sub] = substitute(*ctx_, stm); res_sub) {
             CLINGO_REPORT(ctx_->logger(), debug) << indent << "substitute assignments: " << *res_sub;
-            if (state_sub != TruthValue::top) {
+            if (state_sub != TruthValue::top || keep()) {
                 unpool_relations_(*std::move(res_sub), indent + "  ");
             }
             return;
@@ -84,6 +114,9 @@ class RewriteUnpooled {
             CLINGO_REPORT(ctx_->logger(), debug) << indent << "check safety: " << *res_cs;
         }
         stm = std::move(res_cs).value_or(std::move(stm));
+        if (keep()) {
+            return;
+        }
         auto res_thy = rewrite_theory(*ctx_, stm);
         if (res_thy) {
             CLINGO_REPORT(ctx_->logger(), debug) << indent << "theory: " << *res_thy;
@@ -110,10 +143,10 @@ void rewrite(RewriteContext &ctx, Stm const &stm, StmVec &stms) {
     if (auto unpooled = unpool(ctx, res); unpooled) {
         for (auto &stm : *unpooled) {
             CLINGO_REPORT(ctx.logger(), debug) << "  unpool: " << stm;
-            rewrite_unpooled(std::move(stm), "    ");
+            rewrite_unpooled(stm, "    ");
         }
     } else {
-        rewrite_unpooled(std::move(res), "  ");
+        rewrite_unpooled(res, "  ");
     }
     if (ctx.clear_error()) {
         throw rewrite_error();

@@ -130,6 +130,39 @@ TEST_CASE("rewrite_bounds") {
             SV{"#program base.", "h :- X=0..2; Y=0..2; 6>=(X+Y+1)*2."});
 }
 
+TEST_CASE("rewrite_removed_parts") {
+    auto unsafe = [](std::vector<char const *> const &stms) {
+        auto msgs = rewrite_messages(stms);
+        return !msgs.empty() && msgs.back() == "rewriting failed";
+    };
+    // statements whose body is false
+    REQUIRE(unsafe({"h(X) :- #false."}));
+    REQUIRE(unsafe({"h(X) :- 1 > 2; p(Y)."}));
+    REQUIRE(unsafe({"h(X) :- Y = 1; Y = 2."}));
+    REQUIRE(unsafe({"h(X) :- Y < 1; Y > 2."}));
+    REQUIRE(unsafe({":~ p(X); 1 > 2. [Y]"}));
+    REQUIRE(unsafe({"#show X : 1 > 2."}));
+    // bounds and assignments still bind variables
+    REQUIRE(!unsafe({"h(X) :- X > 0; X < 3; 1 > 2."}));
+    REQUIRE(!unsafe({"h(X) :- X > 0; X < 3; Y = 1; Y = 2."}));
+    REQUIRE(!unsafe({"h(X,Y) :- X+Y > 5; X = 1..2; Y = 1..2."}));
+    // the result does not depend on the values of constants
+    for (auto const *n : {"#const n = 1.", "#const n = 3."}) {
+        REQUIRE(!unsafe({n, "h(X) :- X > 0; X < 3; Y < n; Y > 1."}));
+        REQUIRE(unsafe({n, "h :- p(X) : n > 2."}));
+        REQUIRE(unsafe({n, "h :- p(X) : Y < n, Y > 1."}));
+        REQUIRE(unsafe({n, "h :- n > 2 : not p(X)."}));
+        REQUIRE(unsafe({n, "h :- #count { X : n > 2 } = 0."}));
+        REQUIRE(unsafe({n, "h :- #count { 1 : n > 2, not p(X) } = 0."}));
+        REQUIRE(unsafe({n, "{ n > 2 : not p(X) }."}));
+        REQUIRE(unsafe({n, "h | n > 2 : not p(X)."}));
+    }
+    // messages about undefined operations are reported once
+    REQUIRE(rewrite_messages({"h(X) :- q(X); p(1/0)."}).size() == 1);
+    // removed statements stay removed
+    REQUIRE(rewrite_program({"h(X) :- X > 0; X < 3; 1 > 2."}) == SV{"#program base."});
+}
+
 TEST_CASE("check_const") {
     for (auto const *stm : {"#const n = X+1.", "#const n = |X|.", "#const n = -X."}) {
         REQUIRE(rewrite_messages({stm}).size() == 1);

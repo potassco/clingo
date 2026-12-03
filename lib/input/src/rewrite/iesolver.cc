@@ -151,7 +151,7 @@ void IESolver::add(IE ie) {
     }
 }
 
-auto IESolver::compute(Logger &log) -> bool {
+auto IESolver::compute(Logger &log, bool complete) -> bool {
     if (ies_.empty()) {
         return true;
     }
@@ -177,6 +177,7 @@ auto IESolver::compute(Logger &log) -> bool {
     // becomes finite for the first time. The resulting bounds might be
     // weaker but remain valid.
     auto changed = true;
+    auto satisfiable = true;
     auto n = ies_.size() + 1;
     while (changed) {
         auto found = false;
@@ -190,9 +191,14 @@ auto IESolver::compute(Logger &log) -> bool {
                 }
             }
             if (num_unbounded == 0 && slack > 0) {
-                domain_.clear();
-                CLINGO_REPORT(log, trace) << "  the inequalities are unsatisfiable";
-                return false;
+                if (satisfiable) {
+                    CLINGO_REPORT(log, trace) << "  the inequalities are unsatisfiable";
+                }
+                if (!complete) {
+                    domain_.clear();
+                    return false;
+                }
+                satisfiable = false;
             }
             if (num_unbounded <= 1) {
                 for (auto const &term : ie.terms) {
@@ -222,7 +228,7 @@ auto IESolver::compute(Logger &log) -> bool {
             CLINGO_REPORT(log, trace) << "    " << ie.first << ": " << ie.second;
         }
     }
-    return true;
+    return satisfiable;
 }
 
 auto IESolver::strengthens(String var) const -> bool {

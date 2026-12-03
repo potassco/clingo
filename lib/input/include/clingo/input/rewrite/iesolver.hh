@@ -111,8 +111,11 @@ class IESolver {
     void add(IE ie);
     //! Compute the bounds of variables in added inequalities.
     //!
-    //! Returns false if the inequalities are not satisfiable.
-    [[nodiscard]] auto compute(Logger &log) -> bool;
+    //! Returns false if the inequalities are not satisfiable. Then the
+    //! domain is cleared unless the complete flag is set. With the flag, the
+    //! computation continues and the bounds of variables involved in the
+    //! conflict can be empty.
+    [[nodiscard]] auto compute(Logger &log, bool complete = false) -> bool;
     //! Get the domains of variables.
     [[nodiscard]] auto domain() const -> IEDomain const & { return domain_; }
     //! Return true if the solver strengthens the domain of the given variable.

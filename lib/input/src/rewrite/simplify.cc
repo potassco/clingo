@@ -3,6 +3,7 @@
 #include <clingo/input/rewrite/analyze.hh>
 #include <clingo/input/rewrite/evaluate.hh>
 #include <clingo/input/rewrite/simplify.hh>
+#include <clingo/input/rewrite/visit_variables.hh>
 
 #include <clingo/util/algorithm.hh>
 #include <clingo/util/optional.hh>
@@ -33,6 +34,48 @@ template <class R> void extend(R &res, AuxTermVec &aux, bool conjunctive = true)
 //! Return a Boolean literal with the given location and truth value.
 [[nodiscard]] auto make_constant(Location loc, bool truth) -> Lit {
     return LitBool{loc, Sign::none, truth};
+}
+
+//! Check whether the given expression contains variables.
+template <class T> [[nodiscard]] auto has_variables(T const &x) -> bool {
+    if constexpr (std::ranges::range<T>) {
+        return std::ranges::any_of(x, [](auto const &y) { return has_variables(y); });
+    } else {
+        auto ret = false;
+        auto fun = [&ret]([[maybe_unused]] Location const &loc, [[maybe_unused]] String var) { ret = true; };
+        if constexpr (Util::is_among<T, HdLit, BdLit, Stm>) {
+            visit_variables(x, fun, VariableContext::all);
+        } else {
+            visit_variables(x, fun);
+        }
+        return ret;
+    }
+}
+
+//! Check whether a part can be removed because its truth value is fixed.
+//!
+//! In keep mode, parts with variables are kept. Otherwise, the removal of
+//! variables is recorded in the context.
+template <class T> [[nodiscard]] auto can_remove(RewriteContext &ctx, T const &part) -> bool {
+    if (!has_variables(part)) {
+        return true;
+    }
+    if (ctx.keep_parts()) {
+        return false;
+    }
+    ctx.set_removed();
+    return true;
+}
+
+//! Report an undefined operation.
+//!
+//! Nothing is reported in keep mode because the message has already been
+//! reported when simplifying in normal mode.
+void report_undefined(RewriteContext &ctx, Location const &loc, auto const &x) {
+    if (!ctx.keep_parts()) {
+        CLINGO_REPORT_LOC(ctx.logger(), info_operation_undefined, loc) << "operation undefined:\n"
+                                                                       << "  " << x << "\n";
+    }
 }
 
 //! Ensure that the term only matches numbers.
@@ -480,8 +523,7 @@ class SimplifyTerm {
             if (auto res = evaluate_format(ctx_->store(), fmt, as_symbol); res.has_value()) {
                 return *res;
             }
-            CLINGO_REPORT_LOC(ctx_->logger(), info_operation_undefined, term.loc()) << "operation undefined:\n"
-                                                                                    << "  " << fmt << "\n";
+            report_undefined(*ctx_, term.loc(), fmt);
             return TermResultFail{};
         }
 
@@ -600,8 +642,7 @@ class SimplifyTerm {
             // the argument evaluated to a symbol
             if constexpr (std::is_same_v<T, TermResultSymbol>) {
                 if (res.type() != SymbolType::number) {
-                    CLINGO_REPORT_LOC(ctx_->logger(), info_operation_undefined, term.loc()) << "operation undefined:\n"
-                                                                                            << "  " << term << "\n";
+                    report_undefined(*ctx_, term.loc(), term);
                     return TermResultFail{};
                 }
                 return ctx_->store().num_ref(abs(res.num()));
@@ -614,8 +655,7 @@ class SimplifyTerm {
             // the argument did not change
             if constexpr (std::is_same_v<T, TermResultUnchanged>) {
                 if (res == TermType::symbolic || res == TermType::tuple) {
-                    CLINGO_REPORT_LOC(ctx_->logger(), info_operation_undefined, term.loc()) << "operation undefined:\n"
-                                                                                            << "  " << term << "\n";
+                    report_undefined(*ctx_, term.loc(), term);
                     return TermResultFail{};
                 }
                 return TermResultUnchanged{TermType::numeric};
@@ -624,8 +664,7 @@ class SimplifyTerm {
             if constexpr (std::is_same_v<T, TermResultChanged>) {
                 // handle invalid terms
                 if (res.type == TermType::symbolic || res.type == TermType::tuple) {
-                    CLINGO_REPORT_LOC(ctx_->logger(), info_operation_undefined, term.loc()) << "operation undefined:\n"
-                                                                                            << "  " << term << "\n";
+                    report_undefined(*ctx_, term.loc(), term);
                     return TermResultFail{};
                 }
                 // construct a new term
@@ -652,8 +691,7 @@ class SimplifyTerm {
                 // we can always evaluate constants
                 auto opt_sym = evaluate(ctx_->store(), term.op(), res);
                 if (!opt_sym.has_value()) {
-                    CLINGO_REPORT_LOC(ctx_->logger(), info_operation_undefined, term.loc()) << "operation undefined:\n"
-                                                                                            << "  " << term << "\n";
+                    report_undefined(*ctx_, term.loc(), term);
                     return TermResultFail{};
                 }
                 return TermResultSymbol{opt_sym.value()};
@@ -670,8 +708,7 @@ class SimplifyTerm {
             // get type of term based on the given type of its argument
             auto check_type = [this, &term](TermType type) -> std::optional<TermType> {
                 if (type == TermType::tuple || (term.op() == UnaryOperator::negate && type == TermType::symbolic)) {
-                    CLINGO_REPORT_LOC(ctx_->logger(), info_operation_undefined, term.loc()) << "operation undefined:\n"
-                                                                                            << "  " << term << "\n";
+                    report_undefined(*ctx_, term.loc(), term);
                     return std::nullopt;
                 }
                 // ~term is always numeric
@@ -732,8 +769,7 @@ class SimplifyTerm {
     //! instantiations small.
     auto operator()(TermBinary const &term, SimplifyTermFlags flags) const -> TermResult {
         auto undefined = [&]() -> TermResult {
-            CLINGO_REPORT_LOC(ctx_->logger(), info_operation_undefined, term.loc()) << "operation undefined:\n"
-                                                                                    << "  " << term << "\n";
+            report_undefined(*ctx_, term.loc(), term);
             return TermResultFail{};
         };
         auto as_term = [this](TermResult res, Term const &orig) -> Term {
@@ -1119,7 +1155,7 @@ class SimplifyLiteral {
             state = state_fail;
         }
         if (state != TruthValue::unknown) {
-            return {state, make_constant(lit.loc(), state == TruthValue::top)};
+            return fixed(lit, state);
         }
         auto res_sign = lit.sign() == Sign::twice ? std::make_optional(Sign::none) : std::optional<Sign>();
         return {TruthValue::unknown,
@@ -1142,13 +1178,23 @@ class SimplifyLiteral {
         }
         auto [state, res] = simplify(sub_flags, *ctx_, lit.term());
         if (!state) {
-            return {head ? TruthValue::top : TruthValue::bot, make_constant(lit.loc(), head)};
+            return fixed(lit, head ? TruthValue::top : TruthValue::bot);
         }
         return {TruthValue::unknown,
                 Util::transform(std::move(res), [&](auto term) { return lit.update(a_term = std::move(term)); })};
     }
 
   private:
+    //! Replace a literal with a fixed truth value by a Boolean constant.
+    //!
+    //! In keep mode, literals with variables are kept unchanged.
+    template <class T> [[nodiscard]] auto fixed(T const &lit, TruthValue state) const -> SimplifyResult<Lit> {
+        if (!can_remove(*ctx_, Lit{lit})) {
+            return {state};
+        }
+        return {state, make_constant(lit.loc(), state == TruthValue::top)};
+    }
+
     RewriteContext *ctx_; //!< Context used during simplification.
 };
 
@@ -1163,26 +1209,35 @@ class SimplifyLiteral {
     auto state_fixed = conjunctive ? TruthValue::bot : TruthValue::top;
     auto state_empty = conjunctive ? TruthValue::top : TruthValue::bot;
     auto state_lits = state_empty;
+    // whether the literals are kept although their truth value is fixed
+    auto keep = false;
     auto res_lits = Util::ResultVec{lits};
     for (auto const &lit : lits) {
         auto [state, value] =
             simplify(conjunctive ? SimplifyLiteralFlags::matchable : SimplifyLiteralFlags::head, ctx, lit);
-        if (state_lits == state_fixed) {
+        if (state_lits == state_fixed && !keep) {
             continue;
         }
-        if (state == state_fixed) {
-            if (lits.size() != 1 || value.has_value()) {
-                res_lits.replace_all(Util::make_vec<Lit>(std::move(value).value_or(lit)));
-            }
+        if (state == state_fixed && state_lits != state_fixed) {
             state_lits = state_fixed;
-        } else if (state == state_empty) {
-            res_lits.remove();
-        } else {
-            state_lits = TruthValue::unknown;
-            res_lits.update(std::move(value));
+            if (can_remove(ctx, lits)) {
+                if (lits.size() != 1 || value.has_value()) {
+                    res_lits.replace_all(Util::make_vec<Lit>(std::move(value).value_or(lit)));
+                }
+                continue;
+            }
+            keep = true;
         }
+        if (state == state_empty && can_remove(ctx, lit)) {
+            res_lits.remove();
+            continue;
+        }
+        if (state == TruthValue::unknown && state_lits != state_fixed) {
+            state_lits = TruthValue::unknown;
+        }
+        res_lits.update(std::move(value));
     }
-    if (state_lits != state_fixed) {
+    if (state_lits != state_fixed || keep) {
         extend(res_lits, ctx.aux(), conjunctive);
     }
     return {state_lits, std::move(res_lits).as_optional()};
@@ -1226,7 +1281,7 @@ class SimplifyLiteral {
     // elements of *junctions can be removed if their conclusion is neutral
     if (state_lit == state_fixed) {
         // ensure result: "#true/#false:"
-        if (!lit.cond().empty()) {
+        if (!lit.cond().empty() && can_remove(ctx, lit.cond())) {
             res_cond = std::vector<Lit>{};
         }
         state = state_fixed;
@@ -1234,7 +1289,9 @@ class SimplifyLiteral {
     // elements of *junctions can be removed if their condition is false
     else if (state_cond == TruthValue::bot) {
         // ensure result: ":#false"
-        res_lit = LitBool{lit.loc(), Sign::none, conjunctive};
+        if (can_remove(ctx, lit.lit())) {
+            res_lit = LitBool{lit.loc(), Sign::none, conjunctive};
+        }
         state = state_fixed;
     } else if (state_cond == TruthValue::top && state_lit != TruthValue::unknown) {
         state = state_lit;
@@ -1289,25 +1346,26 @@ class SimplifyLiteral {
     if (state_lit == TruthValue::top && state_cond == TruthValue::top) {
         auto const &tuple = res_tuple ? *res_tuple : elem.tuple();
         state_elem = all_symbol(tuple) ? TruthValue::top : TruthValue::unknown;
-        if (!elem.cond().empty()) {
+        if (!elem.cond().empty() && can_remove(ctx, elem.cond())) {
             res_cond = std::vector<Lit>{};
         }
     }
     if (state_lit == TruthValue::bot || state_cond == TruthValue::bot) {
         state_elem = TruthValue::bot;
-        if (!elem.tuple().empty()) {
-            res_tuple = TermArray{};
-        }
-        if (!elem.cond().empty()) {
-            res_cond = std::vector<Lit>{};
-        }
-        if (state_lit != TruthValue::bot) {
-            res_lit = LitBool{location(elem.lit()), Sign::none, false};
+        if (can_remove(ctx, elem)) {
+            if (!elem.tuple().empty()) {
+                res_tuple = TermArray{};
+            }
+            if (!elem.cond().empty()) {
+                res_cond = std::vector<Lit>{};
+            }
+            if (state_lit != TruthValue::bot) {
+                res_lit = LitBool{location(elem.lit()), Sign::none, false};
+            }
         }
     }
     auto const *rel_lit = std::get_if<LitComparison>(res_lit ? &*res_lit : &elem.lit());
-    if (rel_lit != nullptr) {
-        assert(state_cond != TruthValue::bot);
+    if (rel_lit != nullptr && state_elem != TruthValue::bot) {
         if (!res_cond.has_value()) {
             res_cond.emplace(elem.cond().begin(), elem.cond().end());
         }
@@ -1333,13 +1391,13 @@ class SimplifyLiteral {
     if (state_cond == TruthValue::top) {
         auto const &tuple = res_tuple ? *res_tuple : elem.tuple();
         state_elem = all_symbol(tuple) ? TruthValue::top : TruthValue::unknown;
-        if (!elem.cond().empty()) {
+        if (!elem.cond().empty() && can_remove(ctx, elem.cond())) {
             res_cond = std::vector<Lit>{};
         }
     }
     if (state_cond == TruthValue::bot) {
         state_elem = TruthValue::bot;
-        if (!elem.tuple().empty()) {
+        if (!elem.tuple().empty() && can_remove(ctx, elem.tuple())) {
             res_tuple = TermArray{};
         }
     }
@@ -1486,12 +1544,16 @@ template <bool head>
         auto [state_elem, res_elem] = simplify_element(ctx, elem);
         auto const &tuple = (res_elem ? *res_elem : elem).tuple();
         if (state_elem == TruthValue::bot || !check_tuple(lit.fun(), tuple)) {
-            if (state_elem != TruthValue::bot) {
+            if (state_elem != TruthValue::bot && !ctx.keep_parts()) {
                 CLINGO_REPORT_LOC(ctx.logger(), info_operation_undefined, elem.loc())
                     << "aggregate function undefined for tuple:\n"
                     << "  " << elem << "\n";
             }
-            res_elems.remove();
+            if (can_remove(ctx, elem)) {
+                res_elems.remove();
+            } else {
+                res_elems.update(std::move(res_elem));
+            }
             continue;
         }
         if (state_elem == TruthValue::unknown) {
@@ -1502,7 +1564,11 @@ template <bool head>
         res_elems.update(std::move(res_elem));
     }
     if (!state_lhs || !state_rhs) {
-        return {head ? TruthValue::top : TruthValue::bot, SimpleHBLiteral<head>{make_constant(location(lit), head)}};
+        auto state = head ? TruthValue::top : TruthValue::bot;
+        if (!can_remove(ctx, HBLiteral<head>{lit})) {
+            return {state};
+        }
+        return {state, SimpleHBLiteral<head>{make_constant(location(lit), head)}};
     }
     // Note: value also gives a lower bound for the aggregate, which could be used to detect true/false aggregates
     // (unlikely to be relevant in practice)
@@ -1510,10 +1576,14 @@ template <bool head>
         // an aggregate without guards is true
         if (!lit_lhs && !lit_rhs) {
             auto truth = lit.sign() != Sign::once;
-            return {truth ? TruthValue::top : TruthValue::bot, SimpleHBLiteral<head>{make_constant(lit.loc(), truth)}};
+            auto state = truth ? TruthValue::top : TruthValue::bot;
+            if (!can_remove(ctx, HBLiteral<head>{lit})) {
+                return {state};
+            }
+            return {state, SimpleHBLiteral<head>{make_constant(lit.loc(), truth)}};
         }
     }
-    if (constant) {
+    if (constant && can_remove(ctx, res_elems.value())) {
         auto sign = Sign::none;
         if constexpr (head) {
             if (!lit_lhs && !lit_rhs) {
@@ -1564,12 +1634,12 @@ template <bool head>
     auto [state_cond, res_cond] = simplify_litvec(ctx, elem.cond());
 
     auto state_elem = TruthValue::unknown;
-    if (state_cond == TruthValue::top && !elem.cond().empty()) {
+    if (state_cond == TruthValue::top && !elem.cond().empty() && can_remove(ctx, elem.cond())) {
         res_cond = std::vector<Lit>{};
     }
     if (state_cond == TruthValue::bot) {
         state_elem = TruthValue::bot;
-        if (!elem.tuple().empty()) {
+        if (!elem.tuple().empty() && can_remove(ctx, elem.tuple())) {
             res_tuple = TheoryTermArray{};
         }
     }
@@ -1584,14 +1654,18 @@ auto simplify_theory_atom(RewriteContext &ctx, TheoryAtom<HasSign> const &lit) -
     auto res_elems = Util::ResultVec{lit.elems()};
     for (auto const &elem : lit.elems()) {
         auto [state_elem, res_elem] = simplify_element(ctx, elem);
-        if (state_elem == TruthValue::bot) {
+        if (state_elem == TruthValue::bot && can_remove(ctx, elem)) {
             res_elems.remove();
             continue;
         }
         res_elems.update(std::move(res_elem));
     }
     if (!state_name) {
-        return {head ? TruthValue::top : TruthValue::bot, SimpleHBLiteral<head>{make_constant(location(lit), head)}};
+        auto state = head ? TruthValue::top : TruthValue::bot;
+        if (!can_remove(ctx, HBLiteral<head>{lit})) {
+            return {state};
+        }
+        return {state, SimpleHBLiteral<head>{make_constant(location(lit), head)}};
     }
     return {TruthValue::unknown, lit.rewrite(a_name = std::move(res_name), a_elems = std::move(res_elems))};
 }
@@ -1614,6 +1688,8 @@ class SimplifyHeadLiteral {
         auto state_fixed = TruthValue::top;
         auto state_empty = TruthValue::bot;
         auto state_elems = state_empty;
+        // whether elements are kept although their truth value is fixed
+        auto keep = false;
 
         auto res_elems = Util::ResultVec{lit.elems()};
         for (auto const &elem : lit.elems()) {
@@ -1626,22 +1702,31 @@ class SimplifyHeadLiteral {
                             return simplify(SimplifyLiteralFlags::head, *ctx_, elem);
                         }
                     }();
-                    if (state_elems == state_fixed) {
+                    if (state_elems == state_fixed && !keep) {
                         return;
                     }
                     // NOTE: the elements are discarded if the state is fixed
-                    if (state == state_fixed) {
+                    if (state == state_fixed && state_elems != state_fixed) {
                         state_elems = state_fixed;
-                    } else if (state == state_empty) {
-                        res_elems.remove();
-                    } else {
-                        state_elems = TruthValue::unknown;
-                        res_elems.update(std::move(res_elem));
+                        if (can_remove(*ctx_, HdLit{lit})) {
+                            return;
+                        }
+                        keep = true;
                     }
+                    if (state == state_empty) {
+                        if (can_remove(*ctx_, elem)) {
+                            res_elems.remove();
+                            return;
+                        }
+                        keep = true;
+                    } else if (state == TruthValue::unknown && state_elems != state_fixed) {
+                        state_elems = TruthValue::unknown;
+                    }
+                    res_elems.update(std::move(res_elem));
                 },
                 elem);
         }
-        if (state_elems != TruthValue::unknown) {
+        if (state_elems != TruthValue::unknown && !keep) {
             return {state_elems, HdLitSimple{make_constant(lit.loc(), state_elems == TruthValue::top)}};
         }
         return {state_elems, Util::transform(std::move(res_elems).as_optional(),
@@ -1692,12 +1777,15 @@ class SimplifyBodyLiteral {
     auto operator()(BdLitSort const &lit) const -> SimplifyResult<BdLit> {
         auto [state_lhs, res_lhs] = simplify(SimplifyTermFlags::none, *ctx_, lit.lhs());
         if (!state_lhs || lit.elems().empty()) {
+            if (!can_remove(*ctx_, BdLit{lit})) {
+                return {TruthValue::bot};
+            }
             return {TruthValue::bot, BdLitSimple{make_constant(lit.loc(), false)}};
         }
         auto res_elems = Util::ResultVec{lit.elems()};
         for (auto const &elem : lit.elems()) {
             auto [state_elem, res_elem] = simplify_element(*ctx_, elem);
-            if (state_elem == TruthValue::bot) {
+            if (state_elem == TruthValue::bot && can_remove(*ctx_, elem)) {
                 res_elems.remove();
             } else {
                 res_elems.update(std::move(res_elem));
@@ -1722,27 +1810,31 @@ class SimplifyBodyLiteral {
 [[nodiscard]] auto simplify_body(RewriteContext &ctx, BdLitArray const &body) -> SimplifyResult<BdLitArray> {
     auto res_body = Util::ResultVec{body};
     auto state_body = TruthValue::top;
+    // whether the literals are kept although the body is false
+    auto keep = false;
     for (auto const &lit : body) {
         auto [state_lit, res_lit] = simplify(ctx, lit);
         // ensure that all literals are processed to emit all messages
-        if (state_body == TruthValue::bot) {
+        if (state_body == TruthValue::bot && !keep) {
             continue;
         }
-        if (state_lit == TruthValue::top) {
+        if (state_lit == TruthValue::top && can_remove(ctx, lit)) {
             res_body.remove();
         } else {
             res_body.update(std::move(res_lit));
         }
-        if (state_lit == TruthValue::bot) {
-            if (body.size() != 1) {
+        if (state_lit == TruthValue::bot && state_body != TruthValue::bot) {
+            state_body = TruthValue::bot;
+            if (!can_remove(ctx, body)) {
+                keep = true;
+            } else if (body.size() != 1) {
                 res_body.replace_all(Util::make_vec<BdLit>(BdLitSimple{LitBool{location(lit), Sign::none, false}}));
             }
-            state_body = TruthValue::bot;
-        } else if (state_lit == TruthValue::unknown) {
+        } else if (state_lit == TruthValue::unknown && state_body != TruthValue::bot) {
             state_body = TruthValue::unknown;
         }
     }
-    if (state_body != TruthValue::bot) {
+    if (state_body != TruthValue::bot || keep) {
         extend(res_body, ctx.aux());
     }
     return {state_body, std::move(res_body).as_optional()};
@@ -1760,7 +1852,7 @@ class SimplifyStatement {
         auto [state_body, res_body] = simplify_body(*ctx_, stm.body());
         auto state = TruthValue::unknown;
         if (state_head == TruthValue::top || state_body == TruthValue::bot) {
-            if (!stm.body().empty()) {
+            if (!stm.body().empty() && can_remove(*ctx_, Stm{stm})) {
                 res_head = make_constant(location(stm.head()), true);
                 res_body = BdLitArray{};
             }
@@ -1782,30 +1874,36 @@ class SimplifyStatement {
         auto [state_prio, res_prio] = prio ? simplify(SimplifyTermFlags::none, *ctx_, *prio) : SimplifyTermResult{true};
         auto [state_terms, res_terms] = simplify_termvec(*ctx_, tuple.terms());
         auto [state_body, res_body] = simplify_body(*ctx_, stm.body());
-        if (!state_weight || state_body == TruthValue::bot || !state_prio || !state_terms) {
+        auto removed = !state_weight || state_body == TruthValue::bot || !state_prio || !state_terms;
+        if (removed && can_remove(*ctx_, Stm{stm})) {
             return {TruthValue::top, StmRule{stm.loc(), make_constant(location(stm), true), {}}};
         }
         auto res_tuple = tuple.rewrite(a_weight = std::move(res_weight), a_prio = std::move(res_prio),
                                        a_terms = std::move(res_terms));
-        return {TruthValue::unknown, stm.rewrite(a_body = std::move(res_body), a_tuple = std::move(res_tuple))};
+        return {removed ? TruthValue::top : TruthValue::unknown,
+                stm.rewrite(a_body = std::move(res_body), a_tuple = std::move(res_tuple))};
     }
 
     auto operator()(StmShow const &stm) const -> SimplifyResult<Stm> {
         auto [state_term, res_term] = simplify(SimplifyTermFlags::none, *ctx_, stm.term());
         auto [state_body, res_body] = simplify_body(*ctx_, stm.body());
-        if (!state_term || state_body == TruthValue::bot) {
+        auto removed = !state_term || state_body == TruthValue::bot;
+        if (removed && can_remove(*ctx_, Stm{stm})) {
             return {TruthValue::top, StmRule{stm.loc(), make_constant(location(stm.term()), true), {}}};
         }
-        return {TruthValue::unknown, stm.rewrite(a_term = std::move(res_term), a_body = std::move(res_body))};
+        return {removed ? TruthValue::top : TruthValue::unknown,
+                stm.rewrite(a_term = std::move(res_term), a_body = std::move(res_body))};
     }
 
     auto operator()(StmProject const &stm) const -> SimplifyResult<Stm> {
         auto [state_atom, res_atom] = simplify(SimplifyTermFlags::matchable, *ctx_, stm.atom());
         auto [state_body, res_body] = simplify_body(*ctx_, stm.body());
-        if (!state_atom || state_body == TruthValue::bot) {
+        auto removed = !state_atom || state_body == TruthValue::bot;
+        if (removed && can_remove(*ctx_, Stm{stm})) {
             return {TruthValue::top, StmRule{stm.loc(), make_constant(location(stm.atom()), true), {}}};
         }
-        return {TruthValue::unknown, stm.rewrite(a_atom = std::move(res_atom), a_body = std::move(res_body))};
+        return {removed ? TruthValue::top : TruthValue::unknown,
+                stm.rewrite(a_atom = std::move(res_atom), a_body = std::move(res_body))};
     }
 
     auto operator()(StmExternal const &stm) const -> SimplifyResult<Stm> {
@@ -1814,10 +1912,11 @@ class SimplifyStatement {
         auto [state_type, res_type] =
             type ? simplify(SimplifyTermFlags::matchable, *ctx_, *type) : SimplifyTermResult{true};
         auto [state_body, res_body] = simplify_body(*ctx_, stm.body());
-        if (!state_atom || !state_type || state_body == TruthValue::bot) {
+        auto removed = !state_atom || !state_type || state_body == TruthValue::bot;
+        if (removed && can_remove(*ctx_, Stm{stm})) {
             return {TruthValue::top, StmRule{stm.loc(), make_constant(location(stm.atom()), true), {}}};
         }
-        return {TruthValue::unknown,
+        return {removed ? TruthValue::top : TruthValue::unknown,
                 stm.rewrite(a_atom = std::move(res_atom), a_body = std::move(res_body), a_type = std::move(res_type))};
     }
 
@@ -1829,13 +1928,15 @@ class SimplifyStatement {
         auto [state_src, res_src] = simplify(SimplifyTermFlags::none, *ctx_, edge.src());
         auto [state_dst, res_dst] = simplify(SimplifyTermFlags::none, *ctx_, edge.dst());
         auto [state_body, res_body] = simplify_body(*ctx_, stm.body());
-        if (!state_src || !state_dst || state_body == TruthValue::bot) {
+        auto removed = !state_src || !state_dst || state_body == TruthValue::bot;
+        if (removed && can_remove(*ctx_, Stm{stm})) {
             return {TruthValue::top, StmRule{stm.loc(), make_constant(stm.loc(), true), {}}};
         }
         auto res_edge = edge.rewrite(a_src = std::move(res_src), a_dst = std::move(res_dst));
         auto res_edges =
             Util::transform(std::move(res_edge), [](auto edge) { return Util::make_vec<Edge>(std::move(edge)); });
-        return {TruthValue::unknown, stm.rewrite(a_edges = std::move(res_edges), a_body = std::move(res_body))};
+        return {removed ? TruthValue::top : TruthValue::unknown,
+                stm.rewrite(a_edges = std::move(res_edges), a_body = std::move(res_body))};
     }
 
     auto operator()(StmHeuristic const &stm) const -> SimplifyResult<Stm> {
@@ -1845,12 +1946,14 @@ class SimplifyStatement {
         auto [state_weight, res_weight] = simplify(SimplifyTermFlags::none, *ctx_, stm.weight());
         auto [state_prio, res_prio] = prio ? simplify(SimplifyTermFlags::none, *ctx_, *prio) : SimplifyTermResult{true};
         auto [state_body, res_body] = simplify_body(*ctx_, stm.body());
-        if (!state_atom || !state_type || !state_weight || !state_prio || state_body == TruthValue::bot) {
+        auto removed = !state_atom || !state_type || !state_weight || !state_prio || state_body == TruthValue::bot;
+        if (removed && can_remove(*ctx_, Stm{stm})) {
             return {TruthValue::top, StmRule{stm.loc(), make_constant(stm.loc(), true), {}}};
         }
-        return {TruthValue::unknown, stm.rewrite(a_atom = std::move(res_atom), a_body = std::move(res_body),
-                                                 a_weight = std::move(res_weight), a_prio = std::move(res_prio),
-                                                 a_type = std::move(res_type))};
+        return {removed ? TruthValue::top : TruthValue::unknown,
+                stm.rewrite(a_atom = std::move(res_atom), a_body = std::move(res_body),
+                            a_weight = std::move(res_weight), a_prio = std::move(res_prio),
+                            a_type = std::move(res_type))};
     }
 
     template <class T> auto operator()([[maybe_unused]] T const &stm) const -> SimplifyResult<Stm> {

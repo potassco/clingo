@@ -76,6 +76,22 @@ TEST_CASE("iesolver") {
         solver.add(IE{{{{-1}, x}, {{1}, y}}, {1}});
         REQUIRE(!solver.compute(log));
     }
+    SECTION("complete") {
+        // 1 <= x, y <= 2, x + y >= 6
+        solver.add(IE{{{{1}, x}}, {1}});
+        solver.add(IE{{{{-1}, x}}, {-2}});
+        solver.add(IE{{{{1}, y}}, {1}});
+        solver.add(IE{{{{-1}, y}}, {-2}});
+        solver.add(IE{{{{1}, x}, {{1}, y}}, {6}});
+        REQUIRE(!solver.compute(log, true));
+        // the bounds of both variables are computed and empty
+        REQUIRE(solver.domain().size() == 2);
+        for (auto const &[var, dom] : solver.domain()) {
+            REQUIRE(dom.has_value(IEInterval::Lower));
+            REQUIRE(dom.has_value(IEInterval::Upper));
+            REQUIRE(dom.value(IEInterval::Lower) > dom.value(IEInterval::Upper));
+        }
+    }
     SECTION("wide cycle") {
         // NOTE: the same inequalities over a wide range stop with valid but weaker bounds
         auto wide = Number{"1000000000000"};

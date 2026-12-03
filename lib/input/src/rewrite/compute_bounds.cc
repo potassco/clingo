@@ -440,7 +440,12 @@ class ComputeBounds {
         }
 
         // compute bounds
-        if (!slv.compute(ctx_->logger())) {
+        //
+        // NOTE: In keep mode, bounds are also computed for unsatisfiable
+        // inequalities to check the safety of the literals.
+        if (!slv.compute(ctx_->logger(), ctx_->keep_parts()) && !ctx_->keep_parts()) {
+            // the caller removes the literals
+            ctx_->set_removed();
             return {false, std::move(res_lits)};
         }
         auto const &dom = slv.domain();
