@@ -1348,71 +1348,89 @@ auto compare(Symbol const &a, Symbol const &b) -> int {
     if (a == b) {
         return 0;
     }
-    // NOTE: strings are compared by their views because they might contain null characters
-    auto cmp_str = [](String x, String y) -> int { return x.view().compare(y.view()); };
-    auto type_prio = [](SymbolType type) -> int {
-        switch (type) {
-            case SymbolType::inf: {
-                return 0;
+    // NOTE: The order follows clingo 5:
+    //
+    //   #inf < numbers < constants < strings < tuples and functions < #sup
+    //
+    // Constants, tuples, and functions are compared by their classical sign
+    // (positive first), arity, name (tuples have the empty name), and
+    // arguments. The empty tuple is a constant with the empty name.
+    enum class Class : uint8_t { inf, number, constant, string, compound, sup };
+    auto classify = [](Symbol const &x) -> Class {
+        switch (x.rep_ & TYPE_MASK) {
+            case REP_NUM_OR_CONSTANT: {
+                switch (x.rep_ & EXT_TYPE_MASK) {
+                    case EXT_REP_NUM: {
+                        return Class::number;
+                    }
+                    case EXT_REP_INF: {
+                        return Class::inf;
+                    }
+                    default: {
+                        return Class::sup;
+                    }
+                }
             }
-            case SymbolType::number: {
-                return 1;
+            case REP_BIGINT: {
+                return Class::number;
             }
-            case SymbolType::string: {
-                return 2;
+            case REP_STR: {
+                return Class::string;
             }
-            case SymbolType::tuple: {
-                return 3;
+            case REP_ID:
+            case REP_SIGNED_ID: {
+                return Class::constant;
             }
-            case SymbolType::function: {
-                return 4;
+            case REP_TUP: {
+                return (x.rep_ & ~TYPE_MASK) == 0 ? Class::constant : Class::compound;
             }
-            case SymbolType::sup: {
-                break;
+            default: {
+                return Class::compound;
             }
         }
-        return 5;
     };
-    auto type_a = a.type();
-    auto type_b = b.type();
-    if (type_a != type_b) {
-        return type_prio(type_a) - type_prio(type_b);
+    auto class_a = classify(a);
+    auto class_b = classify(b);
+    if (class_a != class_b) {
+        return class_a < class_b ? -1 : 1;
     }
-    switch (type_a) {
-        case SymbolType::number: {
+    switch (class_a) {
+        case Class::number: {
             return compare(a.num(), b.num());
         }
-        case SymbolType::string: {
-            return cmp_str(a.str(), b.str());
+        case Class::string: {
+            // NOTE: strings are compared by their views because they might contain null characters
+            return a.str().view().compare(b.str().view());
         }
-        case SymbolType::tuple:
-        case SymbolType::function: {
-            if (type_a == SymbolType::function) {
-                auto name_a = a.name();
-                auto name_b = b.name();
-                if (name_a != name_b) {
-                    return cmp_str(name_a, name_b);
-                }
+        case Class::constant:
+        case Class::compound: {
+            if (auto sign_a = a.has_classical_sign(), sign_b = b.has_classical_sign(); sign_a != sign_b) {
+                return sign_a ? 1 : -1;
             }
             auto args_a = a.args();
             auto args_b = b.args();
             if (args_a.size() != args_b.size()) {
                 return args_a.size() < args_b.size() ? -1 : 1;
             }
+            auto name = [](Symbol const &x) {
+                return x.type() == SymbolType::function ? x.name().view() : std::string_view{};
+            };
+            if (auto cmp = name(a).compare(name(b)); cmp != 0) {
+                return cmp;
+            }
             for (auto it = args_a.begin(), jt = args_b.begin(), ie = args_a.end(); it != ie; ++it, ++jt) {
-                auto cmp = compare(*it, *jt);
-                if (cmp != 0) {
+                if (auto cmp = compare(*it, *jt); cmp != 0) {
                     return cmp;
                 }
             }
-            break;
+            return 0;
         }
-        case SymbolType::inf:
-        case SymbolType::sup: {
-            break;
+        case Class::inf:
+        case Class::sup: {
+            return 0;
         }
     }
-    return 0;
+    Util::unreachable();
 }
 
 } // namespace CppClingo

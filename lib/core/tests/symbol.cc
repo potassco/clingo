@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <sstream>
+#include <vector>
 
 // NOLINTBEGIN(readability-magic-numbers)
 
@@ -138,6 +139,36 @@ TEST_CASE("symbol_compare") {
         REQUIRE(store.num_ref(Number{-3}) < store.num_ref(Number{2}));
         REQUIRE(store.num_ref(Number{2}) < store.num_ref(Number{"3000000000"}));
         REQUIRE(store.num_ref(Number{"-3000000000"}) < store.num_ref(Number{-2}));
+        // the order follows clingo 5:
+        //   #inf < numbers < constants < strings < tuples and functions < #sup
+        auto x = store.string_ref("x");
+        auto f = store.string_ref("f");
+        auto g = store.string_ref("g");
+        auto one = store.num_ref(Number{1});
+        auto two = store.num_ref(Number{2});
+        auto order = std::vector<Symbol>{
+            SymbolStore::inf(),
+            store.num_ref(Number{1}),
+            store.tup_ref(SL{}),                   // ()
+            store.fun_ref(f, SL{}, false),         // f
+            store.fun_ref(g, SL{}, false),         // g
+            store.fun_ref(f, SL{}, true),          // -f
+            SymbolStore::str_ref(x),               // "x"
+            store.tup_ref(SL{two}),                // (2,)
+            store.fun_ref(f, SL{one}, false),      // f(1)
+            store.fun_ref(g, SL{one}, false),      // g(1)
+            store.tup_ref(SL{one, one}),           // (1,1)
+            store.fun_ref(f, SL{one, one}, false), // f(1,1)
+            store.fun_ref(f, SL{one}, true),       // -f(1)
+            store.fun_ref(f, SL{one, one}, true),  // -f(1,1)
+            SymbolStore::sup(),
+        };
+        for (size_t i = 0; i < order.size(); ++i) {
+            for (size_t j = 0; j < order.size(); ++j) {
+                CAPTURE(to_str(order[i]), to_str(order[j]));
+                REQUIRE((compare(order[i], order[j]) <=> 0) == (i <=> j));
+            }
+        }
         // big numbers are compared to symbols by value
         auto big = Number{"3000000000"};
         auto sym = store.num_ref(Number{"3000000000"});

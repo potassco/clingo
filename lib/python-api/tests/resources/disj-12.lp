@@ -6,4 +6,4 @@ q(1) : r | q(2) : r.
 :- not r.
 
 %% { "options": ["0"]
-%% , "solutions": [["q(1)", "q(2)", "r"]] }
+%% , "solutions": [["r", "q(1)", "q(2)"]] }

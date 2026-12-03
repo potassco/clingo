@@ -7,4 +7,5 @@ t :- not s.
 :- not r.
 
 %% { "options": ["0"]
-%% , "solutions": [["q(1)", "r", "s"], ["q(1)", "r", "t"]] }
+%% , "solutions": [["r", "s", "q(1)"],
+%%                 ["r", "t", "q(1)"]] }
