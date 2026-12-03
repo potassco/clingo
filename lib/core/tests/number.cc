@@ -181,9 +181,10 @@ TEST_CASE("number_assign") {
     a = c;
     REQUIRE(a == Number{"2147483648"});
     REQUIRE(c == Number{"2147483648"});
-    // big = int and int = big
+    // big = int and int = big; small values always use the small representation
     a = Number{3};
     REQUIRE(a == 3);
+    REQUIRE(a.as_int() == 3);
     auto d = Number{3};
     d = b;
     REQUIRE(d == Number{"-9999999999"});
@@ -327,9 +328,10 @@ auto variants(int128 x) -> std::vector<Number> {
     auto small = x >= std::numeric_limits<int32_t>::min() && x <= std::numeric_limits<int32_t>::max();
     if (small) {
         res.emplace_back(static_cast<int32_t>(x));
-        // a big number assigned a small one keeps its big representation
+        // a big number assigned a small one
         auto big = Number{"99999999999999999999"};
         big = Number{static_cast<int32_t>(x)};
+        REQUIRE(big.as_int() == static_cast<int32_t>(x));
         res.emplace_back(std::move(big));
     } else {
         // results of operations overflowing the small representation

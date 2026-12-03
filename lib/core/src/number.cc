@@ -500,7 +500,7 @@ class Number::Impl {
                 a.repr_ = z.release_repr(true);
             }
             // op(int, big)
-            else if (repr_is_int(a.repr_)) {
+            else {
                 mp_int_ptr z;
                 handle_error(op_value_inv(&repr_to_bigint(b.repr_)->num, repr_to_int(a.repr_), z.num()));
                 a.repr_ = z.release_repr();
@@ -642,25 +642,25 @@ Number::Number(Number &&other) noexcept : repr_{0} {
 }
 
 auto Number::operator=(Number const &other) -> Number & {
-    // noop
+    // NOTE: values in the range of int32_t always use the int representation
     if (this == &other) {
+        return *this;
     }
-    // int = int
-    else if (repr_is_int(repr_) && repr_is_int(other.repr_)) {
+    // * = int
+    if (repr_is_int(other.repr_)) {
+        if (repr_is_bigint(repr_)) {
+            mp_int_ref_free(repr_to_bigint(repr_));
+        }
         repr_ = other.repr_;
     }
     // int = big
     else if (repr_is_int(repr_)) {
         mp_int_ptr z;
         handle_error(mp_int_init_copy(z.num(), &repr_to_bigint(other.repr_)->num));
-        repr_ = z.release_repr();
-    }
-    // big = int
-    else if (repr_is_int(other.repr_)) {
-        handle_error(mp_int_set_value(&repr_to_bigint(repr_)->num, repr_to_int(other.repr_)));
+        repr_ = z.release_repr(true);
     }
     // big = big
-    else if (repr_is_bigint(other.repr_)) {
+    else {
         // NOTE: mp_int_copy(a, c) copies a into c
         handle_error(mp_int_copy(&repr_to_bigint(other.repr_)->num, &repr_to_bigint(repr_)->num));
     }
