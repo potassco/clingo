@@ -295,6 +295,33 @@ auto parse_defined(ParserState &state) -> std::optional<Stm> {
     return std::nullopt;
 }
 
+//! Parse the optional arguments of a signed atom whose name has already been consumed.
+//!
+//! The location of the sign starts at the optional minus and the one of the
+//! atom at the name; both end after the name.
+auto parse_atom_args(ParserState &state, String name, Location loc_sign, Location loc_atom, bool sign)
+    -> std::optional<Term> {
+    // arguments
+    if (state.token() != TokenType::lpar) {
+        return std::make_optional<Term>(std::in_place_type<TermSymbol>, loc_sign,
+                                        state.store().fun_ref(name, {}, sign));
+    }
+    auto args = parse_args(state);
+    if (!args) {
+        return std::nullopt;
+    }
+    loc_sign += state.cursor_pos();
+    loc_atom += state.cursor_pos();
+    // consume closing paren
+    state.consume();
+    auto atom = std::optional<Term>{};
+    atom.emplace(std::in_place_type<TermFunction>, loc_atom, name, *std::move(args), false);
+    if (sign) {
+        atom = Term{std::in_place_type<TermUnary>, loc_sign, UnaryOperator::minus, *std::move(atom)};
+    }
+    return atom;
+}
+
 //! Parse a project statement.
 auto parse_project(ParserState &state) -> std::optional<Stm> {
     assert(state.token() == TokenType::project);
@@ -302,15 +329,15 @@ auto parse_project(ParserState &state) -> std::optional<Stm> {
     // consume #project
     state.consume();
     auto loc_sign = state.loc();
-    // optinal minus
+    // optional minus
     bool sign = state.branch(TokenType::minus);
     auto loc_atom = state.loc();
-    if (state.token() != TokenType::id) {
-        return state.expected<std::nullopt>(TokenType::id);
+    if (!state.expect(TokenType::id)) {
+        return std::nullopt;
     }
     auto name = state.str();
     loc_sign += state.cursor_pos();
-    loc_atom += loc_sign;
+    loc_atom += state.cursor_pos();
     // consume name
     state.consume();
     // signature
@@ -333,25 +360,9 @@ auto parse_project(ParserState &state) -> std::optional<Stm> {
         }
         return std::nullopt;
     }
-    if (!state.expect(TokenType::slash, TokenType::dot, TokenType::lpar)) {
+    auto atom = parse_atom_args(state, name, loc_sign, loc_atom, sign);
+    if (!atom) {
         return std::nullopt;
-    }
-    // no arguments
-    auto atom = std::optional<Term>{};
-    if (state.token() == TokenType::lpar) {
-        auto args = parse_args(state);
-        if (!args) {
-            return std::nullopt;
-        }
-        loc_sign += state.cursor_pos();
-        loc_atom += loc_sign;
-        state.consume();
-        atom.emplace(std::in_place_type<TermFunction>, loc_atom, name, *std::move(args), false);
-        if (sign) {
-            atom = Term{std::in_place_type<TermUnary>, loc_sign, UnaryOperator::minus, *std::move(atom)};
-        }
-    } else {
-        atom.emplace(std::in_place_type<TermSymbol>, loc_sign, state.store().fun_ref(name, {}, sign));
     }
     auto body = parse_opt_body(state, TokenType::colon);
     if (!body) {
@@ -401,32 +412,15 @@ auto parse_atom(ParserState &state) -> std::optional<Term> {
     // optional minus
     bool sign = state.branch(TokenType::minus);
     auto loc_atom = state.loc();
-    if (state.expect(TokenType::id)) {
-        auto name = state.str();
-        loc_sign += state.cursor_pos();
-        loc_atom += loc_sign;
-        // consume name
-        state.consume();
-        // arguments
-        if (state.token() != TokenType::lpar) {
-            return std::make_optional<Term>(std::in_place_type<TermSymbol>, loc_sign,
-                                            state.store().fun_ref(name, {}, sign));
-        }
-
-        if (auto args = parse_args(state)) {
-            loc_sign += state.cursor_pos();
-            loc_atom += loc_sign;
-            // consume closing paren
-            state.consume();
-            auto atom = std::optional<Term>{};
-            atom.emplace(std::in_place_type<TermFunction>, loc_atom, name, *std::move(args), false);
-            if (sign) {
-                atom = Term{std::in_place_type<TermUnary>, loc_sign, UnaryOperator::minus, *std::move(atom)};
-            }
-            return atom;
-        }
+    if (!state.expect(TokenType::id)) {
+        return std::nullopt;
     }
-    return std::nullopt;
+    auto name = state.str();
+    loc_sign += state.cursor_pos();
+    loc_atom += state.cursor_pos();
+    // consume name
+    state.consume();
+    return parse_atom_args(state, name, loc_sign, loc_atom, sign);
 }
 
 //! Parse a heuristic statement.

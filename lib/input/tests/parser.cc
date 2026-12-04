@@ -433,6 +433,11 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("#project p(X).") == "#project p(X).");
         REQUIRE(parse("#project p(X): .") == "#project p(X).");
         REQUIRE(parse("#project p(X): a.") == "#project p(X): a.");
+        REQUIRE(parse("#project a.") == "#project a.");
+        REQUIRE(parse("#project -a.") == "#project -a.");
+        REQUIRE(parse("#project a: b.") == "#project a: b.");
+        REQUIRE(parse("#project -a: b.") == "#project -a: b.");
+        REQUIRE(parse("#project -p(X): a(X).") == "#project -p(X): a(X).");
 
         // edge
         REQUIRE(parse("#edge (a,b).") == "#edge (a,b).");
