@@ -343,6 +343,29 @@ auto variants(int128 x) -> std::vector<Number> {
 
 } // namespace
 
+TEST_CASE("number_pow_big_exponent") {
+    // NOTE: only bases -1, 0, and 1 give results of reasonable size
+    auto even = Number{"123456789012345678901234567890"};
+    auto odd = even + Number{1};
+    for (auto base : {-1, 0, 1}) {
+        CAPTURE(base);
+        auto expected_even = base == 0 ? 0 : 1;
+        REQUIRE(pow(Number{base}, even) == expected_even);
+        REQUIRE(pow(Number{base}, Number{odd}) == base);
+        // the exponent is reused for the result
+        auto exp = even;
+        auto res = pow(Number{base}, std::move(exp));
+        REQUIRE(res == expected_even);
+    }
+}
+
+TEST_CASE("number_self_assign") {
+    auto x = Number{"123456789012345678901234567890"};
+    auto const &y = x;
+    x = y;
+    REQUIRE(x.as_string() == "123456789012345678901234567890");
+}
+
 TEST_CASE("number_random") {
     // NOLINTNEXTLINE(bugprone-random-generator-seed): the tests should be reproducible
     auto rng = std::mt19937_64{4711};

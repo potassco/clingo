@@ -24,6 +24,18 @@ TEST_CASE("grounder_text") {
             REQUIRE(grd.ground(params) == GroundResult::ok);
             REQUIRE(buf.view() == "a.\n#show.\n");
         }
+        SECTION("tuple_lookup") {
+            // looking up atoms with tuple arguments finds tuples without constructing them
+            grd.parse("#show. q(1,2). q(1,3). {p((1,3))}. r(X,Y) :- q(X,Y), p((X,Y)). s(X,Y) :- q(X,Y), not p((X,Y)).");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "q(1,2).\n"
+                                  "q(1,3).\n"
+                                  "{ p((1,3)) }.\n"
+                                  "r(1,3) :- p((1,3)).\n"
+                                  "s(1,2).\n"
+                                  "s(1,3) :- not p((1,3)).\n"
+                                  "#show.\n");
+        }
         SECTION("basic") {
             grd.parse("#show. a. b :- a.");
             REQUIRE(grd.ground(params) == GroundResult::ok);

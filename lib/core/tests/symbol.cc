@@ -71,6 +71,21 @@ TEST_CASE("symbol_number") {
     REQUIRE(store->gc(false) == std::make_tuple(0_uz, 0_uz, 1_uz));
 }
 
+TEST_CASE("symbol_tuple_find") {
+    with_store([](SymbolStore &store) {
+        auto one = SymbolStore::num_ref(1);
+        auto two = SymbolStore::num_ref(2);
+        // the empty tuple always exists
+        REQUIRE(store.tup_find(SL{}) == store.tup_ref(SL{}));
+        REQUIRE(store.tup_find(SL{one, two}) == std::nullopt);
+        auto shared = std::vector<SharedSymbol>{SymbolStore::num(1), SymbolStore::num(2)};
+        auto tup = store.tup(shared);
+        REQUIRE(to_str(*tup) == "(1,2)");
+        REQUIRE(store.tup_find(SL{one, two}) == *tup);
+        REQUIRE(store.tup_find(SL{two, one}) == std::nullopt);
+    });
+}
+
 TEST_CASE("symbol_constant") {
     auto n1 = SymbolStore::inf();
     auto n2 = SymbolStore::sup();

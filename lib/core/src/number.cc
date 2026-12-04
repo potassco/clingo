@@ -272,7 +272,12 @@ class mp_int_ptr {
             mp_int_free(z);
             return res;
         }
-        if (auto res = mp_int_expt_full(z, a, c); res != MP_OK) {
+        // NOTE: the exponent must not alias the result
+        if (auto res = mp_int_expt_full(z, a, z); res != MP_OK) {
+            mp_int_free(z);
+            return res;
+        }
+        if (auto res = mp_int_copy(z, c); res != MP_OK) {
             mp_int_free(z);
             return res;
         }

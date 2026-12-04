@@ -23,6 +23,17 @@ auto format(SymbolStore &store, Symbol sym, std::string_view str) -> std::option
 
 } // namespace
 
+TEST_CASE("format_spec_compare") {
+    auto store = make_symbol_store(false, false);
+    auto spec = [&](std::string_view str) { return FormatSpec::build(*store, str).value(); };
+    REQUIRE(spec(":5") == spec(":5"));
+    REQUIRE(spec(":5") < spec(":6"));
+    REQUIRE(spec(":>5") != spec(":<5"));
+    REQUIRE(spec("!r") != spec(""));
+    REQUIRE((spec("!r") < spec("")) == (spec("") > spec("!r")));
+    REQUIRE(spec(".a") != spec(".b"));
+}
+
 TEST_CASE("format_buffer") {
     auto store = make_symbol_store(false, false);
     auto num = store->num_ref(Number{42});
