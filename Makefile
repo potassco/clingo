@@ -123,6 +123,18 @@ profile:
 	$(MAKE) -C build/$@
 	$(MAKE) $(CTEST_FLAGS) -C build/$@ test
 
+coverage:
+	mkdir -p build/$@
+	source .venv/bin/activate && cmake -S. -Bbuild/$@ \
+		-DCMAKE_BUILD_TYPE=debug \
+		$(CLANG_OPTIONS) \
+		-DCMAKE_C_FLAGS="$(CLANG_CFLAGS) -fprofile-instr-generate -fcoverage-mapping" \
+		-DCMAKE_CXX_FLAGS="$(CLANG_CXXFLAGS) -fprofile-instr-generate -fcoverage-mapping" \
+		-DCMAKE_EXE_LINKER_FLAGS="$(CLANG_LDFLAGS) -fprofile-instr-generate" \
+		-DCMAKE_MODULE_LINKER_FLAGS="$(CLANG_LDFLAGS) -fprofile-instr-generate" \
+		-DCMAKE_SHARED_LINKER_FLAGS="$(CLANG_LDFLAGS) -fprofile-instr-generate"
+	$(MAKE) -C build/$@
+
 web:
 	mkdir -p build/$@
 	. emsdk_env.sh && emcmake cmake -S. -Bbuild/$@ \
@@ -141,4 +153,4 @@ format_yaml:
 stubs: debug
 	source .venv/bin/activate && python scripts/stubs.py ast
 
-.PHONY: all doc doc-c doc-py test compdb stubs pdoc venv debug gen format_yaml debug release release_lto release_clang release_clang_lto web
+.PHONY: all doc doc-c doc-py test compdb stubs pdoc venv debug gen format_yaml debug release release_lto release_clang release_clang_lto coverage web

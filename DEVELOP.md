@@ -58,3 +58,16 @@ pipx run cibuildwheel --platform pyodide
 # build using the latest master of cibw
 pipx run --spec git+https://github.com/pypa/cibuildwheel -- cibuildwheel --only cp313-pyodide_wasm32 .
 ```
+
+## Measuring Coverage
+
+`make coverage` configures and builds a clang debug build with source-based
+coverage in `build/coverage`. The script below runs the C++ and Python tests
+with it (and optionally the parser fuzzers in `fuzz/` against a clingo 5
+binary), writes an HTML report to `build/coverage/html`, and prints a summary
+of the given source paths (default `lib/input/src`).
+
+```bash
+make -j16 coverage
+scripts/coverage.sh [-f <clingo5>] [-s <seeds>] [<path>...]
+```
