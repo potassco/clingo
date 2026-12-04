@@ -71,7 +71,7 @@ class BuilderTerm {
     auto operator()(Input::TermSymbol const &term) const -> Ground::UTerm {
         return std::make_unique<Ground::TermSymbol>(term.value());
     }
-    // Translate format strings.
+    //! Translate format strings.
     auto operator()(Input::TermFormatString const &term) const -> Ground::UTerm {
         auto elems = Ground::FormatFieldVec{};
         elems.reserve(term.elems().size());
@@ -205,7 +205,7 @@ class BuilderTheoryTerm {
 
 } // namespace
 
-//! Translates input theory terms to their ground representation.
+//! Translates input terms to their ground representation.
 auto build_term(Util::unordered_map<String, size_t> const &var_map, Input::Term const &term, bool &has_projection)
     -> Ground::UTerm {
     return std::visit(BuilderTerm{has_projection, var_map}, term);

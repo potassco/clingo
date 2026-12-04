@@ -225,7 +225,7 @@ using FormatField = std::variant<SharedString, std::pair<UTerm, FormatSpec>>;
 //! A vector of format fields.
 using FormatFieldVec = std::vector<FormatField>;
 
-//! A term capturing a symbol.
+//! A term capturing a format string.
 class TermFormatString : public Term {
   public:
     //! Construct the term.
@@ -283,7 +283,8 @@ class TermLinear : public Term {
     //! Construct the term.
     TermLinear(Location loc, Number m, size_t var, Number n)
         : loc_{loc}, m_{std::move(m)}, n_{std::move(n)}, var_{var} {
-        if (auto sm = m_.as_int(), sn = n_.as_int(); sm.has_value() && sn.has_value() && *sm != 0) {
+        assert(m_ != 0);
+        if (auto sm = m_.as_int(), sn = n_.as_int(); sm.has_value() && sn.has_value()) {
             small_m_ = *sm;
             small_n_ = *sn;
             small_ = true;
@@ -305,6 +306,7 @@ class TermLinear : public Term {
     [[nodiscard]] auto do_compare_to(Term const &other) const -> std::strong_ordering override;
 
     Location loc_;
+    //! The factor, which is never zero.
     Number m_;
     Number n_;
     size_t var_;
@@ -312,7 +314,7 @@ class TermLinear : public Term {
     int32_t small_m_ = 0;
     //! The constant n_ if small_ is set.
     int32_t small_n_ = 0;
-    //! Whether m_ and n_ are small numbers and m_ is not zero.
+    //! Whether m_ and n_ are small numbers.
     //!
     //! This enables a fast path for evaluating the term with small numbers.
     bool small_ = false;
@@ -419,7 +421,7 @@ class TermTuple : public Term {
     std::vector<Symbol> mutable eval_;
 };
 
-//! A term capturing a tuple.
+//! A term capturing a function.
 class TermFunction : public Term {
   public:
     //! Construct the term.

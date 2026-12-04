@@ -317,7 +317,7 @@ void TermFormatString::do_print(std::ostream &out) const {
                     out << Util::p_quoted(x->view(), true);
                 } else {
                     static_assert(Util::matches<T, std::pair<UTerm, FormatSpec>>);
-                    out << "{X_" << *x.first << x.second << "}";
+                    out << "{" << *x.first << x.second << "}";
                 }
             },
             elem);
@@ -349,12 +349,25 @@ auto TermFormatString::do_hash() const -> size_t {
 
 auto TermFormatString::do_equal_to(Term const &other) const -> bool {
     auto const *x = dynamic_cast<TermFormatString const *>(&other);
-    return x != nullptr && elems_ == x->elems_;
+    return x != nullptr && Util::value_equal_to{}(elems_, x->elems_);
 }
 
 auto TermFormatString::do_compare_to(Term const &other) const -> std::strong_ordering {
     if (auto const *x = dynamic_cast<TermFormatString const *>(&other); x != nullptr) {
-        return std::lexicographical_compare_three_way(elems_.begin(), elems_.end(), x->elems_.begin(), x->elems_.end());
+        // NOTE: fields are compared by value like in do_equal_to
+        auto cmp = [](FormatField const &a, FormatField const &b) -> std::strong_ordering {
+            if (auto res = a.index() <=> b.index(); std::is_neq(res)) {
+                return res;
+            }
+            if (auto const *sa = std::get_if<SharedString>(&a); sa != nullptr) {
+                return sa->get() <=> std::get<SharedString>(b).get();
+            }
+            auto const &[ta, fa] = std::get<std::pair<UTerm, FormatSpec>>(a);
+            auto const &[tb, fb] = std::get<std::pair<UTerm, FormatSpec>>(b);
+            return std::tie(*ta, fa) <=> std::tie(*tb, fb);
+        };
+        return std::lexicographical_compare_three_way(elems_.begin(), elems_.end(), x->elems_.begin(), x->elems_.end(),
+                                                      cmp);
     }
     return std::type_index(typeid(*this)) <=> std::type_index(typeid(other));
 }
@@ -649,13 +662,11 @@ auto TermUnary::do_match(EvalContext const &ctx, Symbol sym) const -> bool {
             // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
             return rhs_->match(ctx, *sym.flip_classical_sign());
         }
-        if (sym.type() == SymbolType::number) {
-            return rhs_->match(ctx, ctx.store().num_ref(-sym.num()));
-        }
-        return expect(ctx, loc_rhs_, logged_, "number or function expected (got ", sym, ")");
+        // NOTE: no term negates to a string, tuple, or #inf/#sup
+        return sym.type() == SymbolType::number && rhs_->match(ctx, ctx.store().num_ref(-sym.num()));
     }
-    return (sym.type() == SymbolType::number || expect(ctx, loc_rhs_, logged_, "number expected (got ", sym, ")")) &&
-           eval(ctx) == sym;
+    // NOTE: the remaining operations do not bind variables
+    return eval(ctx) == sym;
 }
 
 auto TermUnary::do_eval(EvalContext const &ctx) const -> std::optional<Symbol> {
@@ -698,7 +709,7 @@ auto TermUnary::do_eval(EvalContext const &ctx) const -> std::optional<Symbol> {
 auto TermUnary::do_rename(SymbolStore &store, RenameMode mode, String const *name, size_t *vars) const -> UTerm {
     // NOTE: a name is passed for classically negated atoms
     assert(name == nullptr || op_ == UnaryOperator::minus);
-    if (op_ == UnaryOperator::negate && mode == RenameMode::rename_vars && vars != nullptr) {
+    if (op_ != UnaryOperator::minus && mode == RenameMode::rename_vars && vars != nullptr) {
         return std::make_unique<TermVariable>((*vars)++);
     }
     return std::make_unique<TermUnary>(op_, loc_rhs_, rhs_->rename(store, mode, name, vars));
@@ -765,9 +776,8 @@ auto TermBinary::do_score([[maybe_unused]] double size, [[maybe_unused]] std::ve
 }
 
 auto TermBinary::do_match(EvalContext const &ctx, Symbol sym) const -> bool {
-    return (sym.type() == CppClingo::SymbolType::number ||
-            expect(ctx, loc_lhs_ + loc_rhs_, logged_, "number expected (got ", sym, ")")) &&
-           eval(ctx) == sym;
+    // NOTE: binary operations do not bind variables
+    return eval(ctx) == sym;
 }
 
 namespace {
@@ -927,7 +937,7 @@ void TermBinary::do_print(std::ostream &out) const {
             break;
         }
         case BinaryOperator::pow: {
-            out << "^";
+            out << "**";
             break;
         }
         case BinaryOperator::times: {
