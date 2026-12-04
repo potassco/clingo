@@ -532,7 +532,8 @@ class AssignmentRemover final : public Transformer {
     //! Record the assignment of a term to a variable if it can be substituted.
     [[nodiscard]] auto assign(Term const &lhs, Term const &rhs) const -> bool {
         auto const *var = get_if<TermVariable>(&lhs);
-        if (var == nullptr || !is_matchable(rhs) || !check(var->name(), rhs)) {
+        // NOTE: parameters are bound from outside and cannot be assigned
+        if (var == nullptr || var->name().starts_with("$") || !is_matchable(rhs) || !check(var->name(), rhs)) {
             return false;
         }
         rep_->emplace(var->name(), rhs);

@@ -317,6 +317,10 @@ TEST_CASE("rewrite_substitute") {
     REQUIRE(rewrite_program({"q(Z) :- p(K); f(K)=Z."}) == SV{"#program base.", "q(f(K)) :- p(K)."});
     REQUIRE(rewrite_program({"q(K) :- p(K); #count { Z: d(Z), K=Z } = 0."}) ==
             SV{"#program base.", "q(K) :- p(K); 0 = #count { K: d(K) }."});
+    // parameters are bound from outside and are never assigned
+    REQUIRE(rewrite_program({"#program b(k).", "p(X) :- q(X); k=X."}) == SV{"#program b(k).", "p(k) :- q(k)."});
+    REQUIRE(rewrite_program({"#program b(k).", "h :- q(X); #min { Y: d(Y), X=k } = 2."}) ==
+            SV{"#program b(k).", "h :- q(X); 2 = #min { Y: d(Y), X=k }."});
     // substitution can expose relations that have to be unpooled again
     REQUIRE(rewrite_program({"Z < { X<=0 } :- p(Z); X=0."}) == SV{"#program base.", " :- p(Z); Z>=1."});
     REQUIRE(rewrite_program({"Z < { X<=0 } < 2 :- p(Z); X=0."}) == SV{"#program base.", " :- p(Z); Z>=1."});
