@@ -57,8 +57,11 @@ class ProjectionMap {
 
 //! Project variables according to given projection mode.
 //!
-//! Optionally, project anonymous variables in negative scope (deprecated).
-[[nodiscard]] auto project(RewriteOptions const &opts, Stm const &stm) -> std::optional<Stm>;
+//! Projection runs after simplification, so it sees the final number of
+//! occurrences of variables. Anonymous variables in negative scope are
+//! projected separately before simplification because this affects safety
+//! (see project_anonymous).
+[[nodiscard]] auto project(ProjectionMode mode, Stm const &stm) -> std::optional<Stm>;
 
 //! @}
 

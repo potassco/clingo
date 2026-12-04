@@ -1,6 +1,7 @@
 #include "test.hh"
 
 #include <clingo/input/rewrite/project.hh>
+#include <clingo/input/rewrite/project_anonymous.hh>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -10,7 +11,8 @@ namespace {
 
 template <class T> auto project_str(std::optional<T> value) -> std::string {
     if (value) {
-        return to_str(project(RewriteOptions{ProjectionMode::pure, true}, value.value()).value_or(value.value()));
+        auto stm = project_anonymous(value.value()).value_or(value.value());
+        return to_str(project(ProjectionMode::pure, stm).value_or(stm));
     }
     return "<failed>";
 }

@@ -3,6 +3,7 @@
 
 #include <clingo/input/rewrite/compute_bounds.hh>
 #include <clingo/input/rewrite/project.hh>
+#include <clingo/input/rewrite/project_anonymous.hh>
 #include <clingo/input/rewrite/rewrite_anonymous.hh>
 #include <clingo/input/rewrite/rewrite_theory.hh>
 #include <clingo/input/rewrite/safety.hh>
@@ -57,11 +58,14 @@ class RewriteUnpooled {
     [[nodiscard]] auto keep() const -> bool { return ctx_->keep_parts(); }
 
     void rewrite_(Stm stm, std::string const &indent) const {
-        auto res_project = project(ctx_->options(), stm);
-        if (res_project) {
-            CLINGO_REPORT(ctx_->logger(), debug) << indent << "project: " << *res_project;
+        // NOTE: projecting anonymous variables in negative scope affects
+        // safety, so this happens before the remaining rewrites
+        if (ctx_->options().project_anonymous) {
+            if (auto res_anon = project_anonymous(stm); res_anon) {
+                CLINGO_REPORT(ctx_->logger(), debug) << indent << "project anonymous: " << *res_anon;
+                stm = *std::move(res_anon);
+            }
         }
-        stm = std::move(res_project).value_or(std::move(stm));
         auto res_subst = map_params(*ctx_, stm);
         if (res_subst) {
             CLINGO_REPORT(ctx_->logger(), debug) << indent << "substitute parameters: " << *res_subst;
@@ -120,7 +124,11 @@ class RewriteUnpooled {
         finish_(std::move(stm), indent);
     }
 
-    //! Check safety and add the statement.
+    //! Check safety, project variables, and add the statement.
+    //!
+    //! Projection comes last because simplification can change how often
+    //! variables occur. Projecting variables that occur once in positive
+    //! literals does not affect safety.
     void finish_(Stm stm, std::string const &indent) const {
         auto [state_cs, res_cs] = check_safety(ctx_->logger(), stm);
         if (!state_cs) {
@@ -130,9 +138,15 @@ class RewriteUnpooled {
         if (res_cs) {
             CLINGO_REPORT(ctx_->logger(), debug) << indent << "check safety: " << *res_cs;
         }
-        if (!keep()) {
-            stms_->emplace_back(std::move(res_cs).value_or(std::move(stm)));
+        if (keep()) {
+            return;
         }
+        stm = std::move(res_cs).value_or(std::move(stm));
+        if (auto res_project = project(ctx_->options().project_mode, stm); res_project) {
+            CLINGO_REPORT(ctx_->logger(), debug) << indent << "project: " << *res_project;
+            stm = *std::move(res_project);
+        }
+        stms_->emplace_back(std::move(stm));
     }
 
     RewriteContext *ctx_;

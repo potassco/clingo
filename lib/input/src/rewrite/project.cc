@@ -2,7 +2,6 @@
 
 #include <clingo/input/rewrite/analyze.hh>
 #include <clingo/input/rewrite/project.hh>
-#include <clingo/input/rewrite/project_anonymous.hh>
 #include <clingo/input/rewrite/visit_variables.hh>
 
 #include <algorithm>
@@ -279,6 +278,10 @@ auto ProjectionMap::projectable(String const &var, bool anonymous) const -> bool
     if (mode_ == ProjectionMode::anonymous && !anonymous) {
         return false;
     }
+    // NOTE: parameters are bound from outside
+    if (var.starts_with("$")) {
+        return false;
+    }
     auto it = counts_->find(var);
     return it != counts_->end() && it->second == 1;
 }
@@ -307,29 +310,22 @@ auto project(BdLit const &lit, ProjectionMap project, bool in_classical_scope) -
     return Project{project, in_classical_scope}.transform(lit);
 }
 
-auto project(RewriteOptions const &opts, Stm const &stm) -> std::optional<Stm> {
-    std::optional<Stm> res;
-    if (opts.project_mode != ProjectionMode::disabled) {
-        VariableSet vars = select_variables(stm, VariableContext::global);
-        Util::unordered_map<String, size_t> counts;
-        counts.reserve(vars.size());
-        visit_variables(
-            stm,
-            [&vars, &counts]([[maybe_unused]] Location const &loc, String var) {
-                if (vars.contains(var)) {
-                    ++counts[var];
-                }
-            },
-            VariableContext::all);
-
-        res = Project{ProjectionMap{opts.project_mode, counts}}.transform(stm);
+auto project(ProjectionMode mode, Stm const &stm) -> std::optional<Stm> {
+    if (mode == ProjectionMode::disabled) {
+        return std::nullopt;
     }
-    if (opts.project_anonymous) {
-        if (auto tmp = CppClingo::Input::project_anonymous(res.has_value() ? *res : stm); tmp.has_value()) {
-            res = std::move(tmp);
-        }
-    }
-    return res;
+    VariableSet vars = select_variables(stm, VariableContext::global);
+    Util::unordered_map<String, size_t> counts;
+    counts.reserve(vars.size());
+    visit_variables(
+        stm,
+        [&vars, &counts]([[maybe_unused]] Location const &loc, String var) {
+            if (vars.contains(var)) {
+                ++counts[var];
+            }
+        },
+        VariableContext::all);
+    return Project{ProjectionMap{mode, counts}}.transform(stm);
 }
 
 } // namespace CppClingo::Input

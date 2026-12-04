@@ -335,7 +335,7 @@ TEST_CASE("rewrite_substitute") {
     REQUIRE(rewrite_messages({"h(Y) :- #count { X : p(X), W < 1 } >= Y; W=X; q(Y)."}).back() == "rewriting failed");
     REQUIRE(rewrite_program({"h :- p(X); Y=X."}) == SV{"#program base.", "h :- p(X)."});
     REQUIRE(rewrite_program({"h :- #count { 1 : X=Y, p(Y) } > 0."}) ==
-            SV{"#program base.", "h :- #count { 1: p(Y) } > 0."});
+            SV{"#program base.", "h :- #count { 1: p(*) } > 0."});
     REQUIRE(rewrite_program({"h(Y) :- q(Y); #count { X : p(X), W < 1 } >= Y; W=X; r(X)."}) ==
             SV{"#program base.", "h(Y) :- q(Y); r(X); #count { X: p(X), X<1 } >= Y."});
     // substitution does not introduce additional auxiliary variables
