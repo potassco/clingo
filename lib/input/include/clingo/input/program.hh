@@ -207,9 +207,7 @@ class Program {
     [[nodiscard]] auto profile() const -> ProfileFlags { return opts_->profile; }
 
   private:
-    //! The signature of a program part.
-    //!
-    //! (Parameters are numbered from 1 to n.)
+    //! The signature of a program part given by its name and number of parameters.
     using Signature = std::pair<SharedString, size_t>;
     //! Map from signatures to actual program parts.
     using PartMap = Util::ordered_map<Signature, ProgramPart>;

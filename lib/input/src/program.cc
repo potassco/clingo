@@ -35,7 +35,7 @@ auto UnprocessedProgram::empty() const -> bool {
 
 void UnprocessedProgram::add(SymbolStore &store, Stm stm) {
     std::visit(
-        [&]<class T>(T const &stm) {
+        [&]<class T>(T &stm) {
             if constexpr (Util::is_among<T, StmShowNothing, StmShowSig, StmScript, StmProjectSig, StmDefined, StmConst,
                                          StmTheory, StmParts>) {
                 meta_stms_.emplace_back(std::move(stm));
@@ -88,9 +88,12 @@ void Program::join(Logger &log, SymbolStore &store, UnprocessedProgram const &pr
                 } else if constexpr (Util::is_among<T, StmParts>) {
                     if (!default_parts_ || default_parts_->type() < stm.type()) {
                         default_parts_ = stm;
-                    } else if (default_parts_ && default_parts_->type() == stm.type()) {
-                        CLINGO_REPORT_LOC(log, error, default_parts_->loc())
-                            << "multiple parts directives with the same precedence: " << stm;
+                    } else if (default_parts_->type() == stm.type()) {
+                        CLINGO_REPORT_LOC(log, error, stm.loc())
+                            << "multiple parts directives with the same precedence:\n"
+                            << "  " << stm << "\n"
+                            << default_parts_->loc() << ": note: previous parts directive:\n"
+                            << "  " << *default_parts_;
                         throw std::runtime_error("joining failed");
                     }
                 } else {
@@ -236,8 +239,10 @@ auto Program::analyze(SymbolStore &store, ProgramParamVec const &params, Depende
         auto [sig_it, sig_ins] = sigs.emplace(Signature{*param.first, param.second.size()});
         if (auto it = parts_.find(*sig_it); it != parts_.end()) {
             fill_source(it.value());
-            // NOTE: facts are not subject to parameters
-            bld.fact(it->second.facts);
+            // NOTE: facts are not subject to parameters, so they are added once per part
+            if (sig_ins) {
+                bld.fact(it->second.facts);
+            }
             if (it->first.second == 0) {
                 stms.insert(stms.end(), it->second.stms.begin(), it->second.stms.end());
                 if (opts_->profile != ProfileFlags::off) {
