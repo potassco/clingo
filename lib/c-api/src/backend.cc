@@ -110,7 +110,9 @@ extern "C" auto clingo_control_backend(clingo_control_t *control, clingo_backend
 extern "C" auto clingo_backend_close(clingo_backend_t *backend) -> bool {
     CLINGO_TRY {
         if (backend != nullptr) {
-            delete cpp_cast(backend);
+            // NOTE: closing can throw and must not happen in the destructor
+            auto handle = std::unique_ptr<CppClingo::Control::BackendHandle>{cpp_cast(backend)};
+            handle->close();
         }
     }
     CLINGO_CATCH;
