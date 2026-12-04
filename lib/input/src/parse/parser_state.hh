@@ -12,6 +12,7 @@
 #include "lexer_state.hh"
 
 #include <deque>
+#include <numeric>
 
 namespace CppClingo::Input::Parse {
 
@@ -37,6 +38,7 @@ enum class TokenType : uint8_t {
     eq,
     error,
     error_bc,
+    error_escape,
     external,
     false_,
     ge,
@@ -177,6 +179,9 @@ inline auto operator<<(std::ostream &out, TokenType token) -> std::ostream & {
         }
         case TokenType::error_bc: {
             return out << "<unclosed-block-comment>";
+        }
+        case TokenType::error_escape: {
+            return out << "<invalid-unicode-escape>";
         }
         case TokenType::external: {
             return out << "#external";
@@ -872,6 +877,35 @@ class ParserState {
 
     //! Compute the next token.
     auto lex_() -> TokenType;
+
+    //! Check that the unicode escapes of the current string token denote
+    //! valid code points.
+    //!
+    //! Returns the given token if this is the case and an error token
+    //! otherwise. The lexer already ensures that escapes are well-formed and
+    //! have at most six hex digits.
+    auto check_escapes_(TokenType token) -> TokenType {
+        for (auto view = state_.view();;) {
+            // drop everything up to and including the next escaped character
+            view.remove_prefix(std::min(view.find('\\'), view.size()));
+            if (view.size() < 2) {
+                return token;
+            }
+            auto escaped = view[1];
+            view.remove_prefix(2);
+            if (escaped != 'u') {
+                continue;
+            }
+            // the remaining view starts with {hex...}
+            auto hex = view.substr(1, view.find('}') - 1);
+            view.remove_prefix(hex.size() + 2);
+            auto cp = std::accumulate(hex.begin(), hex.end(), uint32_t{0},
+                                      [](uint32_t cp, char c) { return (cp << 4U) | Util::Detail::hex_val(c); });
+            if (!Util::valid_code_point(cp)) {
+                return TokenType::error_escape;
+            }
+        }
+    }
 
     LexerState state_;
     Logger *log_;

@@ -27,7 +27,7 @@ namespace CppClingo::Input::Parse {
     WS         = [\t\r\n ]*;
     IDENTIFIER = [_']*[a-z]['A-Za-z0-9_]*;
     VARIABLE   = [_']*[A-Z]['A-Za-z0-9_]*;
-    UNICODE    = "\\u{" [0-9A-Fa-f]+ "}";
+    UNICODE    = "\\u{" [0-9A-Fa-f]{1,6} "}";
     STRING     = "\"" ([^\\"\n\000]|"\\\""|"\\\\"|"\\n"|"\\t"|"\\r"|UNICODE)* "\"";
     INCSTRING  = "<" IDENTIFIER ">";
     THEORYOP   = [/!<=>+\-*\\?&@|:;~^.]+;
@@ -129,13 +129,13 @@ auto ParserState::lex_() -> TokenType {
             <normal,theory> IDENTIFIER     { return TokenType::id; }
             <normal,theory> INF            { return TokenType::inf; }
             <normal,theory> NUMBER         { return TokenType::num; }
-            <normal,theory,include> STRING { return TokenType::str; }
+            <normal,theory,include> STRING { return check_escapes_(TokenType::str); }
             <normal,theory> SUP            { return TokenType::sup; }
             <normal,theory> VARIABLE       { return TokenType::var; }
             <normal> "f\""                 { return TokenType::fstring_start; }
             <fstring_spec> FSPEC / [}]     { return TokenType::fstring_spec; }
-            <fstring> FLIT [{] / [^{]      { return TokenType::fstring_cont; }
-            <fstring> FLIT ["]             { return TokenType::fstring_close; }
+            <fstring> FLIT [{] / [^{]      { return check_escapes_(TokenType::fstring_cont); }
+            <fstring> FLIT ["]             { return check_escapes_(TokenType::fstring_close); }
             <theory> THEORYOP              { return TokenType::theory_op; }
             <include> INCSTRING            { return TokenType::str_include; }
             <normal> KEYWORD               { return TokenType::error; }

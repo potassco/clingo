@@ -18,10 +18,16 @@ namespace CppClingo::Util {
         std::ranges::count_if(str, [](char c) { return (static_cast<unsigned char>(c) & 0xC0U) != 0x80U; }));
 }
 
+//! Check whether the given code point can be encoded in UTF-8.
+//!
+//! Surrogates are reserved for UTF-16 and cannot be encoded in UTF-8.
+[[nodiscard]] constexpr auto valid_code_point(uint32_t cp) -> bool {
+    return cp <= 0x10FFFF && (cp < 0xD800 || cp > 0xDFFF);
+}
+
 //! Write the UTF-8 encoding of the given code point advancing the output iterator.
 void encode_utf8(uint32_t cp, auto &out) {
-    // NOTE: surrogates are reserved for UTF-16 and cannot be encoded in UTF-8
-    if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
+    if (!valid_code_point(cp)) {
         throw std::invalid_argument("invalid unicode code point");
     }
     if (cp <= 0x7F) {

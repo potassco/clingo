@@ -555,6 +555,29 @@ TEST_CASE("parsev2") {
         REQUIRE(messages.back().second.starts_with("<input>:1:4-2:4: error: "));
         REQUIRE(messages.back().second.ends_with(" but got <unclosed-block-comment>"));
     }
+
+    SECTION("unicode_escapes") {
+        auto parse = [&](char const *str) -> std::string {
+            log.reset();
+            messages.clear();
+            parser.init(str, store->string_ref("<input>"));
+            return to_str(parser.parse_term());
+        };
+        REQUIRE(parse(R"("\u{41}\u{000041}\u{10FFFF}\u{E000}")") == "\"AA\U0010FFFF\"");
+        REQUIRE(parse(R"("\\u{110000}")") == R"("\\u{110000}")");
+        REQUIRE(parse(R"("\u{110000}")") == "<failed>");
+        REQUIRE(messages.size() == 1);
+        REQUIRE(messages.back().second ==
+                "<input>:1:1-13: error: expected one of <term> but got <invalid-unicode-escape>");
+        REQUIRE(parse(R"("\u{D800}")") == "<failed>");
+        REQUIRE(parse(R"("\u{DFFF}")") == "<failed>");
+        REQUIRE(parse(R"("\u{0000041}")") == "<failed>");
+        REQUIRE(parse(R"(f"a\u{110000}{X}")") == "<failed>");
+        REQUIRE(messages.size() == 1);
+        REQUIRE(messages.back().second == "<input>:1:3-15: error: expected one of <f-string-literal> "
+                                          "<f-string-spec> <f-string-close> but got <invalid-unicode-escape>");
+        REQUIRE(parse(R"(f"{X}\u{D800}")") == "<failed>");
+    }
 }
 
 } // namespace CppClingo::Input::Test
