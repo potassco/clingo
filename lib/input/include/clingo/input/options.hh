@@ -38,7 +38,7 @@ struct RewriteOptions {
     ProjectionMode project_mode = ProjectionMode::pure;
     //! Whether to project anonymous variables in negative literals.
     bool project_anonymous = false;
-    //! Whether to profile the grounding process.
+    //! Which profiling information of the grounding process to output.
     ProfileFlags profile = ProfileFlags::off;
 };
 
