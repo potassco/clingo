@@ -722,12 +722,17 @@ class ParserState {
     }
 
     //! Report an error message indicating that one of the given tokens was expected.
+    //!
+    //! Lexer errors are reported without the list of expected tokens because
+    //! the invalid token itself is the problem.
     template <auto ret = false> auto expected(auto... expected) {
         if (log_->check(MessageCode::error)) {
             auto rep = Report{*log_, MessageCode::error, loc()};
-            rep.out() << "expected one of";
-            ((rep.out() << " " << expected), ...);
-            rep.out() << " but got " << token_;
+            if (!report_lexer_error_(rep.out())) {
+                rep.out() << "expected one of";
+                ((rep.out() << " " << expected), ...);
+                rep.out() << " but got " << token_;
+            }
         }
         return ret;
     }
@@ -743,7 +748,10 @@ class ParserState {
     }
 
     //! Compute the next token discarding the last one.
-    void consume() { token_ = lex_(); }
+    void consume() {
+        token_cond_ = cond_;
+        token_ = lex_();
+    }
 
     //! Revert the last consume call.
     //!
@@ -878,6 +886,42 @@ class ParserState {
     //! Compute the next token.
     auto lex_() -> TokenType;
 
+    //! Describe the current token if it is a lexer error.
+    //!
+    //! Returns false if the current token is not an error.
+    auto report_lexer_error_(std::ostream &out) -> bool {
+        switch (token_) {
+            case TokenType::error_bc: {
+                out << "unterminated block comment";
+                return true;
+            }
+            case TokenType::error_escape: {
+                out << "invalid unicode escape in string";
+                return true;
+            }
+            case TokenType::error: {
+                auto view = state_.view();
+                if (token_cond_ == yycfstring) {
+                    out << "invalid format string";
+                } else if (token_cond_ == yycfstring_spec) {
+                    out << "invalid format specification";
+                } else if (view.starts_with('#')) {
+                    out << "unknown directive `" << view << "`";
+                } else if (view == "\"") {
+                    out << "unterminated string or invalid escape sequence";
+                } else if (view.empty() || view.front() == '\0') {
+                    out << "unexpected null byte";
+                } else {
+                    out << "unexpected `" << view << "`";
+                }
+                return true;
+            }
+            default: {
+                return false;
+            }
+        }
+    }
+
     //! Check that the unicode escapes of the current string token denote
     //! valid code points.
     //!
@@ -924,6 +968,8 @@ class ParserState {
     std::string buf_;
     size_t mark_ = 0;
     int cond_ = yycnormal;
+    //! The lexer condition the current token was lexed in.
+    int token_cond_ = yycnormal;
     int bc_cond_ = 0;
     int bc_ = 0;
     TokenType token_ = TokenType::begin;

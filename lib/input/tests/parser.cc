@@ -552,8 +552,24 @@ TEST_CASE("parsev2") {
         messages.clear();
         REQUIRE(to_str(parser.scan()) == "(<failed>, F)");
         REQUIRE(messages.size() == 1);
-        REQUIRE(messages.back().second.starts_with("<input>:1:4-2:4: error: "));
-        REQUIRE(messages.back().second.ends_with(" but got <unclosed-block-comment>"));
+        REQUIRE(messages.back().second == "<input>:1:4-2:4: error: unterminated block comment");
+    }
+
+    SECTION("lexer_errors") {
+        auto parse = [&](char const *str) -> std::string {
+            log.reset();
+            messages.clear();
+            parser.init(str, store->string_ref("<input>"));
+            parser.parse_term();
+            REQUIRE(messages.size() == 1);
+            return messages.back().second;
+        };
+        REQUIRE(parse(R"(f("a\x"))") == "<input>:1:3-4: error: unterminated string or invalid escape sequence");
+        REQUIRE(parse(R"(f("a)") == "<input>:1:3-4: error: unterminated string or invalid escape sequence");
+        REQUIRE(parse("f(#foo)") == "<input>:1:3-7: error: unknown directive `#foo`");
+        REQUIRE(parse("f($)") == "<input>:1:3-4: error: unexpected `$`");
+        REQUIRE(parse(R"(f"a\q{X}")") == "<input>:1:3-4: error: invalid format string");
+        REQUIRE(parse(R"(f"{X:q}")") == "<input>:1:5-6: error: invalid format specification");
     }
 
     SECTION("fstring_locations") {
@@ -586,15 +602,13 @@ TEST_CASE("parsev2") {
         REQUIRE(parse(R"("\\u{110000}")") == R"("\\u{110000}")");
         REQUIRE(parse(R"("\u{110000}")") == "<failed>");
         REQUIRE(messages.size() == 1);
-        REQUIRE(messages.back().second ==
-                "<input>:1:1-13: error: expected one of <term> but got <invalid-unicode-escape>");
+        REQUIRE(messages.back().second == "<input>:1:1-13: error: invalid unicode escape in string");
         REQUIRE(parse(R"("\u{D800}")") == "<failed>");
         REQUIRE(parse(R"("\u{DFFF}")") == "<failed>");
         REQUIRE(parse(R"("\u{0000041}")") == "<failed>");
         REQUIRE(parse(R"(f"a\u{110000}{X}")") == "<failed>");
         REQUIRE(messages.size() == 1);
-        REQUIRE(messages.back().second == "<input>:1:3-15: error: expected one of <f-string-literal> "
-                                          "<f-string-spec> <f-string-close> but got <invalid-unicode-escape>");
+        REQUIRE(messages.back().second == "<input>:1:3-15: error: invalid unicode escape in string");
         REQUIRE(parse(R"(f"{X}\u{D800}")") == "<failed>");
     }
 }
