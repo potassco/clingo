@@ -307,10 +307,10 @@ inline auto operator<<(std::ostream &out, TokenType token) -> std::ostream & {
             return out << "<variable>";
         }
         case TokenType::lt: {
-            return out << "<";
+            return out << "'<'";
         }
         case TokenType::le: {
-            return out << "<=";
+            return out << "'<='";
         }
         case TokenType::max: {
             return out << "#max";
@@ -319,19 +319,19 @@ inline auto operator<<(std::ostream &out, TokenType token) -> std::ostream & {
             return out << "#min";
         }
         case TokenType::gt: {
-            return out << ">";
+            return out << "'>'";
         }
         case TokenType::ge: {
-            return out << ">=";
+            return out << "'>='";
         }
         case TokenType::eq: {
-            return out << "=";
+            return out << "'='";
         }
         case TokenType::ne: {
-            return out << "!=";
+            return out << "'!='";
         }
         case TokenType::wif: {
-            return out << "':-'";
+            return out << "':~'";
         }
         case TokenType::aspif: {
             return out << "asp";
