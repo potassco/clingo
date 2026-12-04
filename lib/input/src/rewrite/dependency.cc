@@ -98,10 +98,7 @@ class AddDepend {
     }
 
     void operator()(BdLitSetAggregate const &lit) const {
-        auto type = DependencyType::positive;
-        if (!reduct_is_monotone(lit.lhs(), AggregateFunction::count, lit.rhs())) {
-            type |= DependencyType::negative;
-        }
+        auto type = aggregate_type_(lit.sign(), reduct_is_monotone(lit.lhs(), AggregateFunction::count, lit.rhs()));
         for (auto const &elem : lit.elems()) {
             (*this)(elem.lit(), type);
             (*this)(elem.cond(), type);
@@ -109,10 +106,7 @@ class AddDepend {
     }
 
     void operator()(BdLitAggregate const &lit) const {
-        auto type = DependencyType::positive;
-        if (!reduct_is_monotone(lit.lhs(), lit.fun(), lit.rhs())) {
-            type |= DependencyType::negative;
-        }
+        auto type = aggregate_type_(lit.sign(), reduct_is_monotone(lit.lhs(), lit.fun(), lit.rhs()));
         for (auto const &elem : lit.elems()) {
             (*this)(elem.cond(), type);
         }
@@ -152,6 +146,17 @@ class AddDepend {
     }
 
   private:
+    //! The type of the dependencies on the elements of an aggregate.
+    //!
+    //! Like for simple literals, negated (monotone) aggregates only induce
+    //! negative dependencies.
+    static auto aggregate_type_(Sign sign, bool monotone) -> DependencyType {
+        if (!monotone) {
+            return DependencyType::positive | DependencyType::negative;
+        }
+        return sign == Sign::none ? DependencyType::positive : DependencyType::negative;
+    }
+
     size_t idx_;
     DependencyMap *map_;
     bool *normal_;
@@ -635,7 +640,7 @@ struct Node {
     size_t idx = 0;
     //! Whether the head of the statement is derived normally.
     //!
-    //! This is the case for normal rules but not for choices, externals, etc.
+    //! This is the case for normal rules but not for choices, disjunctions, etc.
     bool normal = true;
 };
 

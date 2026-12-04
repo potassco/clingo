@@ -154,6 +154,36 @@ TEST_CASE("dependency") {
         REQUIRE(comps[3][0].stms.size() == 2);
         REQUIRE(comps[3][0].type == ComponentType::positive);
     }
+    SECTION("analyze_aggregate") {
+        // types of the refined components (p = positive, s = single_pass)
+        auto check = [](std::initializer_list<std::string_view> prg) {
+            auto ph = ParseHelper{};
+            auto stms = std::vector<Stm>{};
+            for (auto const &stm : prg) {
+                stms.emplace_back(opt_value(ph.statement(stm)));
+            }
+            auto comps = analyze(ph.store(), stms, nullptr);
+            REQUIRE(comps.size() == 1);
+            auto res = std::vector<std::string>{};
+            for (auto const &comp : comps.front()) {
+                auto &type = res.emplace_back();
+                if (intersects(comp.type, ComponentType::positive)) {
+                    type.push_back('p');
+                }
+                if (intersects(comp.type, ComponentType::single_pass)) {
+                    type.push_back('s');
+                }
+            }
+            return res;
+        };
+        using V = std::vector<std::string>;
+        REQUIRE(check({"p(1) :- #count{X: p(X)} >= 1."}) == V{"p"});
+        REQUIRE(check({"p(1) :- not #count{X: p(X)} >= 1."}) == V{"s"});
+        REQUIRE(check({"p(1) :- not 1 <= {p(X)}."}) == V{"s"});
+        REQUIRE(check({"p(1) :- #count{X: p(X)} <= 1."}) == V{""});
+        REQUIRE(check({"a :- not #count{1: b} >= 1.", "b :- a."}) == V{"s", "ps"});
+        REQUIRE(check({"a :- not 1 <= {b}.", "b :- a."}) == V{"s", "ps"});
+    }
     SECTION("analyze_rename") {
         auto ph = ParseHelper{};
         std::vector<Stm> stms;
