@@ -472,9 +472,12 @@ class ComputeBounds {
 
     //! Compute bounds given a set of literals/body literals.
     //!
-    //! If the bounds are unsatisfiable, the literals are kept and the
-    //! (possibly empty) intervals are added. Simplification then removes the
-    //! literals.
+    //! If the inequalities are unsatisfiable, the literals are kept, `#false`
+    //! is added, and so are the (possibly empty) intervals, which still bind
+    //! variables when checking the safety of removed parts. Simplification
+    //! then removes the literals. Empty intervals alone would not suffice
+    //! because the conflict can stem from an inequality whose variables
+    //! cancel.
     template <class Span> auto compute_bounds(IESolver &slv, Location const &loc, Span const &lits) {
         auto res_lits = Util::ResultVec{lits};
         // NOTE: a local view helps the static analyzer to see that both loops below iterate the same elements
@@ -488,6 +491,10 @@ class ComputeBounds {
         // compute bounds
         auto satisfiable = slv.compute(ctx_->logger());
         unsatisfiable_ = unsatisfiable_ || !satisfiable;
+        if (!satisfiable) {
+            res_lits.keep_all();
+            res_lits.append(Lit{LitBool{loc, Sign::none, false}});
+        }
         auto const &dom = slv.domain();
         if (dom.empty()) {
             return res_lits;
@@ -498,9 +505,7 @@ class ComputeBounds {
         // NOTE: Adjusting relation literals assumes consistent bounds.
         BoundStateMap states;
         states.resize(dom.size());
-        if (!satisfiable) {
-            res_lits.keep_all();
-        } else {
+        if (satisfiable) {
             auto get_lit = [](auto const &lit) -> Lit const * {
                 if constexpr (std::is_same_v<typename Span::value_type, BdLit>) {
                     auto const *sblit = std::get_if<BdLitSimple>(&lit);

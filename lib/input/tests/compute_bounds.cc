@@ -38,8 +38,10 @@ TEST_CASE("compute_bounds") {
     REQUIRE(cb_stm("h :- X>=0; X+Y=6; -3*X+Y=2.") == "h :- X=1; X+Y=6; -3*X+Y=2; Y=5.");
     // inequalities whose variables cancel
     REQUIRE(cb_stm("h :- X=0..3; X>X.") == "#true.");
-    REQUIRE(cb_stm("h :- X=0..3; X>X.", false) == "h :- X=0..3; X>X; X=0..3.");
-    REQUIRE(cb_stm("h :- X=0..3; X+1>X+2.") == "h :- X=0..3; 1*X+1>1*X+2; X=0..3.");
+    REQUIRE(cb_stm("h :- X=0..3; X>X.", false) == "h :- X=0..3; X>X; #false; X=0..3.");
+    REQUIRE(cb_stm("h :- X=0..3; X+1>X+2.") == "#true.");
+    REQUIRE(cb_stm("h :- X+0=X+1.") == "#true.");
+    REQUIRE(cb_stm("h :- p(X): X+1<=X.") == "h.");
     REQUIRE(cb_stm("h :- X=0..3; X+1>=X.") == "h :- X=0..3; X+1>=X.");
     // bounds implied by intervals are not added
     REQUIRE(cb_stm("h :- X+1=1..3.") == "h :- X+1=1..3.");
@@ -57,8 +59,8 @@ TEST_CASE("compute_bounds") {
     REQUIRE(cb_stm("h :- X>=0; &count { X: X+Y=6, -3*X+Y=2 } >= 1.") ==
             "h :- X>=0; &count { X: X+Y=6, -3*X+Y=2, X=1, Y=5 } >= 1.");
     REQUIRE(cb_stm("h :- p(X): X>2, X<1.") == "h.");
-    REQUIRE(cb_stm("h :- p(X): X>2, X<1.", false) == "h :- p(X): X>2, X<1, X=3..0.");
-    REQUIRE(cb_stm("h :- X>2; X<1; p(X).", false) == "h :- X>2; X<1; p(X); X=3..0.");
+    REQUIRE(cb_stm("h :- p(X): X>2, X<1.", false) == "h :- p(X): X>2, X<1, #false, X=3..0.");
+    REQUIRE(cb_stm("h :- X>2; X<1; p(X).", false) == "h :- X>2; X<1; p(X); #false; X=3..0.");
     REQUIRE(cb_stm("h :- X>2; X<1; p(X).") == "#true.");
     REQUIRE(cb_stm("h :- not p(X): X>2, X<1.") == "h.");
 
