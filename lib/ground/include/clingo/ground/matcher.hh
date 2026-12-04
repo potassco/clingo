@@ -59,9 +59,10 @@ concept IsMatch = requires(Match const &m) {
 template <class Eval>
 concept IsEval = requires(Eval const &m) { m.eval(std::declval<EvalContext const &>()); };
 
+//! An offset indicating that no atom has been matched.
 static constexpr auto invalid_offset = std::numeric_limits<size_t>::max();
 
-//! A matcher that matches only provides one match.
+//! A matcher that provides at most one match.
 //!
 //! By default, it provides exactly one match. Its do_once method can be
 //! overridden to restrict matches further.
@@ -111,15 +112,14 @@ auto make_comp_matcher(std::vector<bool> const &bound, Term const &lhs, Relation
 //! The evaluated match is stored in the given reference.
 template <IsEval Expr> auto make_once_matcher(Expr const &expr, typename Expr::Key &target) -> UMatcher;
 
-//! Construct a matcher for facts.
+//! Construct a matcher for atoms that are not facts.
 //!
-//! A matcher for anything that is not a fact. The evaluated match is stored in
-//! the given reference.
-template <IsBase Base, IsMatch Match>
+//! The evaluated match is stored in the given reference.
 //!
 //! If pending is not null and the match supports Term::find(), symbols that
 //! do not exist yet are not constructed. Instead, pending is set and the
 //! symbol has to be constructed when it is needed.
+template <IsBase Base, IsMatch Match>
 auto make_non_fact_matcher(Base &base, Match const &match, typename Match::Key &target, bool *pending = nullptr)
     -> UMatcher;
 
@@ -365,12 +365,12 @@ template <IsBase Base> class HashIndex {
                         key_ =
                             static_cast<Symbol *>(mbr_->allocate(bound_vars.size() * sizeof(Symbol), alignof(Symbol)));
                     }
-                    auto *it = key_;
+                    auto *key_end = key_;
                     for (auto &var : bound_vars) {
-                        std::construct_at(it, *ass[var]);
-                        it = std::next(it);
+                        std::construct_at(key_end, *ass[var]);
+                        key_end = std::next(key_end);
                     }
-                    auto key_hash = Util::value_hash(std::span{key_, it});
+                    auto key_hash = Util::value_hash(std::span{key_, key_end});
                     auto [kt, ins] = index_.try_emplace(Key{key_, key_hash});
                     if (ins) {
                         key_ = nullptr;

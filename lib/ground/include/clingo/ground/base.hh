@@ -19,11 +19,6 @@ namespace CppClingo::Ground {
 //! @addtogroup ground_base
 //! @{
 
-//! A set of variables.
-using VariableSet = Util::ordered_set<size_t>;
-//! A vector of variables.
-using VariableVec = VariableSet::values_container_type;
-
 //! Enumeration to capture the state of an atom.
 // NOLINTNEXTLINE(performance-enum-size)
 enum class StateAtom : uint64_t {
@@ -67,15 +62,6 @@ enum class AtomUpdate : uint8_t {
 //! the prior.
 class GenerationCounts {
   public:
-    //! Update the generation counts.
-    //!
-    //! Calling with generation zero resets the counts. Calling with a
-    //! generation greater than the current generation adds all atoms from the
-    //! current all generation to the old generation.
-    //!
-    //! Calling the function multiple times for the same generation has no
-    //! effect.
-
     //! Get the index of the first atom in the given generation.
     [[nodiscard]] auto begin(MatcherType type) const -> size_t {
         if (type == MatcherType::new_atoms) {
@@ -102,8 +88,12 @@ class GenerationCounts {
 
     //! Update the current generations.
     //!
-    //! Generations should always increase. They can however be reset by
-    //! setting the generation to 0.
+    //! Calling with generation zero resets the counts and marks all atoms as
+    //! new. Calling with the successor of the current generation moves the
+    //! atoms of the all generation to the old generation and marks the atoms
+    //! added since as new. Calling with a larger generation marks all atoms as
+    //! old. Calling the function multiple times for the same generation has
+    //! no effect.
     void update(size_t generation, size_t size) {
         // initialize the domain
         // (all atoms are marked as new)
@@ -160,7 +150,7 @@ template <class KeyType, class BaseType> class BaseImpl {
     //! Get the index plus one of the last atom in the given generation.
     [[nodiscard]] auto end(MatcherType type) const -> size_t { return counts_.end(type); }
 
-    //! Check if the base contains the given atom with in the given generation.
+    //! Check if the base contains the given atom within the given generation.
     [[nodiscard]] auto contains(Key const &sym, MatcherType type) const -> std::optional<size_t> {
         if (auto idx = base().index(sym); counts_.contains(idx, type)) {
             return idx;
@@ -172,6 +162,10 @@ template <class KeyType, class BaseType> class BaseImpl {
     void update(size_t generation) { counts_.update(generation, base().size()); }
 
     //! Ensure that atoms are added to the given generation.
+    //!
+    //! Atoms added afterward are new for matchers initialized with the given
+    //! generation. This is for statements adding atoms for consumers
+    //! instantiated in the same generation.
     void ensure(size_t generation) { update(generation > 0 ? generation - 1 : 0); }
 
     //! Get the context of the base with the desired type.
@@ -211,16 +205,14 @@ template <class KeyType, class BaseType> class BaseImpl {
 //! and the state of atoms.
 //!
 //! An atom base can also store unknown atoms. For such atoms it is not yet
-//! know whether there will be a rule deriving them. The only purpose is to
-//! store them here is to associated them with a unique id.
+//! known whether there will be a rule deriving them. The only purpose of
+//! storing them here is to associate them with a unique id.
 class AtomBase : public BaseImpl<Symbol, AtomBase> {
   public:
     //! Map containing the atoms.
     using MapAtom = Util::ordered_map<Symbol, AtomInfo>;
 
-    //! Check if the base is domain.
-    //!
-    //! A base is domain if it contains facts only.
+    //! Check if the base contains facts only.
     [[nodiscard]] auto domain() const {
         for (auto n = derived_.size(); domain_offset_ < n; ++domain_offset_) {
             if (atoms_.nth(derived_[domain_offset_])->second.state != StateAtom::fact) {
@@ -302,9 +294,9 @@ class AtomBase : public BaseImpl<Symbol, AtomBase> {
     //! Returns the index of the first atom not previously shown.
     [[nodiscard]] auto mark_shown() -> size_t { return std::exchange(show_offset_, size()); }
 
-    //! Mark derived atoms as shown.
+    //! Mark derived atoms as negated.
     //!
-    //! Returns the index of the first atom not previously shown.
+    //! Returns the index of the first atom not previously negated.
     [[nodiscard]] auto mark_negated() -> size_t { return std::exchange(negate_offset_, size()); }
 
     //! Mark derived atoms as projected.
@@ -314,9 +306,9 @@ class AtomBase : public BaseImpl<Symbol, AtomBase> {
 
     //! Simplify the atom base.
     //!
-    //! Removes false atoms and marks facts based on the predicat.
+    //! Removes false atoms and marks facts based on the predicate.
     //!
-    //! @param pred a predicate  to obtain a truth value
+    //! @param pred a predicate to obtain a truth value
     //! @param rem the number of removed atoms
     //! @param fact the number of atoms that became facts
     template <class Pred> void simplify(Pred const &pred, size_t &rem, size_t &fact) {
@@ -405,9 +397,9 @@ class ProjectState {
     template <class Pred> void simplify(Pred &&pred, size_t &rem, size_t &fact) {
         // NOTE: we assume that either nothing has been imported at this point or
         // previously everything has been imported. The grounder ensures this
-        // property by calling filling any projected domains after grounding.
+        // property by filling all projected domains after grounding.
         // (This is necessary if a projected domain is not used in a grounding
-        // step; it ensures that the the counters in the projection state are
+        // step; it ensures that the counters in the projection state are
         // not messed up due to simplification.)
         assert(imported_ == 0 || imported_ >= base().size());
         imported_ = imported_ > 0 ? base().size() : 0;

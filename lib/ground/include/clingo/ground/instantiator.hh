@@ -53,9 +53,9 @@ class EvalContext : public InstantiationContext {
 
 //! Enumeration of matcher types.
 enum class MatcherType : uint8_t {
-    new_atoms, //! Indicates a matcher for freshly added atoms.
-    old_atoms, //! Indicates a matcher for previously added atoms.
-    all_atoms, //! Indicates a matcher for all atoms.
+    new_atoms, //!< Indicates a matcher for freshly added atoms.
+    old_atoms, //!< Indicates a matcher for previously added atoms.
+    all_atoms, //!< Indicates a matcher for all atoms.
 };
 
 //! Print a short indicator for the matcher type.
@@ -151,11 +151,11 @@ class Instantiator {
     Instantiator(InstanceCallback &icb, size_t vars, size_t n) : icb_{&icb}, stats_{profile_node_(icb)}, ass_{vars} {
         matchers_.reserve(n + 1);
     }
-    //! Prepare the instantiator for the first grounding step (with generation 0).
+    //! Prepare the instantiator for instantiation in the given generation.
     //!
-    //! This resets all involved domains.
+    //! Generation zero resets the generation counts of all involved domains.
     void init(InstantiationContext const &ctx, size_t gen);
-    //! Finalize the instantiator.
+    //! Add a matcher to the instantiator.
     //!
     //! The depend vector must point to matchers that bind relevant variables for the matcher.
     //! For example, if the given matcher depends on variables X and Y,
@@ -168,8 +168,8 @@ class Instantiator {
     void finalize(DependVec depends);
     //! Mark enqueued for instantiation.
     //!
-    //! This returns true if the instantiator was previously not enqueued.
-    //! The enqueued flag is rest when calling instantiate.
+    //! This returns true if the instantiator was already enqueued.
+    //! The enqueued flag is reset when calling instantiate.
     [[nodiscard]] auto enqueue() -> bool;
     //! Find all assignments for the added matchers.
     //!

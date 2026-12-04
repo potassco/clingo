@@ -10,7 +10,6 @@ class CmpMatcher : public OnceMatcher {
 
   private:
     auto do_once(EvalContext const &ctx) -> bool override {
-        // std::cerr << "doing a cmp match: " << *lhs_ << " " << cmp_ << " " << *rhs_ << "\n";
         auto lhs = lhs_->eval(ctx);
         if (!lhs) {
             return false;
@@ -60,9 +59,6 @@ class AssignMatcher : public OnceMatcher {
             ctx.ass()[var] = std::nullopt;
         }
         auto rhs = rhs_->eval(ctx);
-        // if (rhs) {
-        //     std::cerr << "matching: " << *lhs_ << " and " << *rhs << "\n";
-        // }
         return rhs && lhs_->match(ctx, *rhs);
     }
     void do_print(std::ostream &out) const override { out << *lhs_ << ":=" << *rhs_; }
