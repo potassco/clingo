@@ -89,8 +89,6 @@ class Logger {
     void print(MessageCode code, std::string_view msg);
     //! Set the log level.
     void set_level(LogLevel level);
-    //! Set the message limit.
-    void set_limit(size_t limit);
     //! Get a string representation of the message category.
     [[nodiscard]] auto message_prefix(MessageCode code) const -> std::string_view;
     //! Reset the logger to the constructed state.
@@ -98,7 +96,9 @@ class Logger {
     //! This keeps all settings but resets the error flag and message limit.
     void reset();
     //! Explicitly enable or disable coloring.
-    void enable_color(bool color) { color_ = color; };
+    //!
+    //! Messages reported via a callback are never colored.
+    void enable_color(bool color) { color_ = color && p_ == nullptr; };
 
   private:
     Printer p_;
@@ -172,10 +172,6 @@ inline void Logger::enable(MessageCode code, bool enabled) {
 
 inline void Logger::set_level(LogLevel level) {
     level_ = level;
-}
-
-inline void Logger::set_limit(size_t limit) {
-    cur_limit_ = limit;
 }
 
 inline void Logger::print(MessageCode code, std::string_view msg) {

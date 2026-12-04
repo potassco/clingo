@@ -191,6 +191,12 @@ class ClingoApp : public Clasp::Cli::ClaspAppBase {
         }
     }
 
+    void setup() override {
+        BaseType::setup();
+        // NOTE: color messages like clasp (see option --out-color)
+        ctl_->lib->log.enable_color(hasColoredMessages());
+    }
+
     auto onEvent(const Clasp::Event &ev) -> void override {
         BaseType::onEvent(ev);
         if (const auto *g = Clasp::event_cast<Control::Grounded>(ev); g != nullptr && !g->params.empty()) {
