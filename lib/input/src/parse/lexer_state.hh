@@ -197,6 +197,7 @@ inline auto LexerState::fill(size_t n, size_t padding) -> bool {
         marker_ = buffer_.data() + (marker_ - buffer);
         ctxmarker_ = buffer_.data() + (ctxmarker_ - buffer);
         limit_ = buffer_.data() + (limit_ - buffer);
+        buffer = buffer_.data();
     }
 
     auto read = static_cast<std::ptrdiff_t>(buffer_.size() - used - padding);

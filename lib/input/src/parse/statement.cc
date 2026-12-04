@@ -669,9 +669,10 @@ auto parse_guard_def(ParserState &state) -> std::optional<std::optional<TheoryRG
 
 //! The a theory atom definition.
 auto parse_atom_def(ParserState &state) -> std::optional<TheoryAtomDefinition> {
-    assert(state.token() == TokenType::amp);
     auto loc = state.loc();
-    state.consume();
+    if (!state.skip(TokenType::amp)) {
+        return std::nullopt;
+    }
     auto name = parse_id(state);
     if (!name || !state.skip(TokenType::slash)) {
         return std::nullopt;

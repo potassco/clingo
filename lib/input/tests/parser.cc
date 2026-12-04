@@ -40,6 +40,15 @@ TEST_CASE("parsev2") {
         REQUIRE(parse(R"("a\nb")") == R"("a\nb")");
         REQUIRE(parse("1'000") == "1000");
         REQUIRE(parse("12'345'678") == "12345678");
+        // operator precedence and associativity
+        REQUIRE(parse("1+2*3") == "7");
+        REQUIRE(parse("2*3+1") == "7");
+        REQUIRE(parse("1-2-3") == "-4");
+        REQUIRE(parse("2**3**2") == "512");
+        REQUIRE(parse("-2**2") == "-4");
+        REQUIRE(parse("7\\2*3") == "3");
+        REQUIRE(parse("f(1 2)") == "<failed>");
+        REQUIRE(parse("(1 2)") == "<failed>");
         // undefined operations are errors
         auto undefined = [&](char const *str) -> std::string {
             REQUIRE(parse(str) == "<failed>");
@@ -429,6 +438,10 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("not #true.") == " :- .");
         REQUIRE(parse("not not #true :- a.") == "not not #true :- a.");
 
+        // parts
+        REQUIRE(parse("#parts .") == "#parts . [default]");
+        REQUIRE(parse("#parts p(1), q. [override]") == "#parts p(1),q. [override]");
+
         // optimize
         REQUIRE(parse(":~ . [1]") == " :~ . [1]");
         REQUIRE(parse(":~ . [1@2]") == " :~ . [1@2]");
@@ -607,6 +620,40 @@ TEST_CASE("parsev2") {
         }
     }
 
+    SECTION("scan_stream_buffer") {
+        // inputs exceeding the lexer buffer are refilled and tokens longer than
+        // the buffer grow it; the result must match parsing from a string
+        auto prg = std::string{};
+        for (int i = 0; i < 3000; ++i) {
+            prg += "p(" + std::to_string(i) + ",\"" + std::string(i % 37, 'x') + "\").\n";
+            if (i % 700 == 0) {
+                prg += "%*" + std::string(9000, 'c') + "\n*%\n";
+                prg += "q(\"" + std::string(20000, 'y') + "\", f\"{X}" + std::string(5000, 'z') + "\") :- r(X).\n";
+            }
+        }
+        auto scan_all = [&] {
+            auto res = std::vector<std::string>{};
+            while (true) {
+                auto [stm, ok] = parser.scan();
+                REQUIRE(ok);
+                if (!stm) {
+                    break;
+                }
+                auto out = std::ostringstream{};
+                out << std::visit([](auto const &x) { return x.loc(); }, *stm) << ": " << *stm;
+                res.emplace_back(out.str());
+            }
+            return res;
+        };
+        parser.init(prg, store->string_ref("<input>"));
+        auto expected = scan_all();
+        std::istringstream in{prg};
+        parser.init(in, store->string_ref("<input>"));
+        auto stms = scan_all();
+        REQUIRE(expected.size() == 3000 + (2 * 5));
+        REQUIRE(stms == expected);
+    }
+
     SECTION("scan_block_comments") {
         std::istringstream in{"a. %* % *%\n *% b. %* %* *%"};
         parser.init(in, store->string_ref("<input>"));
@@ -642,6 +689,14 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("f($)") == "<input>:1:3-4: error: unexpected `$`");
         REQUIRE(parse(R"(f"a\q{X}")") == "<input>:1:3-4: error: invalid format string");
         REQUIRE(parse(R"(f"{X:q}")") == "<input>:1:5-6: error: invalid format specification");
+        {
+            log.reset();
+            messages.clear();
+            parser.init(std::string_view{"f(\0)", 4}, store->string_ref("<input>"));
+            parser.parse_term();
+            REQUIRE(messages.size() == 1);
+            REQUIRE(messages.back().second == "<input>:1:3-4: error: unexpected null byte");
+        }
     }
 
     SECTION("statement_errors") {
@@ -662,6 +717,9 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("a :- b c.") == "<input>:1:8-9: error: expected one of ',' ';' '.' but got <identifier>");
         REQUIRE(parse("#show a/1. [x]") ==
                 "<input>:1:13-14: error: expected one of 'true' 'false' but got <identifier>");
+        // theory definitions
+        REQUIRE(parse("#theory t { ) }.") == "<input>:1:13-14: error: expected one of '&' but got ')'");
+        REQUIRE(parse("#theory t { s { }; q }.") == "<input>:1:22-23: error: expected one of '{' but got '}'");
         // errors in theory atoms do not cascade
         REQUIRE(parse("&a { [x y] }.") == "<input>:1:9-10: error: expected one of ',' ']' but got <identifier>");
         REQUIRE(parse("&a { {x y} }.") == "<input>:1:9-10: error: expected one of ',' '}' but got <identifier>");
