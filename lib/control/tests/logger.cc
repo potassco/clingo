@@ -45,6 +45,9 @@ TEST_CASE("logger_test") {
         REQUIRE(ground("p(()). q(-X) :- p(X).") == V{"<string>:1:11-12: info: number or function expected (got ())"});
         REQUIRE(ground("p(a). q(~X) :- p(X).") == V{"<string>:1:10-11: info: number expected (got a)"});
         REQUIRE(ground("p(a). q(X+1) :- p(X).") == V{"<string>:1:9-10: info: number expected (got a)"});
+        // interval bounds must be numbers
+        REQUIRE(ground("d(a). p(X) :- d(Y), X=1..Y.") == V{"<string>:1:26-27: info: number expected (got a)"});
+        REQUIRE(ground("d(a). p :- d(Y), 2=Y..3.") == V{"<string>:1:20-21: info: number expected (got a)"});
         // matching a term against a symbol it cannot evaluate to is no undefined operation
         REQUIRE(ground(R"(p("s"). p(a). q(X) :- p(-X).)").empty());
         REQUIRE(ground(R"(p(2). q :- p(X), -X="s".)").empty());

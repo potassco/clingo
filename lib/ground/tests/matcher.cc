@@ -88,7 +88,9 @@ TEST_CASE("ground_matcher") {
         auto lhs = std::make_unique<TermVariable>(0);
         auto lower = std::make_unique<TermVariable>(1);
         auto upper = std::make_unique<TermSymbol>(CppClingo::SymbolStore::num_ref(3));
-        auto matcher = make_interval_matcher(bound, *lhs, *lower, *upper);
+        auto loc = Location{Position{StaticString{}, 1, 1}, Position{StaticString{}, 1, 2}};
+        auto logged = false;
+        auto matcher = make_interval_matcher(bound, *lhs, *lower, *upper, loc, loc, logged);
         matcher->match(ctx);
         REQUIRE(matcher->next(ctx));
         REQUIRE(ass[0] == store->num_ref(1));

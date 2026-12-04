@@ -70,16 +70,22 @@ class AssignMatcher : public OnceMatcher {
 
 class IntervalMatcher : public Matcher {
   public:
-    IntervalMatcher(Term const &lhs, Term const &lower, Term const &upper, VariableVec free)
-        : lhs_{&lhs}, lower_{&lower}, upper_{&upper}, free_{std::move(free)} {}
+    IntervalMatcher(Term const &lhs, Term const &lower, Term const &upper, Location const &loc_lower,
+                    Location const &loc_upper, bool &logged, VariableVec free)
+        : lhs_{&lhs}, lower_{&lower}, upper_{&upper}, loc_lower_{&loc_lower}, loc_upper_{&loc_upper}, logged_{&logged},
+          free_{std::move(free)} {}
 
   private:
     void do_init([[maybe_unused]] InstantiationContext const &ctx, [[maybe_unused]] size_t gen) override {}
     void do_match(EvalContext const &ctx) override {
         val_current_ = 1;
         val_upper_ = 0;
+        auto number = [&](Symbol const &val, Location const &loc) {
+            return val.type() == SymbolType::number || expect(ctx, loc, *logged_, "number expected (got ", val, ")");
+        };
+        // NOTE: failing terms have already been reported
         if (auto lower = lower_->eval(ctx), upper = upper_->eval(ctx);
-            lower && upper && lower->type() == SymbolType::number && upper->type() == SymbolType::number) {
+            lower && upper && number(*lower, *loc_lower_) && number(*upper, *loc_upper_)) {
             if (!free_.empty()) {
                 val_current_ = lower->num();
                 val_upper_ = upper->num();
@@ -111,6 +117,9 @@ class IntervalMatcher : public Matcher {
     Term const *lhs_;
     Term const *lower_;
     Term const *upper_;
+    Location const *loc_lower_;
+    Location const *loc_upper_;
+    bool *logged_;
     VariableVec free_;
     Number val_current_ = 0;
     Number val_upper_ = 0;
@@ -122,12 +131,12 @@ auto make_once_matcher() -> UMatcher {
     return std::make_unique<OnceMatcher>();
 }
 
-auto make_interval_matcher(std::vector<bool> const &bound, Term const &lhs, Term const &lower, Term const &upper)
-    -> UMatcher {
+auto make_interval_matcher(std::vector<bool> const &bound, Term const &lhs, Term const &lower, Term const &upper,
+                           Location const &loc_lower, Location const &loc_upper, bool &logged) -> UMatcher {
     VariableSet vars;
     lhs.vars(vars, true);
     erase_if(vars, [&bound](auto const &var) { return bound[var]; });
-    return std::make_unique<IntervalMatcher>(lhs, lower, upper, vars.release());
+    return std::make_unique<IntervalMatcher>(lhs, lower, upper, loc_lower, loc_upper, logged, vars.release());
 }
 
 auto make_comp_matcher(std::vector<bool> const &bound, Term const &lhs, Relation rel, Term const &rhs) -> UMatcher {

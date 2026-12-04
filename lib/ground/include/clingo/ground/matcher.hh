@@ -97,9 +97,10 @@ auto make_once_matcher() -> UMatcher;
 //! Construct an interval matcher.
 //!
 //! It matches [lhs] with all values from the interval [lower, upper]. All
-//! variables in lower and upper must be bound.
-auto make_interval_matcher(std::vector<bool> const &bound, Term const &lhs, Term const &lower, Term const &upper)
-    -> UMatcher;
+//! variables in lower and upper must be bound. Bounds that are not numbers
+//! are reported once at the given locations using the logged flag.
+auto make_interval_matcher(std::vector<bool> const &bound, Term const &lhs, Term const &lower, Term const &upper,
+                           Location const &loc_lower, Location const &loc_upper, bool &logged) -> UMatcher;
 
 //! Construct a matcher for comparisons.
 //!

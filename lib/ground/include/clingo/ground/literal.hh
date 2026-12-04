@@ -185,8 +185,12 @@ class LitExternal : public Lit {
 class LitInterval : public Lit {
   public:
     //! Construct the literal.
-    LitInterval(UTerm lhs, UTerm lower, UTerm upper)
-        : lhs_{std::move(lhs)}, lower_{std::move(lower)}, upper_{std::move(upper)} {}
+    //!
+    //! The locations of the bounds are used to report bounds that are not
+    //! numbers.
+    LitInterval(UTerm lhs, UTerm lower, UTerm upper, Location loc_lower, Location loc_upper)
+        : lhs_{std::move(lhs)}, lower_{std::move(lower)}, upper_{std::move(upper)}, loc_lower_{loc_lower},
+          loc_upper_{loc_upper} {}
 
   private:
     void do_vars(VariableSet &vars, VarSelectMode mode) const override;
@@ -211,6 +215,9 @@ class LitInterval : public Lit {
     UTerm lhs_;
     UTerm lower_;
     UTerm upper_;
+    Location loc_lower_;
+    Location loc_upper_;
+    bool logged_ = false;
 };
 
 //! Marker for stratified literals.

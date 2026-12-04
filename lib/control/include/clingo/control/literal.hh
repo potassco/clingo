@@ -42,7 +42,8 @@ template <class F, bool stratify = false> class BuilderLit {
             auto const &rng = std::get<Input::TermBinary>(lit.rhs().front().second);
             auto lower = build_term(ctx_->var_map(), *rng.lhs());
             auto upper = build_term(ctx_->var_map(), *rng.rhs());
-            cb_(std::make_unique<Ground::LitInterval>(std::move(lhs), std::move(lower), std::move(upper)));
+            cb_(std::make_unique<Ground::LitInterval>(std::move(lhs), std::move(lower), std::move(upper),
+                                                      location(*rng.lhs()), location(*rng.rhs())));
         } else if (Input::is_external(lit.rhs().front().second)) {
             if (ctx_->context() == nullptr) {
                 CLINGO_REPORT_LOC(ctx_->logger(), error, lit.loc()) << "script context unavailable";
