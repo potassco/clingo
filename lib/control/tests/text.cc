@@ -754,14 +754,14 @@ TEST_CASE("grounder_text") {
             REQUIRE(grd.ground(params) == GroundResult::ok);
             REQUIRE(buf.view() == "{ a(1) }.\n"
                                   "{ a(2) }.\n"
-                                  "#external et(1). [true]\n"
-                                  "#external et(2). [true]\n"
-                                  "#external ef(1). [false]\n"
-                                  "#external ef(2). [false]\n"
-                                  "#external ec(1). [free]\n"
-                                  "#external ec(2). [free]\n"
-                                  "#external en(1). [false]\n"
-                                  "#external en(2). [false]\n"
+                                  "#external et(1): a(1). [true]\n"
+                                  "#external et(2): a(2). [true]\n"
+                                  "#external ef(1): a(1). [false]\n"
+                                  "#external ef(2): a(2). [false]\n"
+                                  "#external ec(1): a(1). [free]\n"
+                                  "#external ec(2): a(2). [free]\n"
+                                  "#external en(1): a(1). [false]\n"
+                                  "#external en(2): a(2). [false]\n"
                                   "#show.\n");
         }
         SECTION("show") {
@@ -839,8 +839,8 @@ TEST_CASE("grounder_text") {
                                   "{ q(3) }.\n"
                                   "{ q(4) }.\n"
                                   "#project a.\n"
-                                  "#project p(2).\n"
-                                  "#project p(3).\n"
+                                  "#project p(2): q(2).\n"
+                                  "#project p(3): q(3).\n"
                                   "#show.\n");
         }
         SECTION("simple_aggr") {

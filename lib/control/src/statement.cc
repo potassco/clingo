@@ -231,7 +231,7 @@ class BuilderStm {
         auto [atom, base, indices] = ctx_->simple_lit(stm.atom());
         auto type = build_term_(stm.type());
         ctx_->gcomp().add(std::make_unique<Ground::StmExternal>(
-            std::move(atom), base, std::move(indices), std::move(ctx_->body()),
+            stm.loc(), std::move(atom), base, std::move(indices), std::move(ctx_->body()),
             type ? std::make_optional<std::pair<Location, Ground::UTerm>>(location(*stm.type()), *std::move(type))
                  : std::nullopt,
             node));
@@ -249,7 +249,8 @@ class BuilderStm {
         auto atom = build_term_(stm.atom());
         // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
         auto &base = ctx_->add_base(*signature(stm.atom()));
-        ctx_->gcomp().add(std::make_unique<Ground::StmProject>(std::move(atom), base, std::move(ctx_->body()), node));
+        ctx_->gcomp().add(
+            std::make_unique<Ground::StmProject>(stm.loc(), std::move(atom), base, std::move(ctx_->body()), node));
     }
 
   private:

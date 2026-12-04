@@ -98,6 +98,25 @@ class AssignmentAnalyzer {
     size_t last_ = 0;
 };
 
+//! Output the condition of a directive and report once if it is not a fact.
+//!
+//! Directives cannot be conditional, so their conditions are treated as true.
+void output_condition(EvalContext const &ctx, ULitVec const &body, Location const &loc, bool &logged,
+                      char const *name) {
+    auto &out = ctx.out().body();
+    auto fact = true;
+    for (auto const &lit : body) {
+        if (lit->output(ctx, out)) {
+            fact = false;
+        }
+    }
+    if (!fact && !logged && ctx.log().check(MessageCode::info)) {
+        logged = true;
+        CLINGO_REPORT_LOC(ctx.log(), info, loc)
+            << "condition is not a fact:\n  the condition of the " << name << " directive is treated as true";
+    }
+}
+
 } // namespace
 
 void Linearizer::start(Queue &queue) {
@@ -462,6 +481,7 @@ void StmExternal::do_init(size_t gen) {
 }
 
 auto StmExternal::do_report(EvalContext const &ctx) -> bool {
+    output_condition(ctx, body_, loc_, logged_, "#external");
     auto it = base_->add(res_atom_, StateAtom::derived, [&ctx] { return ctx.out().uid(); }).first;
     ctx.out().external(res_atom_, it.value().id, res_type_);
     return true;
@@ -980,6 +1000,7 @@ void StmProject::do_init([[maybe_unused]] size_t gen) {
 }
 
 auto StmProject::do_report(EvalContext const &ctx) -> bool {
+    output_condition(ctx, body_, loc_, logged_, "#project");
     auto atom = base_->nth(offset_);
     ctx.out().project(atom.key(), atom.value().id);
     return true;

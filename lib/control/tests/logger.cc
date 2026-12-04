@@ -50,6 +50,18 @@ TEST_CASE("logger_test") {
                 V{"<string>:1:9-25: info: operation undefined:\n  f\"<{a:d}|{a}>{{\""});
         REQUIRE(ground(R"(p(a). q(f"{X+1}") :- p(X).)") == V{"<string>:1:12-13: info: number expected (got a)"});
     }
+    SECTION("directive condition") {
+        // conditions of directives are treated as true, which is reported once per statement
+        REQUIRE(ground("{b(1..2)}. #project c(X): b(X). {c(1..2)}.") ==
+                V{"<string>:1:12-32: info: condition is not a fact:\n  the condition of the #project directive is "
+                  "treated as "
+                  "true"});
+        REQUIRE(
+            ground("{b(1..2)}. #external c(X): b(X).") ==
+            V{"<string>:1:12-21: info: condition is not a fact:\n  the condition of the #external directive is treated "
+              "as true"});
+        REQUIRE(ground("b(1..2). #project c(X): b(X). {c(1..2)}. #external d(X): b(X).").empty());
+    }
     SECTION("external") {
         // undefined functions are reported once per literal
         class Callback : public Ground::ScriptCallback {

@@ -134,9 +134,9 @@ class StmRule : public Stm {
 class StmExternal : public Stm {
   public:
     //! Construct the statement.
-    StmExternal(Ground::UTerm atom, AtomBase &base, std::vector<size_t> indices, ULitVec body,
+    StmExternal(Location loc, Ground::UTerm atom, AtomBase &base, std::vector<size_t> indices, ULitVec body,
                 std::optional<std::pair<Location, UTerm>> type, ProfileNodeInternal *node)
-        : type_{std::move(type)}, atom_{std::move(atom)}, base_{&base}, indices_{std::move(indices)},
+        : loc_{loc}, type_{std::move(type)}, atom_{std::move(atom)}, base_{&base}, indices_{std::move(indices)},
           body_{std::move(body)}, node_{node} {
         init_();
     }
@@ -158,6 +158,7 @@ class StmExternal : public Stm {
     [[nodiscard]] auto do_is_important([[maybe_unused]] size_t index) const -> bool override { return false; }
     [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return node_; }
 
+    Location loc_;
     std::optional<std::pair<Location, UTerm>> type_;
     //! The head of the rule.
     //!
@@ -173,6 +174,7 @@ class StmExternal : public Stm {
     Symbol res_atom_ = SymbolStore::sup();
     ProfileNodeInternal *node_;
     ExternalType res_type_ = ExternalType::free;
+    bool logged_ = false;
 };
 
 //! A statement capturing weak constraints.
@@ -324,8 +326,8 @@ class StmShow : public Stm {
 class StmProject : public Stm {
   public:
     //! Construct the statement.
-    StmProject(UTerm atom, AtomBase &base, ULitVec body, ProfileNodeInternal *node)
-        : atom_{std::move(atom)}, base_{&base}, body_{std::move(body)}, node_{node} {
+    StmProject(Location loc, UTerm atom, AtomBase &base, ULitVec body, ProfileNodeInternal *node)
+        : loc_{loc}, atom_{std::move(atom)}, base_{&base}, body_{std::move(body)}, node_{node} {
         init_();
     }
 
@@ -345,11 +347,13 @@ class StmProject : public Stm {
     [[nodiscard]] auto do_is_important([[maybe_unused]] size_t index) const -> bool override { return false; }
     [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return node_; }
 
+    Location loc_;
     UTerm atom_;
     AtomBase *base_;
     ULitVec body_;
     ProfileNodeInternal *node_;
     size_t offset_ = 0;
+    bool logged_ = false;
 };
 
 //! @}

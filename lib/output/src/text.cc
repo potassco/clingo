@@ -234,15 +234,35 @@ class OutputText : public OutputStm, OutputTheory {
         }
     }
 
-    void do_external(Symbol atom, [[maybe_unused]] size_t uid, ExternalType type) override {
-        *out_ << "#external " << atom << ". [" << type << "]\n";
-        out_->endl();
+    //! Output an external or projection directive with its condition.
+    void directive_(char const *name, Symbol atom, std::optional<ExternalType> type) {
+        auto end = [type](auto &out) {
+            out << ".";
+            if (type) {
+                out << " [" << *type << "]";
+            }
+            out << "\n";
+        };
+        if (!body_.delayed()) {
+            *out_ << name << atom;
+            if (!body_.empty()) {
+                *out_ << ": " << body_.end();
+            }
+            end(*out_);
+            out_->endl();
+        } else {
+            end(body_.buf());
+            body_.delay();
+            body_.buf() << name << atom << ": ";
+            body_.prepend();
+        }
     }
 
-    void do_project(Symbol atom, [[maybe_unused]] size_t uid) override {
-        *out_ << "#project " << atom << ".\n";
-        out_->endl();
+    void do_external(Symbol atom, [[maybe_unused]] size_t uid, ExternalType type) override {
+        directive_("#external ", atom, type);
     }
+
+    void do_project(Symbol atom, [[maybe_unused]] size_t uid) override { directive_("#project ", atom, std::nullopt); }
 
     auto do_aggr_rule(std::optional<size_t> uid) -> size_t override { return body_.delay_head(uid, " :- "); }
 
