@@ -547,9 +547,14 @@ class ParserState {
     //! The function removes quotes from str tokens.
     auto str() -> String {
         if (token() == TokenType::str || token() == TokenType::str_include) {
-            auto view = this->view();
-            auto &buf = this->buf(view.size() - 2);
-            Util::unquote(view.substr(1, view.size() - 2), std::back_inserter(buf));
+            auto view = this->view().substr(1);
+            view.remove_suffix(1);
+            // strings without escapes need no unquoting
+            if (view.find('\\') == std::string_view::npos) {
+                return store().string_ref(view);
+            }
+            auto &buf = this->buf(view.size());
+            Util::unquote(view, std::back_inserter(buf));
             return store().string_ref(std::string_view{buf.begin(), buf.end()});
         }
         return store().string_ref(view());
@@ -569,6 +574,10 @@ class ParserState {
         }
         if (base != Base::dec) {
             view = view.substr(2);
+        }
+        // numbers without digit separators can be converted directly
+        if (view.find('\'') == std::string_view::npos) {
+            return Number{view, base};
         }
         auto &buf = this->buf(view.size());
         std::ranges::copy_if(view, std::back_inserter(buf), [](char c) { return c != '\''; });
