@@ -52,12 +52,29 @@ auto cont_literal(ParserState &state, Position pos, Sign sign, Term term, Relati
     return Lit{std::in_place_type<LitComparison>, Location{pos, end}, sign, std::move(term), std::move(guards)};
 }
 
+namespace {
+
+//! Check if the given term is a parenthesized term or its classical negation.
+auto is_paren(ParserState &state, Term const &term) -> bool {
+    auto const &paren = state.paren();
+    if (!paren) {
+        return false;
+    }
+    if (auto const *un = std::get_if<TermUnary>(&term); un != nullptr && un->op() == UnaryOperator::minus) {
+        return location(*un->rhs()) == *paren;
+    }
+    return location(term) == *paren;
+}
+
+} // namespace
+
 auto cont_literal(ParserState &state, Position pos, Sign sign, Term term) -> std::optional<Lit> {
     if (auto rel = check_relation(state.token())) {
         state.consume();
         return cont_literal(state, pos, sign, std::move(term), *rel);
     }
-    if (is_atom(term)) {
+    // NOTE: like in clingo 5, atoms must not be enclosed in parentheses
+    if (is_atom(term) && !is_paren(state, term)) {
         auto end = location(term).end();
         return Lit{std::in_place_type<LitSymbolic>, Location{pos, end}, sign, std::move(term)};
     }

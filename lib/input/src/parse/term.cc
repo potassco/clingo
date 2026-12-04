@@ -345,6 +345,9 @@ void finish_tup(ParserState &state) {
     assert(state.token() == TokenType::rpar);
     auto tup = state.pop_value<Tup>();
     auto loc = Location{Position{state.file(), tup.line, tup.column}, state.cursor_pos()};
+    if (tup.term && tup.tup.size() == 1 && tup.args.empty()) {
+        state.paren() = loc;
+    }
     if (auto sym = fold_tup(state, tup)) {
         state.push_value<Term>(std::in_place_type<TermSymbol>, loc, *sym);
     } else {
@@ -391,6 +394,8 @@ auto cont_tup_args(ParserState &state, bool arg) -> bool {
                     return true;
                 }
                 if (state.token() != TokenType::sem) {
+                    // NOTE: the production is still a term after a leading projection
+                    state.replace(Prod::tup);
                     state.push(Prod::term);
                     return true;
                 }
@@ -747,6 +752,7 @@ auto check_term(TokenType token) -> bool {
 
 auto parse_term(ParserState &state) -> std::optional<Term> {
     state.init(Prod::term);
+    state.paren().reset();
 
     while (!state.empty()) {
         switch (state.top()) {

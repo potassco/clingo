@@ -416,6 +416,15 @@ TEST_CASE("parsev2") {
         REQUIRE(parse(":- #count{ a; : }.") == " :- #count { a; : }.");
         // format strings can start literals
         REQUIRE(parse(R"(:- f"{X}" = Y.)") == R"( :- f"{X}"=Y.)");
+        // atoms must not be parenthesized (like in clingo 5)
+        REQUIRE(parse("(g).") == "<failed>");
+        REQUIRE(parse("-(g).") == "<failed>");
+        REQUIRE(parse("a :- ((g)).") == "<failed>");
+        REQUIRE(parse("(p(X)) :- q(X).") == "<failed>");
+        REQUIRE(parse("f((g)) :- (g) < 1.") == "f(g) :- g<1.");
+        // projections in tuples
+        REQUIRE(parse("a :- p((*,1)).") == "a :- p((*,1)).");
+        REQUIRE(parse("a :- p((*,*;1,*)).") == "a :- p((*,*;1,*)).");
         // signed Boolean literals in heads
         REQUIRE(parse("not #true.") == " :- .");
         REQUIRE(parse("not not #true :- a.") == "not not #true :- a.");

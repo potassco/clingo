@@ -707,6 +707,12 @@ class ParserState {
     //! because it makes terms like `a()` or `(a)` indistinguishable from `a`.
     auto fold() -> bool & { return fold_; }
 
+    //! The location of the last parsed term enclosed in parentheses.
+    //!
+    //! Used to reject parenthesized atoms like `(a)`, which folding would
+    //! otherwise turn into plain atoms.
+    auto paren() -> std::optional<Location> & { return paren_; }
+
     //! Scratch vectors for function arguments.
     auto scratch_args() -> ScratchPool<Argument> & { return scratch_args_; }
 
@@ -1008,6 +1014,7 @@ class ParserState {
     std::vector<Value> values_;
     ScratchPool<Argument> scratch_args_;
     bool fold_ = true;
+    std::optional<Location> paren_;
     ScratchPool<ArgumentTuple> scratch_pools_;
     ScratchPool<Symbol> scratch_syms_;
     ScratchPool<TupleElement> scratch_elems_;
