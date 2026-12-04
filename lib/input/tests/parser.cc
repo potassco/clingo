@@ -36,6 +36,20 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("(1,2)") == "(1,2)");
         REQUIRE(parse("(1,2,3)") == "(1,2,3)");
         REQUIRE(parse("(1+2)") == "3");
+        REQUIRE(parse(R"("a")") == R"("a")");
+        REQUIRE(parse(R"("a\nb")") == R"("a\nb")");
+        REQUIRE(parse("1'000") == "1000");
+        REQUIRE(parse("12'345'678") == "12345678");
+        // undefined operations are errors
+        auto undefined = [&](char const *str) -> std::string {
+            REQUIRE(parse(str) == "<failed>");
+            REQUIRE(messages.size() == 1);
+            return messages.back().second;
+        };
+        REQUIRE(undefined("1/0") == "<input>:1:1-4: error: operation undefined:\n  1/0");
+        REQUIRE(undefined("2*-a") == "<input>:1:1-5: error: operation undefined:\n  2*(-a)");
+        REQUIRE(undefined("-(1,2)") == "<input>:1:1-7: error: operation undefined:\n  -(1,2)");
+        REQUIRE(undefined("f(|x|)") == "<input>:1:1-6: error: operation undefined:\n  |x|");
     }
     SECTION("const_def") {
         auto parse = [&](char const *str) -> std::string {
@@ -625,6 +639,11 @@ TEST_CASE("parsev2") {
                 "<input>:1:16-17: error: expected one of 'default' 'override' but got <identifier>");
         REQUIRE(parse("#show a/1. [x]") ==
                 "<input>:1:13-14: error: expected one of 'true' 'false' but got <identifier>");
+        // errors in theory atoms do not cascade
+        REQUIRE(parse("&a { [x y] }.") == "<input>:1:9-10: error: expected one of ',' ']' but got <identifier>");
+        REQUIRE(parse("&a { {x y} }.") == "<input>:1:9-10: error: expected one of ',' '}' but got <identifier>");
+        REQUIRE(parse("&a { x y }.") == "<input>:1:8-9: error: expected one of ',' ':' ';' '}' but got <identifier>");
+        REQUIRE(parse(R"(&a { "\u{110000}" }.)") == "<input>:1:6-18: error: invalid unicode escape in string");
     }
 
     SECTION("fstring_locations") {

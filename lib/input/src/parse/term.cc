@@ -1,3 +1,4 @@
+#include <clingo/input/print.hh>
 #include <clingo/input/rewrite/evaluate.hh>
 
 #include "parser_state.hh"
@@ -284,8 +285,7 @@ auto cont_abs_args(ParserState &state) -> bool {
         cont_expr(state);
         return true;
     }
-    if (state.token() == TokenType::sem) {
-        state.consume();
+    if (state.branch(TokenType::sem)) {
         state.push(Prod::term);
         return true;
     }
@@ -894,10 +894,30 @@ auto parse_term(ParserState &state) -> std::optional<Term> {
     return ret;
 }
 
-namespace {} // namespace
+namespace {
+
+//! Report an operation whose value is undefined while parsing a symbol.
+//!
+//! The location spans from the given position to the current token.
+auto report_undefined(ParserState &state, Position begin, auto const &print) -> std::nullopt_t {
+    if (state.log().check(MessageCode::error)) {
+        auto rep = Report{state.log(), MessageCode::error, Location{begin, state.token_pos()}};
+        rep.out() << "operation undefined:\n  ";
+        print(rep.out());
+    }
+    return std::nullopt;
+}
+
+//! Get the opening and closing parenthesis to print the operand of an operation.
+auto parens(Symbol sym) -> std::pair<char const *, char const *> {
+    return sym.has_sign() ? std::pair{"(", ")"} : std::pair{"", ""};
+}
+
+} // namespace
 
 auto parse_symbol(ParserState &state) -> std::optional<SharedSymbol> {
     state.init(Prod::term);
+    auto begin = state.token_pos();
 
     while (!state.empty()) {
         switch (state.top()) {
@@ -912,22 +932,30 @@ auto parse_symbol(ParserState &state) -> std::optional<SharedSymbol> {
             case Prod::bxor: {
                 auto rhs = state.pop_value<Symbol>();
                 auto lhs = state.pop_value<Symbol>();
-                if (auto res = evaluate(state.store(), lhs, map_binop(state.top()), rhs)) {
+                auto op = map_binop(state.top());
+                if (auto res = evaluate(state.store(), lhs, op, rhs)) {
                     state.push_value<Symbol>(*res);
                     cont_sym_expr(state);
                     continue;
                 }
-                return std::nullopt;
+                return report_undefined(state, begin, [&](std::ostream &out) {
+                    auto [lp, rp] = parens(rhs);
+                    out << lhs << op << lp << rhs << rp;
+                });
             }
             case Prod::uminus:
             case Prod::bneg: {
                 auto rhs = state.pop_value<Symbol>();
-                if (auto res = evaluate(state.store(), map_unop(state.top()), rhs)) {
+                auto op = map_unop(state.top());
+                if (auto res = evaluate(state.store(), op, rhs)) {
                     state.push_value<Symbol>(*res);
                     cont_sym_expr(state);
                     continue;
                 }
-                return std::nullopt;
+                return report_undefined(state, begin, [&](std::ostream &out) {
+                    auto [lp, rp] = parens(rhs);
+                    out << op << lp << rhs << rp;
+                });
             }
             case Prod::term: {
                 switch (state.token()) {
@@ -987,18 +1015,18 @@ auto parse_symbol(ParserState &state) -> std::optional<SharedSymbol> {
                 }
             }
             case Prod::abs: {
-                if (state.expect(TokenType::bar)) {
-                    auto sym = state.pop_value<Symbol>();
-                    if (sym.type() == SymbolType::number) {
-                        state.push_value<Symbol>(state.store().num_ref(abs(sym.num())));
-                        state.consume();
-                        cont_sym_expr(state);
-                        continue;
-                    }
-                    CLINGO_REPORT(state.log(), info_operation_undefined) << "operation undefined:\n"
-                                                                         << "  |" << sym << "|\n";
+                if (!state.expect(TokenType::bar)) {
+                    return std::nullopt;
                 }
-                return std::nullopt;
+                auto sym = state.pop_value<Symbol>();
+                if (sym.type() != SymbolType::number) {
+                    state.consume();
+                    return report_undefined(state, begin, [&](std::ostream &out) { out << "|" << sym << "|"; });
+                }
+                state.push_value<Symbol>(state.store().num_ref(abs(sym.num())));
+                state.consume();
+                cont_sym_expr(state);
+                continue;
             }
             case Prod::tup: {
                 if (!cont_sym_tup_args(state, true)) {
@@ -1027,8 +1055,7 @@ auto parse_const_def(ParserState &state) -> std::optional<std::pair<SharedString
     if (state.expect(TokenType::id)) {
         auto name = state.str();
         state.consume();
-        if (state.expect(TokenType::eq)) {
-            state.consume();
+        if (state.skip(TokenType::eq)) {
             if (auto value = parse_symbol(state)) {
                 return std::make_pair(SharedString{name}, *value);
             }

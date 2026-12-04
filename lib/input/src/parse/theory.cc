@@ -47,22 +47,21 @@ auto cont_seq(ParserState &state, StringVec ops, TheoryTermTupleType type, Token
     auto pos = state.token_pos();
     state.consume();
     // handle trailing comma
-    if (type == TheoryTermTupleType::tuple && state.token() == TokenType::comma) {
-        state.consume();
-        if (state.token() != close) {
+    if ((type == TheoryTermTupleType::tuple && state.branch(TokenType::comma)) && (state.token() != close)) 
+        {
             return state.expected(close);
         }
-    }
+    
     // handle empty tuple
     if (state.token() == close) {
         auto &val = state.top_value<TyTerm>();
-        val.elems.emplace_back(ops, TheoryTermTuple{Location(pos, state.cursor_pos()), type, {}});
+        val.elems.emplace_back(std::move(ops), TheoryTermTuple{Location(pos, state.cursor_pos()), type, {}});
         state.consume();
         cont_expr(state);
     }
     // handle elements
     else {
-        state.push_value<TySeq>(pos.line(), pos.column(), ops, type);
+        state.push_value<TySeq>(pos.line(), pos.column(), std::move(ops), type);
         state.push_value<TyTerm>(state.token_line(), state.token_column());
         state.push(Prod::ty_seq);
         state.push(Prod::ty_term);
@@ -76,8 +75,7 @@ auto cont_seq_args(ParserState &state) -> bool {
     auto &val = state.top_value<TySeq>(1);
     val.args.emplace_back(finish_term(state));
     // handle next argument
-    if (state.token() == TokenType::comma) {
-        state.consume();
+    if (state.branch(TokenType::comma)) {
         // handle trailing comma of tuples
         if (val.type != TheoryTermTupleType::tuple || state.token() != TokenType::rpar) {
             state.push(Prod::ty_term);
@@ -103,7 +101,7 @@ auto cont_seq_args(ParserState &state) -> bool {
         cont_expr(state);
         return true;
     }
-    return state.expected(TokenType::comma, TokenType::rpar);
+    return state.expected(TokenType::comma, map_close(val.type));
 }
 
 //! Continue parsing a theory function.
@@ -114,7 +112,7 @@ void cont_fun(ParserState &state, StringVec ops) {
     // handle identifier
     if (state.token() != TokenType::lpar) {
         auto &val = state.top_value<TyTerm>();
-        val.elems.emplace_back(ops, TheoryTermSymbol{loc, state.store().fun_ref(name, {}, false)});
+        val.elems.emplace_back(std::move(ops), TheoryTermSymbol{loc, state.store().fun_ref(name, {}, false)});
         cont_expr(state);
         return;
     }
@@ -122,8 +120,8 @@ void cont_fun(ParserState &state, StringVec ops) {
     // handle empty arguments
     if (state.token() == TokenType::rpar) {
         auto &val = state.top_value<TyTerm>();
-        val.elems.emplace_back(
-            ops, TheoryTermSymbol{Location(loc.begin(), state.cursor_pos()), state.store().fun_ref(name, {}, false)});
+        val.elems.emplace_back(std::move(ops), TheoryTermSymbol{Location(loc.begin(), state.cursor_pos()),
+                                                                state.store().fun_ref(name, {}, false)});
         state.consume();
         cont_expr(state);
         return;
@@ -141,8 +139,7 @@ auto cont_fun_args(ParserState &state) -> bool {
     auto &val = state.top_value<TyFun>(1);
     val.args.emplace_back(finish_term(state));
     // handle next argument
-    if (state.token() == TokenType::comma) {
-        state.consume();
+    if (state.branch(TokenType::comma)) {
         state.push(Prod::ty_term);
         state.push_value<TyTerm>(state.token_line(), state.token_column());
         return true;
@@ -184,9 +181,9 @@ auto parse_theory_element(ParserState &state) -> std::optional<TheoryElement> {
     return std::nullopt;
 }
 
-void cont_sym(ParserState &state, std::vector<String> ops, Symbol sym) {
+void cont_sym(ParserState &state, StringVec ops, Symbol sym) {
     auto &val = state.top_value<TyTerm>();
-    val.elems.emplace_back(ops, TheoryTermSymbol{state.loc(), sym});
+    val.elems.emplace_back(std::move(ops), TheoryTermSymbol{state.loc(), sym});
     state.consume();
     cont_expr(state);
 }
@@ -211,7 +208,7 @@ auto parse_theory_term(ParserState &state) -> std::optional<TheoryTerm> {
                 continue;
             }
             case Prod::ty_term: {
-                std::vector<String> ops;
+                auto ops = StringVec{};
                 while (state.token() == TokenType::theory_op) {
                     ops.emplace_back(state.str());
                     state.consume();
@@ -254,8 +251,8 @@ auto parse_theory_term(ParserState &state) -> std::optional<TheoryTerm> {
                     case TokenType::anon:
                     case TokenType::var: {
                         auto &val = state.top_value<TyTerm>();
-                        val.elems.emplace_back(
-                            ops, TheoryTermVariable{state.loc(), state.str(), state.token() == TokenType::anon});
+                        val.elems.emplace_back(std::move(ops), TheoryTermVariable{state.loc(), state.str(),
+                                                                                  state.token() == TokenType::anon});
                         state.consume();
                         cont_expr(state);
                         continue;
@@ -287,14 +284,12 @@ auto parse_theory_atom(ParserState &state)
     // parse the name
     auto begin_name = state.token_pos();
     auto begin_sign = begin_name;
-    bool sign = false;
-    if (state.token() == TokenType::minus) {
-        sign = true;
-        state.consume();
+    bool sign = state.branch(TokenType::minus);
+    if (sign) {
         begin_name = state.token_pos();
     }
-    if (state.token() != TokenType::id) {
-        return state.expected<std::nullopt>(TokenType::id);
+    if (!state.expect(TokenType::id)) {
+        return std::nullopt;
     }
 
     auto str = state.str();
@@ -326,9 +321,11 @@ auto parse_theory_atom(ParserState &state)
     auto sc = set_condition{state, Condition::theory, Condition::normal};
     std::vector<TheoryElement> elems;
     if (state.token() == TokenType::lbrace) {
-        if (auto res = state.delimited(TokenType::lbrace, parse_theory_element, TokenType::sem, TokenType::rbrace)) {
-            elems = *std::move(res);
+        auto res = state.delimited(TokenType::lbrace, parse_theory_element, TokenType::sem, TokenType::rbrace);
+        if (!res) {
+            return std::nullopt;
         }
+        elems = *std::move(res);
         end = state.cursor_pos();
         state.consume();
     }
@@ -338,12 +335,12 @@ auto parse_theory_atom(ParserState &state)
     if (state.token() == TokenType::theory_op) {
         auto op = state.str();
         state.consume();
-        if (auto term = parse_theory_term(state); term) {
-            end = location(*term).end();
-            rguard.emplace(op, *std::move(term));
-        } else {
+        auto term = parse_theory_term(state);
+        if (!term) {
             return std::nullopt;
         }
+        end = location(*term).end();
+        rguard.emplace(op, *std::move(term));
     }
 
     return std::make_tuple(std::move(name), std::move(elems), std::move(rguard), end);
