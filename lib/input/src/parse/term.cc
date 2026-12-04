@@ -29,7 +29,7 @@ auto is_op(Prod prod) -> bool {
             return false;
         }
     }
-};
+}
 
 //! Get the priority of an arithmetic operation or interval.
 auto priority(Prod prod) -> int {
@@ -60,16 +60,13 @@ auto priority(Prod prod) -> int {
         case Prod::bxor: {
             return 1;
         }
-        case Prod::interval: {
-            return 0;
-        }
         default: {
             assert(prod == Prod::interval);
             return 0;
         }
     }
     // NOLINTEND(readability-magic-numbers)
-};
+}
 
 //! Check if the given binary operation is left associative.
 auto left_assoc_(Prod prod) -> bool {
@@ -192,28 +189,32 @@ void cont_expr(ParserState &state) {
     }
 }
 
+//! Add the literal part of the current format string token.
+//!
+//! The token ends with the opening brace of a field or the closing quote,
+//! which do not belong to the literal.
+void add_fstr_literal(ParserState &state, FStr &str) {
+    auto view = state.view();
+    view.remove_suffix(1);
+    if (view.empty()) {
+        return;
+    }
+    auto loc = Location{state.token_pos(), Position{state.file(), state.cursor_line(), state.cursor_column() - 1}};
+    auto &buf = state.buf(view.size());
+    Util::unquote(view, std::back_inserter(buf), true);
+    str.fields.emplace_back(std::in_place_type<FormatFieldLiteral>, loc, state.store().string(buf));
+}
+
 //! Continue parsing a format string after an opening `f"` or some field has been added.
 auto cont_fstr(ParserState &state) -> bool {
     auto &str = state.top_value<FStr>();
     if (state.token() == TokenType::fstring_cont) {
-        if (auto view = state.view().substr(0, state.view().size() - 1); !view.empty()) {
-            auto loc =
-                Location{state.cursor_pos(), Position(state.file(), state.token_line(), state.token_column() - 1)};
-            auto &buf = state.buf(view.size());
-            Util::unquote(view, std::back_inserter(buf), true);
-            str.fields.emplace_back(std::in_place_type<FormatFieldLiteral>, loc, state.store().string(buf));
-        }
+        add_fstr_literal(state, str);
         state.consume();
         state.push(Prod::fstr_field);
         state.push(Prod::term);
     } else if (state.token() == TokenType::fstring_close) {
-        if (auto view = state.view().substr(0, state.view().size() - 1); !view.empty()) {
-            auto loc =
-                Location{state.cursor_pos(), Position(state.file(), state.token_line(), state.token_column() - 1)};
-            auto &buf = state.buf(view.size());
-            Util::unquote(view, std::back_inserter(buf), true);
-            str.fields.emplace_back(std::in_place_type<FormatFieldLiteral>, loc, state.store().string(buf));
-        }
+        add_fstr_literal(state, str);
         auto fields = std::move(str.fields);
         auto start = Position{state.file(), str.line, str.column};
         state.replace_value<Term>(std::in_place_type<TermFormatString>, start + state.cursor_pos(), std::move(fields));
@@ -276,8 +277,7 @@ auto cont_abs_args(ParserState &state) -> bool {
     auto &abs = state.top_value<Abs>(1);
     abs.args.emplace_back(state.pop_value<Term>());
     if (state.token() == TokenType::bar) {
-        auto loc = Location{Position{state.file(), abs.line, abs.column},
-                            Position{state.file(), state.cursor_line(), state.cursor_column()}};
+        auto loc = Location{Position{state.file(), abs.line, abs.column}, state.cursor_pos()};
         auto args = std::move(abs.args);
         state.replace_value<Term>(std::in_place_type<TermAbs>, loc, std::move(args));
         state.consume();
@@ -344,8 +344,7 @@ auto fold_tup(ParserState &state, Tup const &tup) -> std::optional<Symbol> {
 void finish_tup(ParserState &state) {
     assert(state.token() == TokenType::rpar);
     auto tup = state.pop_value<Tup>();
-    auto loc = Location{Position{state.file(), tup.line, tup.column},
-                        Position{state.file(), state.cursor_line(), state.cursor_column()}};
+    auto loc = Location{Position{state.file(), tup.line, tup.column}, state.cursor_pos()};
     if (auto sym = fold_tup(state, tup)) {
         state.push_value<Term>(std::in_place_type<TermSymbol>, loc, *sym);
     } else {
@@ -453,8 +452,7 @@ auto cont_tup(ParserState &state) -> bool {
 void finish_fun(ParserState &state) {
     assert(state.token() == TokenType::rpar);
     auto fun = state.pop_value<Fun>();
-    auto loc = Location{Position{state.file(), fun.line, fun.column},
-                        Position{state.file(), state.cursor_line(), state.cursor_column()}};
+    auto loc = Location{Position{state.file(), fun.line, fun.column}, state.cursor_pos()};
     if (auto sym = fold_fun(state, fun)) {
         state.push_value<Term>(std::in_place_type<TermSymbol>, loc, *sym);
     } else {

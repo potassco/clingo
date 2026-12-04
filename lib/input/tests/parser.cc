@@ -556,6 +556,25 @@ TEST_CASE("parsev2") {
         REQUIRE(messages.back().second.ends_with(" but got <unclosed-block-comment>"));
     }
 
+    SECTION("fstring_locations") {
+        parser.init(R"(f"ab{X}c{Y:>3}")", store->string_ref("<input>"));
+        auto term = parser.parse_term();
+        REQUIRE(term.has_value());
+        auto const &str = std::get<TermFormatString>(*term);
+        auto loc_str = [](Location const &loc) {
+            auto oss = std::ostringstream{};
+            oss << loc;
+            return oss.str();
+        };
+        auto locs = std::vector<std::string>{loc_str(str.loc())};
+        for (auto const &elem : str.elems()) {
+            locs.emplace_back(loc_str(location(elem)));
+        }
+        // literals end before the opening brace of the next field
+        REQUIRE(locs == std::vector<std::string>{"<input>:1:1-16", "<input>:1:3-5", "<input>:1:5-8", "<input>:1:8-9",
+                                                 "<input>:1:9-15"});
+    }
+
     SECTION("unicode_escapes") {
         auto parse = [&](char const *str) -> std::string {
             log.reset();
