@@ -242,6 +242,10 @@ TEST_CASE("rewrite_removed_parts") {
     REQUIRE(!unsafe({"h :- r(W); Z=(W,0); #count { X : p(Z+1), q(X) } < 1."}));
     REQUIRE(unsafe({" :- (W..a)!=Y=0."}));
     REQUIRE(!unsafe({" :- p(f(X,(X?a)))."}));
+    // kept parts can contain negated comparisons, which are neither assignments nor bounds
+    REQUIRE(!unsafe({" :- p(W) : d(W), not not ((1,2)..-W)!=W."}));
+    REQUIRE(!unsafe({" :- not not (1,2)..X != X; p(X)."}));
+    REQUIRE(!unsafe({"h(X) :- not not X=1..3; 1 > 2."}));
     // the result does not depend on the values of constants
     for (auto const *n : {"#const n = 1.", "#const n = 3."}) {
         REQUIRE(!unsafe({n, "h(X) :- X > 0; X < 3; Y < n; Y > 1."}));

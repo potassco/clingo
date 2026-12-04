@@ -520,7 +520,11 @@ class AssignmentRemover final : public Transformer {
     }
 
     [[nodiscard]] auto do_transform(LitComparison const &lit) const -> std::optional<Lit> override {
-        assert(lit.sign() == Sign::none && lit.rhs().size() == 1);
+        // NOTE: simplification leaves negated comparisons and chains only in
+        // parts kept for the safety check, which are not assignments
+        if (lit.sign() != Sign::none || lit.rhs().size() != 1) {
+            return std::nullopt;
+        }
         auto const &[rel, rhs] = lit.rhs().front();
         // NOTE: equality is symmetric, so either side can be the assigned variable
         if (rel != Relation::equal || (!assign(lit.lhs(), rhs) && !assign(rhs, lit.lhs()))) {

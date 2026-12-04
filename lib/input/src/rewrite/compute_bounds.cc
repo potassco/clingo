@@ -190,6 +190,14 @@ class ExtractTerms {
     bool add_;
 };
 
+//! Check whether a comparison is neither negated nor a chain.
+//!
+//! Simplification normalizes comparisons, but it keeps other comparisons in
+//! parts kept for the safety check. They are ignored when computing bounds.
+auto is_simple(LitComparison const &lit) -> bool {
+    return lit.sign() == Sign::none && lit.rhs().size() == 1;
+}
+
 //! Extract inequalities from relation literals.
 class ExtractInequalities {
   public:
@@ -200,7 +208,9 @@ class ExtractInequalities {
     void operator()([[maybe_unused]] auto const &lit) const {}
 
     void operator()(LitComparison const &lit) const {
-        assert(lit.sign() == Sign::none);
+        if (!is_simple(lit)) {
+            return;
+        }
         auto const &rhs = lit.rhs().front();
         int bound = 0;
         // handle intervals
@@ -288,7 +298,7 @@ class ApplyBounds {
     //! This has to be called for all literals before applying bounds so that
     //! the result does not depend on the order of the literals.
     void cover(Lit const &lit) const {
-        if (auto const *cmp = std::get_if<LitComparison>(&lit); cmp != nullptr) {
+        if (auto const *cmp = std::get_if<LitComparison>(&lit); cmp != nullptr && is_simple(*cmp)) {
             auto const &[rel, rhs] = cmp->rhs().front();
             if (rel == Relation::equal && is_interval(rhs)) {
                 cover_interval_(cmp->lhs(), std::get<TermBinary>(rhs));
@@ -301,7 +311,9 @@ class ApplyBounds {
     auto operator()([[maybe_unused]] auto const &lit) const -> Util::ResultState<Lit> { return {true}; }
 
     auto operator()(LitComparison const &lit) const -> Util::ResultState<Lit> {
-        assert(lit.sign() == Sign::none);
+        if (!is_simple(lit)) {
+            return {true};
+        }
         auto const &rhs = lit.rhs().front();
         auto make_symbol = [this](TermSymbol const &sym, auto const &bound) {
             if (sym.value().num() == bound) {
