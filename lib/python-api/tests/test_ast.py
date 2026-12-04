@@ -820,8 +820,8 @@ class TestAST:
         assert s3.sign
         assert s3.value
         assert not s4.value
-        assert str(s2) == "#show p/2. [true]"
-        assert str(s3) == "#show -q/2. [true]"
+        assert str(s2) == "#show p/2."
+        assert str(s3) == "#show -q/2."
         assert str(s4) == "#show p/2. [false]"
 
         s5 = statements.StatementShowNothing(self.lib, self.loc)
