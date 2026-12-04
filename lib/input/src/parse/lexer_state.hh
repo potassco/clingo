@@ -5,6 +5,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <istream>
+#include <iterator>
+#include <string_view>
+#include <vector>
 
 namespace CppClingo {
 
@@ -72,7 +75,7 @@ class LexerState {
     //! Mark the beginning of a token.
     void start() {
         assert(eof_ || in_ != nullptr);
-        cursor_column_ = cursor_column();
+        advance_position_();
         token_ = cursor_;
         token_line_ = cursor_line_;
         token_column_ = cursor_column_;
@@ -85,31 +88,22 @@ class LexerState {
     auto ctxmarker() -> char const *& { return ctxmarker_; }
     //! Pointer marking the end of the input.
     [[nodiscard]] auto limit() const -> char const * { return limit_; }
-    //! Pointer to the current input position.
+    //! Pointer to the beginning of the current token.
     [[nodiscard]] auto token() const -> char const * { return token_; }
-    //! The line number of the cursor.
+    //! The line number of the beginning of the current token.
     [[nodiscard]] auto token_line() const -> size_t { return token_line_; }
-    //! The column number of the cursor.
-    //!
-    //! Currently, does not support unicode.
+    //! The column number of the beginning of the current token.
     [[nodiscard]] auto token_column() const -> size_t { return token_column_; }
     //! The line number of the cursor.
-    [[nodiscard]] auto cursor_line() const -> size_t { return cursor_line_; }
+    [[nodiscard]] auto cursor_line() -> size_t {
+        advance_position_();
+        return cursor_line_;
+    }
     //! The column number of the cursor.
     //!
     //! Assumes that the input is valid UTF8 and counts code points.
     [[nodiscard]] auto cursor_column() -> size_t {
-        assert(column_ <= cursor_);
-        for (; column_ != cursor_; column_ = std::next(column_)) {
-            if (*column_ == '\n') {
-                cursor_column_ = 0;
-                cursor_line_ += 1;
-            }
-            // NOLINTNEXTLINE(readability-magic-numbers)
-            if ((*column_ & 0xc0) != 0x80) {
-                ++cursor_column_;
-            }
-        }
+        advance_position_();
         return cursor_column_;
     }
     //! Get the string view from start till current cursor.
@@ -139,6 +133,24 @@ class LexerState {
     }
 
   private:
+    //! Count lines and columns up to the cursor.
+    //!
+    //! Positions are computed lazily because they are only needed for some
+    //! tokens.
+    void advance_position_() {
+        assert(column_ <= cursor_);
+        for (; column_ != cursor_; column_ = std::next(column_)) {
+            if (*column_ == '\n') {
+                cursor_column_ = 0;
+                cursor_line_ += 1;
+            }
+            // NOLINTNEXTLINE(readability-magic-numbers)
+            if ((*column_ & 0xc0) != 0x80) {
+                ++cursor_column_;
+            }
+        }
+    }
+
     std::istream *in_ = nullptr;
     std::vector<char> buffer_;
     char const *token_ = nullptr;

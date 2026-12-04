@@ -543,6 +543,18 @@ TEST_CASE("parsev2") {
         REQUIRE(to_str(parser.scan()) == "(b., T)");
         REQUIRE(to_str(parser.scan()) == "(<failed>, F)");
     }
+
+    SECTION("scan_unclosed_block_comment") {
+        // the location of tokens spanning several lines ends on the last line
+        std::istringstream in{"a. %* x\nyz"};
+        parser.init(in, store->string_ref("<input>"));
+        REQUIRE(to_str(parser.scan()) == "(a., T)");
+        messages.clear();
+        REQUIRE(to_str(parser.scan()) == "(<failed>, F)");
+        REQUIRE(messages.size() == 1);
+        REQUIRE(messages.back().second.starts_with("<input>:1:4-2:4: error: "));
+        REQUIRE(messages.back().second.ends_with(" but got <unclosed-block-comment>"));
+    }
 }
 
 } // namespace CppClingo::Input::Test
