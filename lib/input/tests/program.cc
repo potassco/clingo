@@ -51,7 +51,36 @@ auto rewrite_messages(std::vector<char const *> const &stms) -> SV {
     return ret;
 }
 
+//! Parse and rewrite the given statements returning the messages about undefined predicates.
+auto check_messages(std::vector<char const *> const &stms) -> SV {
+    ParseHelper ph;
+    UnprocessedProgram upr;
+    for (auto const *str : stms) {
+        if (auto stm = ph.statement(str); stm) {
+            upr.add(ph.store(), *stm);
+        }
+    }
+    Program prg{RewriteOptions{}};
+    prg.join(ph.logger(), ph.store(), upr);
+    prg.check(ph.logger());
+    SV ret;
+    for (auto const &[code, msg] : ph.messages()) {
+        ret.emplace_back(msg);
+    }
+    return ret;
+}
+
 } // namespace
+
+TEST_CASE("check_undefined") {
+    REQUIRE(check_messages({"#project p(1)."}) == SV{"<string>:1:10-14: info: undefined predicate p/1"});
+    REQUIRE(check_messages({"#project -p(X) : q(X).", "q(1)."}) ==
+            SV{"<string>:1:10-15: info: undefined predicate -p/1"});
+    REQUIRE(check_messages({"#project p/1."}) == SV{"<string>:1:1-14: info: undefined predicate p/1"});
+    REQUIRE(check_messages({"#heuristic p(1). [1,true]"}) == SV{"<string>:1:12-16: info: undefined predicate p/1"});
+    REQUIRE(check_messages({"#project p(1).", "p(1)."}).empty());
+    REQUIRE(check_messages({"#project p(1).", "#defined p/1."}).empty());
+}
 
 TEST_CASE("rewrite_program") {
     // test const evaluation

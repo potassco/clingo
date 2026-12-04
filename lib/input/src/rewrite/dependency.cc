@@ -939,7 +939,10 @@ class AnalyzeVisitor {
     void visit(StmShowSig const &stm) {
         depend_->emplace(SharedSig{stm.name(), stm.arity(), stm.sign()}, location(stm));
     }
-    void visit(StmProject const &stm) { visit(stm.body()); }
+    void visit(StmProject const &stm) {
+        add_(stm.atom(), false);
+        visit(stm.body());
+    }
     void visit(StmProjectSig const &stm) {
         depend_->emplace(SharedSig{stm.name(), stm.arity(), stm.sign()}, location(stm));
     }
