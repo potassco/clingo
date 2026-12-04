@@ -758,8 +758,7 @@ auto parse_args(ParserState &state) -> std::optional<PoolArray> {
             args.emplace_back(std::move(tup));
             return args;
         }
-        if (state.token() == TokenType::sem) {
-            state.consume();
+        if (state.branch(TokenType::sem)) {
             args.emplace_back(std::move(tup));
             tup.clear();
             continue;
@@ -775,20 +774,18 @@ auto parse_args(ParserState &state) -> std::optional<PoolArray> {
         } else {
             return std::nullopt;
         }
-        if (state.token() == TokenType::comma) {
-            state.consume();
+        if (state.branch(TokenType::comma)) {
             if (state.token() == TokenType::rpar || state.token() == TokenType::sem) {
-                return state.expected<std::nullopt>("<term>");
+                return state.expected<std::nullopt>(TokenType::star, "<term>");
             }
-        } else {
-            if (state.token() != TokenType::rpar && state.token() != TokenType::sem) {
-                return state.expected<std::nullopt>(TokenType::rpar, TokenType::sem);
-            }
+        } else if (state.token() != TokenType::rpar && state.token() != TokenType::sem) {
+            return state.expected<std::nullopt>(TokenType::comma, TokenType::rpar, TokenType::sem);
         }
     }
 }
 
 auto parse_statement(ParserState &state) -> std::optional<Stm> {
+    state.trailer() = false;
     switch (state.token()) {
         case TokenType::if_: {
             return parse_constraint(state);
@@ -845,8 +842,10 @@ auto parse_statement(ParserState &state) -> std::optional<Stm> {
 }
 
 auto recover(ParserState &state) -> bool {
-    bool brack = false;
-    bool dot = false;
+    // NOTE: errors in tuples after the dot of a statement are recovered from
+    // at the closing bracket
+    bool brack = state.trailer();
+    bool dot = brack;
     while (true) {
         switch (state.token()) {
             case TokenType::dot: {

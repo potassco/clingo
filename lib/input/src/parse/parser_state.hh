@@ -518,6 +518,7 @@ class ParserState {
         mark_ = 0;
         stms_.clear();
         token_ = TokenType::begin;
+        prev_ = TokenType::begin;
         file_ = store_->static_string(file.view());
         cond_ = prg_backend_ != nullptr && thy_backend_ != nullptr ? yycprogram : yycnormal;
         state_.init(in, YYMAXFILL);
@@ -528,6 +529,7 @@ class ParserState {
         mark_ = 0;
         stms_.clear();
         token_ = TokenType::begin;
+        prev_ = TokenType::begin;
         file_ = store_->static_string(file.view());
         cond_ = prg_backend_ != nullptr && thy_backend_ != nullptr ? yycprogram : yycnormal;
         state_.init(in, YYMAXFILL);
@@ -764,9 +766,17 @@ class ParserState {
 
     //! Compute the next token discarding the last one.
     void consume() {
+        trailer_ = trailer_ || (token_ == TokenType::lbrack && prev_ == TokenType::dot);
+        prev_ = token_;
         token_cond_ = cond_;
         token_ = lex_();
     }
+
+    //! Whether the current statement opened a tuple after its dot like in
+    //! `:~ a. [1]`.
+    //!
+    //! Used during error recovery and reset when parsing a statement.
+    auto trailer() -> bool & { return trailer_; }
 
     //! Revert the last consume call.
     //!
@@ -1015,6 +1025,8 @@ class ParserState {
     ScratchPool<Argument> scratch_args_;
     bool fold_ = true;
     std::optional<Location> paren_;
+    TokenType prev_ = TokenType::begin;
+    bool trailer_ = false;
     ScratchPool<ArgumentTuple> scratch_pools_;
     ScratchPool<Symbol> scratch_syms_;
     ScratchPool<TupleElement> scratch_elems_;

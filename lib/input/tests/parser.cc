@@ -654,6 +654,30 @@ TEST_CASE("parsev2") {
         REQUIRE(stms == expected);
     }
 
+    SECTION("scan_recover") {
+        // after an error, parsing continues with the next statement; errors in
+        // tuples after the dot of a statement end at the closing bracket
+        auto scan = [&](char const *str) {
+            log.reset();
+            messages.clear();
+            parser.init(str, store->string_ref("<input>"));
+            auto stms = std::vector<std::string>{};
+            while (auto stm = parser.scan().first) {
+                stms.emplace_back(to_str(*stm));
+            }
+            auto locs = std::vector<std::string>{};
+            for (auto const &[code, msg] : messages) {
+                locs.emplace_back(msg.substr(0, msg.find(": error")));
+            }
+            return std::pair{stms, locs};
+        };
+        using V = std::vector<std::string>;
+        REQUIRE(scan(":~ b. [1 2]\nc d.\ne.") == std::pair{V{"e."}, V{"<input>:1:10-11", "<input>:2:3-4"}});
+        REQUIRE(scan("#const a = 1. [x]\nc d.\ne.") == std::pair{V{"e."}, V{"<input>:1:16-17", "<input>:2:3-4"}});
+        REQUIRE(scan(":~ b.\nc.\nd e.\nf.") == std::pair{V{"f."}, V{"<input>:2:1-2", "<input>:3:3-4"}});
+        REQUIRE(scan("a b.\n. . c.\nd.") == std::pair{V{"c.", "d."}, V{"<input>:1:3-4"}});
+    }
+
     SECTION("scan_block_comments") {
         std::istringstream in{"a. %* % *%\n *% b. %* %* *%"};
         parser.init(in, store->string_ref("<input>"));
