@@ -177,8 +177,14 @@ void Program::join_(Logger &log, SymbolStore &store, UnprocessedProgram const &p
     for (auto const &[program_stm, stms, srcs, facts] : prg.parts()) {
         auto part_it = parts_.try_emplace(Signature{program_stm.name(), program_stm.args().size()}, program_stm).first;
         param_map.clear();
-        std::for_each(program_stm.args().begin(), program_stm.args().end(),
-                      [&param_map](auto const &x) { param_map.emplace(x); });
+        for (auto const &arg : program_stm.args()) {
+            if (!param_map.emplace(arg).second) {
+                CLINGO_REPORT_LOC(log, error, program_stm.loc())
+                    << "duplicate parameter in program directive:\n  " << program_stm;
+                failed = true;
+                break;
+            }
+        }
         auto &res_part = part_it.value();
         fill_source(res_part);
 

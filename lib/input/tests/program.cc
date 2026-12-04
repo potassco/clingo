@@ -67,6 +67,10 @@ TEST_CASE("rewrite_program") {
             SV{"#program a(__p_0,y).", "p(__p_0,z).", "p(x,y)."});
     REQUIRE(rewrite_program({"#program a(x,y).", "p(x,z).", "#program a(y,z).", "p(x,z,__p_0)."}) ==
             SV{"#program a(__p_1,y).", "p(__p_1,z).", "p(x,y,__p_0)."});
+    // duplicate parameters are rejected
+    REQUIRE(rewrite_messages({"#program a(k,k).", "p(k)."}) ==
+            SV{"<string>:1:1-17: error: duplicate parameter in program directive:\n  #program a(k,k).",
+               "rewriting failed"});
     // test theory rewriting
     REQUIRE(
         rewrite_program({"#theory x { t { + : 0, binary, left }; &a/0: t, any }.", "&a{ x+y+z }."}) ==
