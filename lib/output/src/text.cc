@@ -235,6 +235,9 @@ class OutputText : public OutputStm, OutputTheory {
     }
 
     //! Output an external or projection directive with its condition.
+    //!
+    //! The condition is treated as true. It is only printed to show which
+    //! conditions are not facts.
     void directive_(char const *name, Symbol atom, std::optional<ExternalType> type) {
         auto end = [type](auto &out) {
             out << ".";
