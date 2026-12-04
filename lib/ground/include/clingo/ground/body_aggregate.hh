@@ -9,7 +9,6 @@
 #include <clingo/ground/term.hh>
 
 #include <clingo/core/core.hh>
-#include <clingo/core/location.hh>
 #include <clingo/core/logger.hh>
 #include <clingo/core/number.hh>
 #include <clingo/core/output.hh>
@@ -375,15 +374,15 @@ class StmBdAggrElem : public Stm {
     //! The first num_cond literals of the body must form the aggregate
     //! element's condition. The following literals are just used for grounding
     //! binding global variables of the aggregate and ensuring safety.
-    StmBdAggrElem(StateBdAggr &state, Location loc_weight, UTermVec tuple, ULitVec body, size_t num_cond,
-                  size_t priority, ProfileNodeInternal *node)
-        : state_{&state}, loc_weight_{loc_weight}, tuple_{std::move(tuple)}, body_{std::move(body)}, node_{node},
-          num_cond_{num_cond}, priority_{priority} {}
+    StmBdAggrElem(StateBdAggr &state, UTermVec tuple, ULitVec body, size_t num_cond, size_t priority,
+                  ProfileNodeInternal *node)
+        : state_{&state}, tuple_{std::move(tuple)}, body_{std::move(body)}, node_{node}, num_cond_{num_cond},
+          priority_{priority} {}
 
     //! Copy constructor.
     StmBdAggrElem(StmBdAggrElem const &other)
-        : state_{other.state_}, loc_weight_{other.loc_weight_}, tuple_{copy_uvec(other.tuple_)},
-          body_{copy_uvec(other.body_)}, node_{other.node_}, num_cond_{other.num_cond_}, priority_{other.priority_} {};
+        : state_{other.state_}, tuple_{copy_uvec(other.tuple_)}, body_{copy_uvec(other.body_)}, node_{other.node_},
+          num_cond_{other.num_cond_}, priority_{other.priority_} {};
     //! Move constructor.
     StmBdAggrElem(StmBdAggrElem &&other) noexcept = default;
     //! Copy assignment.
@@ -410,7 +409,6 @@ class StmBdAggrElem : public Stm {
 
     StateBdAggr *state_;
     StateBdAggr::ElementKey *elem_key_ = nullptr;
-    Location loc_weight_;
     UTermVec tuple_;
     ULitVec body_;
     ProfileNodeInternal *node_;

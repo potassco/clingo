@@ -137,6 +137,12 @@ class Term {
         return set;
     }
 
+    //! Get the location of the term.
+    //!
+    //! The location is used to report messages. It is ignored when comparing
+    //! or hashing terms.
+    [[nodiscard]] auto loc() const -> Location const & { return loc_; }
+
     //! Compare two terms.
     friend auto operator==(Term const &a, Term const &b) -> bool { return a.do_equal_to(b); }
     //! Compare two terms.
@@ -146,6 +152,10 @@ class Term {
         term.do_print(out);
         return out;
     }
+
+  protected:
+    //! Construct a term with the given location.
+    explicit Term(Location const &loc) : loc_{loc} {}
 
   private:
     [[nodiscard]] virtual auto do_score(double size, std::vector<bool> const &bound) const -> double = 0;
@@ -169,13 +179,15 @@ class Term {
     [[nodiscard]] virtual auto do_hash() const -> size_t = 0;
     [[nodiscard]] virtual auto do_equal_to(Term const &other) const -> bool = 0;
     [[nodiscard]] virtual auto do_compare_to(Term const &other) const -> std::strong_ordering = 0;
+
+    Location loc_;
 };
 
 //! A term capturing a projection.
 class TermProjection : public Term {
   public:
     //! Construct the term.
-    TermProjection() = default;
+    explicit TermProjection(Location const &loc) : Term{loc} {}
 
   private:
     [[nodiscard]] auto do_score(double size, std::vector<bool> const &bound) const -> double override;
@@ -196,7 +208,7 @@ class TermProjection : public Term {
 class TermSymbol : public Term {
   public:
     //! Construct the term.
-    explicit TermSymbol(Symbol sym) : sym_{sym} {}
+    TermSymbol(Location const &loc, Symbol sym) : Term{loc}, sym_{sym} {}
 
     //! Get the symbol of the term.
     [[nodiscard]] auto symbol() const -> Symbol const & { return *sym_; }
@@ -229,7 +241,7 @@ using FormatFieldVec = std::vector<FormatField>;
 class TermFormatString : public Term {
   public:
     //! Construct the term.
-    TermFormatString(Location loc, FormatFieldVec elems) : loc_{loc}, elems_{std::move(elems)} {}
+    TermFormatString(Location const &loc, FormatFieldVec elems) : Term{loc}, elems_{std::move(elems)} {}
 
   private:
     [[nodiscard]] auto do_score(double size, std::vector<bool> const &bound) const -> double override;
@@ -248,7 +260,6 @@ class TermFormatString : public Term {
     //! Report a field that cannot be formatted.
     void report_(EvalContext const &ctx) const;
 
-    Location loc_;
     FormatFieldVec elems_;
     mutable FormatBuffer fmt_;
     mutable bool logged_ = false;
@@ -258,7 +269,7 @@ class TermFormatString : public Term {
 class TermVariable : public Term {
   public:
     //! Construct the term.
-    explicit TermVariable(size_t var) : var_{var} {}
+    TermVariable(Location const &loc, size_t var) : Term{loc}, var_{var} {}
 
   private:
     [[nodiscard]] auto do_score(double size, std::vector<bool> const &bound) const -> double override;
@@ -281,8 +292,8 @@ class TermVariable : public Term {
 class TermLinear : public Term {
   public:
     //! Construct the term.
-    TermLinear(Location loc, Number m, size_t var, Number n)
-        : loc_{loc}, m_{std::move(m)}, n_{std::move(n)}, var_{var} {
+    TermLinear(Location const &loc, Number m, size_t var, Number n)
+        : Term{loc}, m_{std::move(m)}, n_{std::move(n)}, var_{var} {
         assert(m_ != 0);
         if (auto sm = m_.as_int(), sn = n_.as_int(); sm.has_value() && sn.has_value()) {
             small_m_ = *sm;
@@ -305,7 +316,6 @@ class TermLinear : public Term {
     [[nodiscard]] auto do_equal_to(Term const &other) const -> bool override;
     [[nodiscard]] auto do_compare_to(Term const &other) const -> std::strong_ordering override;
 
-    Location loc_;
     //! The factor, which is never zero.
     Number m_;
     Number n_;
@@ -332,7 +342,7 @@ enum class UnaryOperator : uint8_t {
 class TermUnary : public Term {
   public:
     //! Construct the term.
-    TermUnary(UnaryOperator op, Location loc_rhs, UTerm rhs) : loc_rhs_{loc_rhs}, rhs_{std::move(rhs)}, op_{op} {}
+    TermUnary(Location const &loc, UnaryOperator op, UTerm rhs) : Term{loc}, rhs_{std::move(rhs)}, op_{op} {}
 
   private:
     [[nodiscard]] auto do_score(double size, std::vector<bool> const &bound) const -> double override;
@@ -348,7 +358,6 @@ class TermUnary : public Term {
     [[nodiscard]] auto do_equal_to(Term const &other) const -> bool override;
     [[nodiscard]] auto do_compare_to(Term const &other) const -> std::strong_ordering override;
 
-    Location loc_rhs_;
     UTerm rhs_;
     UnaryOperator op_;
     mutable bool logged_ = false;
@@ -371,8 +380,8 @@ enum class BinaryOperator : uint8_t {
 class TermBinary : public Term {
   public:
     //! Construct the term.
-    TermBinary(Location loc_lhs, UTerm lhs, BinaryOperator op, Location loc_rhs, UTerm rhs)
-        : loc_lhs_{loc_lhs}, loc_rhs_{loc_rhs}, lhs_{std::move(lhs)}, rhs_{std::move(rhs)}, op_{op} {}
+    TermBinary(Location const &loc, UTerm lhs, BinaryOperator op, UTerm rhs)
+        : Term{loc}, lhs_{std::move(lhs)}, rhs_{std::move(rhs)}, op_{op} {}
 
   private:
     [[nodiscard]] auto do_score(double size, std::vector<bool> const &bound) const -> double override;
@@ -388,8 +397,6 @@ class TermBinary : public Term {
     [[nodiscard]] auto do_equal_to(Term const &other) const -> bool override;
     [[nodiscard]] auto do_compare_to(Term const &other) const -> std::strong_ordering override;
 
-    Location loc_lhs_;
-    Location loc_rhs_;
     UTerm lhs_;
     UTerm rhs_;
     BinaryOperator op_;
@@ -400,7 +407,7 @@ class TermBinary : public Term {
 class TermTuple : public Term {
   public:
     //! Construct the term.
-    explicit TermTuple(UTermVec args) : args_{std::move(args)} { eval_.reserve(args_.size()); }
+    TermTuple(Location const &loc, UTermVec args) : Term{loc}, args_{std::move(args)} { eval_.reserve(args_.size()); }
 
   private:
     [[nodiscard]] auto do_score(double size, std::vector<bool> const &bound) const -> double override;
@@ -425,7 +432,9 @@ class TermTuple : public Term {
 class TermFunction : public Term {
   public:
     //! Construct the term.
-    TermFunction(String name, UTermVec args) : name_{name}, args_{std::move(args)} { eval_.reserve(args_.size()); }
+    TermFunction(Location const &loc, String name, UTermVec args) : Term{loc}, name_{name}, args_{std::move(args)} {
+        eval_.reserve(args_.size());
+    }
 
   private:
     [[nodiscard]] auto do_score(double size, std::vector<bool> const &bound) const -> double override;

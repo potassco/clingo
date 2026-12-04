@@ -9,7 +9,6 @@
 #include <clingo/ground/term.hh>
 
 #include <clingo/core/core.hh>
-#include <clingo/core/location.hh>
 #include <clingo/core/logger.hh>
 #include <clingo/core/output.hh>
 #include <clingo/core/symbol.hh>
@@ -297,15 +296,15 @@ class StmSortAggrElem : public Stm {
     //! The first num_cond literals of the body must form the aggregate
     //! element's condition. The following literals are just used for grounding
     //! binding global variables of the aggregate and ensuring safety.
-    StmSortAggrElem(StateSortAggr &state, Location loc_weight, UTermVec tuple, ULitVec body, size_t num_cond,
-                    size_t priority, ProfileNodeInternal *node)
-        : state_{&state}, loc_weight_{loc_weight}, tuple_{std::move(tuple)}, body_{std::move(body)}, node_{node},
-          num_cond_{num_cond}, priority_{priority} {}
+    StmSortAggrElem(StateSortAggr &state, UTermVec tuple, ULitVec body, size_t num_cond, size_t priority,
+                    ProfileNodeInternal *node)
+        : state_{&state}, tuple_{std::move(tuple)}, body_{std::move(body)}, node_{node}, num_cond_{num_cond},
+          priority_{priority} {}
 
     //! Copy constructor.
     StmSortAggrElem(StmSortAggrElem const &other)
-        : state_{other.state_}, loc_weight_{other.loc_weight_}, tuple_{copy_uvec(other.tuple_)},
-          body_{copy_uvec(other.body_)}, node_{other.node_}, num_cond_{other.num_cond_}, priority_{other.priority_} {};
+        : state_{other.state_}, tuple_{copy_uvec(other.tuple_)}, body_{copy_uvec(other.body_)}, node_{other.node_},
+          num_cond_{other.num_cond_}, priority_{other.priority_} {};
     //! Move constructor.
     StmSortAggrElem(StmSortAggrElem &&other) noexcept = default;
     //! Copy assignment.
@@ -330,7 +329,6 @@ class StmSortAggrElem : public Stm {
     auto get_cond_(EvalContext const &ctx) -> std::pair<size_t, bool>;
 
     StateSortAggr *state_;
-    Location loc_weight_;
     UTermVec tuple_;
     ULitVec body_;
     ProfileNodeInternal *node_;

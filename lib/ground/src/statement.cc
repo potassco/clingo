@@ -403,8 +403,8 @@ void StmExternal::init_() {
                 return false;
             }
             if (stm_->type_) {
-                if (auto type = stm_->type_->second->eval(ctx); type && type->type() == SymbolType::function &&
-                                                                type->args().empty() && !type->has_classical_sign()) {
+                if (auto type = stm_->type_->eval(ctx); type && type->type() == SymbolType::function &&
+                                                        type->args().empty() && !type->has_classical_sign()) {
                     if (type->name() == "true") {
                         stm_->res_type_ = ExternalType::true_;
                     } else if (type->name() == "false") {
@@ -414,7 +414,7 @@ void StmExternal::init_() {
                     } else if (type->name() == "release") {
                         stm_->res_type_ = ExternalType::release;
                     } else {
-                        return expect(ctx, stm_->type_->first, logged_, "unexpected external type (got ", *type, ")");
+                        return expect(ctx, stm_->type_->loc(), logged_, "unexpected external type (got ", *type, ")");
                     }
                 } else {
                     return false;
@@ -427,7 +427,7 @@ void StmExternal::init_() {
         void do_vars(VariableSet &vars, VarSelectMode mode) const override {
             if (mode != VarSelectMode::provide) {
                 if (stm_->type_) {
-                    stm_->type_->second->vars(vars);
+                    stm_->type_->vars(vars);
                 }
                 stm_->atom_->vars(vars);
             }
@@ -435,7 +435,7 @@ void StmExternal::init_() {
         void do_print(std::ostream &out) const override {
             out << "#check(" << *stm_->atom_;
             if (stm_->type_) {
-                out << "," << *stm_->type_->second;
+                out << "," << *stm_->type_;
             }
             out << ")";
         }
@@ -459,7 +459,7 @@ void StmExternal::do_print(std::ostream &out) const {
     }
     out << " :- " << Util::p_range(body_, ", ", [](std::ostream &out, auto const &lit) { out << *lit; }) << ".";
     if (type_) {
-        out << " [" << *type_->second << "]";
+        out << " [" << *type_ << "]";
     }
 }
 
@@ -471,7 +471,7 @@ auto StmExternal::do_important() const -> VariableSet {
     VariableSet important;
     atom_->vars(important);
     if (type_) {
-        type_->second->vars(important);
+        type_->vars(important);
     }
     return important;
 }
@@ -507,7 +507,7 @@ void StmWeakConstraint::init_() {
         [[nodiscard]] auto do_check(EvalContext const &ctx) -> bool override {
             if (auto weight = stm_->weight_->eval(ctx);
                 weight && (weight->type() == SymbolType::number ||
-                           expect(ctx, stm_->loc_weight_, logged_, "number expected (", *weight, ")"))) {
+                           expect(ctx, stm_->weight_->loc(), logged_, "number expected (got ", *weight, ")"))) {
                 stm_->res_weight_ = *weight;
             } else {
                 return false;
@@ -515,7 +515,7 @@ void StmWeakConstraint::init_() {
             if (stm_->prio_) {
                 if (auto prio = stm_->prio_->eval(ctx);
                     prio && (prio->type() == SymbolType::number ||
-                             expect(ctx, stm_->loc_prio_, logged_, "number expected (", *prio, ")"))) {
+                             expect(ctx, stm_->prio_->loc(), logged_, "number expected (got ", *prio, ")"))) {
                     stm_->res_prio_ = *prio;
                 } else {
                     return false;
@@ -623,7 +623,7 @@ void StmHeuristic::init_() {
         [[nodiscard]] auto do_check(EvalContext const &ctx) -> bool override {
             if (auto weight = stm_->weight_->eval(ctx);
                 weight && (weight->type() == SymbolType::number ||
-                           expect(ctx, stm_->loc_weight_, logged_, "number expected (got ", *weight, ")"))) {
+                           expect(ctx, stm_->weight_->loc(), logged_, "number expected (got ", *weight, ")"))) {
                 stm_->res_weight_ = *weight;
             } else {
                 return false;
@@ -631,7 +631,7 @@ void StmHeuristic::init_() {
             if (stm_->prio_) {
                 if (auto prio = stm_->prio_->eval(ctx);
                     prio && (prio->type() == SymbolType::number ||
-                             expect(ctx, stm_->loc_prio_, logged_, "number expected (got ", *prio, ")"))) {
+                             expect(ctx, stm_->prio_->loc(), logged_, "number expected (got ", *prio, ")"))) {
                     stm_->res_prio_ = *prio;
                 } else {
                     return false;
@@ -652,7 +652,7 @@ void StmHeuristic::init_() {
                 } else if (type->name() == "true") {
                     stm_->res_type_ = HeuristicType::true_;
                 } else {
-                    return expect(ctx, stm_->loc_type_, logged_, "unexpected heuristic modifier (got ", *type, ")");
+                    return expect(ctx, stm_->type_->loc(), logged_, "unexpected heuristic modifier (got ", *type, ")");
                 }
             } else {
                 return false;

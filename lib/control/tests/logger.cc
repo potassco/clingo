@@ -117,8 +117,8 @@ TEST_CASE("logger_test") {
         REQUIRE(ground("p(1). #heuristic p(X). [1@bar,true]") ==
                 V{"<string>:1:27-30: info: number expected (got bar)"});
         REQUIRE(ground("#external a. [snarf]") == V{"<string>:1:15-20: info: unexpected external type (got snarf)"});
-        REQUIRE(ground("p(a). #minimize { X: p(X) }.") == V{"<string>:1:19-20: info: number expected (a)"});
-        REQUIRE(ground("p(a). #minimize { 1@X: p(X) }.") == V{"<string>:1:21-22: info: number expected (a)"});
+        REQUIRE(ground("p(a). #minimize { X: p(X) }.") == V{"<string>:1:19-20: info: number expected (got a)"});
+        REQUIRE(ground("p(a). #minimize { 1@X: p(X) }.") == V{"<string>:1:21-22: info: number expected (got a)"});
     }
     SECTION("disjunction") {
         // conditions must not depend positively on the atoms of their disjunction

@@ -20,7 +20,7 @@ auto LitInterval::do_output([[maybe_unused]] EvalContext const &ctx, [[maybe_unu
 }
 
 auto LitInterval::do_copy() const -> ULit {
-    return std::make_unique<LitInterval>(lhs_->copy(), lower_->copy(), upper_->copy(), loc_lower_, loc_upper_);
+    return std::make_unique<LitInterval>(lhs_->copy(), lower_->copy(), upper_->copy());
 }
 
 auto LitInterval::do_domain() const -> bool {
@@ -61,7 +61,7 @@ void LitInterval::do_vars(VariableSet &vars, VarSelectMode mode) const {
 auto LitInterval::do_matcher([[maybe_unused]] std::pmr::monotonic_buffer_resource &mbr,
                              [[maybe_unused]] MatcherType type, std::vector<bool> const &bound)
     -> std::pair<UMatcher, std::optional<size_t>> {
-    return {make_interval_matcher(bound, *lhs_, *lower_, *upper_, loc_lower_, loc_upper_, logged_), std::nullopt};
+    return {make_interval_matcher(bound, *lhs_, *lower_, *upper_, logged_), std::nullopt};
 }
 
 namespace {

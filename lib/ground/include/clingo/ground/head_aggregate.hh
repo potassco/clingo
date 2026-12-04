@@ -9,7 +9,6 @@
 #include <clingo/ground/term.hh>
 
 #include <clingo/core/core.hh>
-#include <clingo/core/location.hh>
 #include <clingo/core/logger.hh>
 #include <clingo/core/number.hh>
 #include <clingo/core/output.hh>
@@ -305,10 +304,10 @@ class StmHdAggr : public Stm {
 class StmHdAggrElem : public Stm {
   public:
     //! Construct the statement.
-    StmHdAggrElem(StateHdAggr &state, std::optional<std::pair<UTerm, AtomBase *>> head, Location loc_weight,
-                  UTermVec tuple, ULitVec body, ProfileNodeInternal *profile)
-        : loc_weight_{loc_weight}, state_{&state}, head_{head ? std::move(head->first) : nullptr},
-          base_{head ? head->second : nullptr}, tuple_{std::move(tuple)}, body_{std::move(body)}, profile_{profile} {}
+    StmHdAggrElem(StateHdAggr &state, std::optional<std::pair<UTerm, AtomBase *>> head, UTermVec tuple, ULitVec body,
+                  ProfileNodeInternal *profile)
+        : state_{&state}, head_{head ? std::move(head->first) : nullptr}, base_{head ? head->second : nullptr},
+          tuple_{std::move(tuple)}, body_{std::move(body)}, profile_{profile} {}
 
   private:
     friend class StateHdAggr;
@@ -326,7 +325,6 @@ class StmHdAggrElem : public Stm {
 
     auto get_cond_(EvalContext const &ctx) -> std::pair<size_t, bool>;
 
-    Location loc_weight_;
     StateHdAggr *state_;
     StateHdAggr::ElementKey *elem_key_ = nullptr;
     UTerm head_;

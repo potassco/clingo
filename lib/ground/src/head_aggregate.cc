@@ -238,7 +238,7 @@ StateHdAggr::ElementKey::ElementKey([[maybe_unused]] priv_tag tag, EvalContext c
                 *it = *val;
             } else {
                 neutral_val(fun) !=
-                    *val &&expect(ctx, elem.loc_weight_, elem.logged_, "non-negative number expected (got ", *val, ")");
+                    *val &&expect(ctx, (*jt)->loc(), elem.logged_, "non-negative number expected (got ", *val, ")");
                 return;
             }
         } else {

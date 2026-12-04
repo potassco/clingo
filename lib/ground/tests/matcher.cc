@@ -10,6 +10,8 @@ namespace CppClingo::Ground::Test {
 
 namespace {
 
+auto const loc = Location{Position{StaticString{}, 1, 1}, Position{StaticString{}, 1, 2}};
+
 class NullOutputLit : public OutputLit {
   private:
     void do_lit([[maybe_unused]] Sign sign, [[maybe_unused]] Symbol sym, [[maybe_unused]] size_t uid,
@@ -85,12 +87,11 @@ TEST_CASE("ground_matcher") {
     SECTION("interval") {
         ass = {std::nullopt, std::make_optional(CppClingo::SymbolStore::num_ref(1))};
         std::vector<bool> const bound = {false, true};
-        auto lhs = std::make_unique<TermVariable>(0);
-        auto lower = std::make_unique<TermVariable>(1);
-        auto upper = std::make_unique<TermSymbol>(CppClingo::SymbolStore::num_ref(3));
-        auto loc = Location{Position{StaticString{}, 1, 1}, Position{StaticString{}, 1, 2}};
+        auto lhs = std::make_unique<TermVariable>(loc, 0);
+        auto lower = std::make_unique<TermVariable>(loc, 1);
+        auto upper = std::make_unique<TermSymbol>(loc, CppClingo::SymbolStore::num_ref(3));
         auto logged = false;
-        auto matcher = make_interval_matcher(bound, *lhs, *lower, *upper, loc, loc, logged);
+        auto matcher = make_interval_matcher(bound, *lhs, *lower, *upper, logged);
         matcher->match(ctx);
         REQUIRE(matcher->next(ctx));
         REQUIRE(ass[0] == store->num_ref(1));
@@ -112,8 +113,8 @@ TEST_CASE("ground_matcher") {
     SECTION("comp") {
         ass = {std::make_optional(CppClingo::SymbolStore::num_ref(1))};
         std::vector<bool> const bound = {true};
-        auto lower = std::make_unique<TermVariable>(0);
-        auto upper = std::make_unique<TermSymbol>(CppClingo::SymbolStore::num_ref(2));
+        auto lower = std::make_unique<TermVariable>(loc, 0);
+        auto upper = std::make_unique<TermSymbol>(loc, CppClingo::SymbolStore::num_ref(2));
         auto matcher = make_comp_matcher(bound, *lower, Relation::less, *upper);
         matcher->match(ctx);
         REQUIRE(matcher->next(ctx));
@@ -126,8 +127,8 @@ TEST_CASE("ground_matcher") {
     SECTION("assign") {
         ass = {std::nullopt, std::make_optional(CppClingo::SymbolStore::num_ref(1))};
         std::vector<bool> const bound = {false, true};
-        auto lower = std::make_unique<TermVariable>(0);
-        auto upper = std::make_unique<TermVariable>(1);
+        auto lower = std::make_unique<TermVariable>(loc, 0);
+        auto upper = std::make_unique<TermVariable>(loc, 1);
         auto matcher = make_comp_matcher(bound, *lower, Relation::equal, *upper);
         matcher->match(ctx);
         REQUIRE(matcher->next(ctx));
@@ -147,8 +148,8 @@ TEST_CASE("ground_matcher") {
         auto base = AtomBase{};
         base.add(sym(1), StateAtom::fact, gen);
         base.add(sym(2), StateAtom::derived, gen);
-        auto a1 = std::make_unique<TermVariable>(0);
-        auto term = std::make_unique<TermFunction>(name, Util::make_vec<UTerm>(std::move(a1)));
+        auto a1 = std::make_unique<TermVariable>(loc, 0);
+        auto term = std::make_unique<TermFunction>(loc, name, Util::make_vec<UTerm>(std::move(a1)));
         auto symbol = Symbol{};
         auto matcher = make_non_fact_matcher(base, *term, symbol);
         matcher->init(ctx, 0);
@@ -187,9 +188,9 @@ TEST_CASE("ground_matcher") {
         base.add(sym(1, 1), StateAtom::derived, gen);
         base.add(sym(2, 2), StateAtom::derived, gen);
         base.add(sym(1, 3), StateAtom::derived, gen);
-        auto a1 = std::make_unique<TermSymbol>(CppClingo::SymbolStore::num_ref(1));
-        auto a2 = std::make_unique<TermVariable>(0);
-        auto term = std::make_unique<TermFunction>(name, Util::make_vec<UTerm>(std::move(a1), std::move(a2)));
+        auto a1 = std::make_unique<TermSymbol>(loc, CppClingo::SymbolStore::num_ref(1));
+        auto a2 = std::make_unique<TermVariable>(loc, 0);
+        auto term = std::make_unique<TermFunction>(loc, name, Util::make_vec<UTerm>(std::move(a1), std::move(a2)));
         std::vector<bool> const bound = {false};
         // match all
         auto o1 = size_t{0};
@@ -238,9 +239,11 @@ TEST_CASE("ground_matcher") {
         ass = {std::nullopt, std::nullopt, std::nullopt, std::nullopt};
         auto base = AtomBase{};
         auto t1 = std::make_unique<TermFunction>(
-            name, Util::make_vec<UTerm>(std::make_unique<TermVariable>(0), std::make_unique<TermVariable>(1)));
+            loc, name,
+            Util::make_vec<UTerm>(std::make_unique<TermVariable>(loc, 0), std::make_unique<TermVariable>(loc, 1)));
         auto t2 = std::make_unique<TermFunction>(
-            name, Util::make_vec<UTerm>(std::make_unique<TermVariable>(2), std::make_unique<TermVariable>(3)));
+            loc, name,
+            Util::make_vec<UTerm>(std::make_unique<TermVariable>(loc, 2), std::make_unique<TermVariable>(loc, 3)));
         std::vector<bool> const bound = {false, false, false, false};
         auto o1 = size_t{0};
         auto m1 = make_atom_matcher(mbr, bound, base, *t1, MatcherType::new_atoms, o1);
@@ -285,16 +288,16 @@ TEST_CASE("ground_matcher") {
         ass[0] = CppClingo::SymbolStore::num_ref(1);
         auto base = AtomBase{};
         // join: X=1, f(1,X,Y), f(1,Y,Z)
-        auto a1 = std::make_unique<TermSymbol>(CppClingo::SymbolStore::num_ref(1));
-        auto a2 = std::make_unique<TermVariable>(0);
-        auto a3 = std::make_unique<TermVariable>(1);
-        auto b1 = std::make_unique<TermSymbol>(CppClingo::SymbolStore::num_ref(1));
-        auto b2 = std::make_unique<TermVariable>(1);
-        auto b3 = std::make_unique<TermVariable>(2);
-        auto t1 =
-            std::make_unique<TermFunction>(name, Util::make_vec<UTerm>(std::move(a1), std::move(a2), std::move(a3)));
-        auto t2 =
-            std::make_unique<TermFunction>(name, Util::make_vec<UTerm>(std::move(b1), std::move(b2), std::move(b3)));
+        auto a1 = std::make_unique<TermSymbol>(loc, CppClingo::SymbolStore::num_ref(1));
+        auto a2 = std::make_unique<TermVariable>(loc, 0);
+        auto a3 = std::make_unique<TermVariable>(loc, 1);
+        auto b1 = std::make_unique<TermSymbol>(loc, CppClingo::SymbolStore::num_ref(1));
+        auto b2 = std::make_unique<TermVariable>(loc, 1);
+        auto b3 = std::make_unique<TermVariable>(loc, 2);
+        auto t1 = std::make_unique<TermFunction>(loc, name,
+                                                 Util::make_vec<UTerm>(std::move(a1), std::move(a2), std::move(a3)));
+        auto t2 = std::make_unique<TermFunction>(loc, name,
+                                                 Util::make_vec<UTerm>(std::move(b1), std::move(b2), std::move(b3)));
         std::vector<bool> const v1 = {true, false, false};
         std::vector<bool> const v2 = {true, true, false};
         auto o1 = size_t{0};

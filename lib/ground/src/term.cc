@@ -96,13 +96,13 @@ auto TermProjection::do_rename([[maybe_unused]] SymbolStore &store, RenameMode m
         return nullptr;
     }
     if (mode == RenameMode::rename_projection && vars != nullptr) {
-        return std::make_unique<TermVariable>((*vars)++);
+        return std::make_unique<TermVariable>(loc(), (*vars)++);
     }
-    return std::make_unique<TermProjection>();
+    return std::make_unique<TermProjection>(loc());
 }
 
 auto TermProjection::do_rename([[maybe_unused]] Util::unordered_map<size_t, size_t> &vars) const -> UTerm {
-    return std::make_unique<TermProjection>();
+    return std::make_unique<TermProjection>(loc());
 }
 
 void TermProjection::do_vars([[maybe_unused]] VariableSet &vars, [[maybe_unused]] bool provide) const {
@@ -113,7 +113,7 @@ void TermProjection::do_print(std::ostream &out) const {
 }
 
 auto TermProjection::do_copy() const -> UTerm {
-    return std::make_unique<TermProjection>();
+    return std::make_unique<TermProjection>(loc());
 }
 
 auto TermProjection::do_hash() const -> size_t {
@@ -149,13 +149,13 @@ auto TermSymbol::do_eval([[maybe_unused]] EvalContext const &ctx) const -> std::
 auto TermSymbol::do_rename([[maybe_unused]] SymbolStore &store, [[maybe_unused]] RenameMode mode, String const *name,
                            [[maybe_unused]] size_t *vars) const -> UTerm {
     if (name != nullptr && sym_->type() == SymbolType::function) {
-        return std::make_unique<TermSymbol>(store.fun_ref(*name, sym_->args(), sym_->has_classical_sign()));
+        return std::make_unique<TermSymbol>(loc(), store.fun_ref(*name, sym_->args(), sym_->has_classical_sign()));
     }
-    return std::make_unique<TermSymbol>(*sym_);
+    return std::make_unique<TermSymbol>(loc(), *sym_);
 }
 
 auto TermSymbol::do_rename([[maybe_unused]] Util::unordered_map<size_t, size_t> &vars) const -> UTerm {
-    return std::make_unique<TermSymbol>(*sym_);
+    return std::make_unique<TermSymbol>(loc(), *sym_);
 }
 
 void TermSymbol::do_vars([[maybe_unused]] VariableSet &vars, [[maybe_unused]] bool provide) const {
@@ -166,7 +166,7 @@ void TermSymbol::do_print(std::ostream &out) const {
 }
 
 auto TermSymbol::do_copy() const -> UTerm {
-    return std::make_unique<TermSymbol>(*sym_);
+    return std::make_unique<TermSymbol>(loc(), *sym_);
 }
 
 auto TermSymbol::do_hash() const -> size_t {
@@ -230,7 +230,7 @@ void TermFormatString::report_(EvalContext const &ctx) const {
         return;
     }
     logged_ = true;
-    auto report = Report{ctx.log(), MessageCode::info_operation_undefined, loc_};
+    auto report = Report{ctx.log(), MessageCode::info_operation_undefined, loc()};
     auto &out = report.out();
     out << "operation undefined:\n  f\"";
     for (auto const &elem : elems_) {
@@ -271,7 +271,7 @@ auto TermFormatString::do_rename([[maybe_unused]] SymbolStore &store, RenameMode
             },
             elem);
     }
-    return std::make_unique<TermFormatString>(loc_, std::move(renamed));
+    return std::make_unique<TermFormatString>(loc(), std::move(renamed));
 }
 
 auto TermFormatString::do_rename(Util::unordered_map<size_t, size_t> &vars) const -> UTerm {
@@ -289,7 +289,7 @@ auto TermFormatString::do_rename(Util::unordered_map<size_t, size_t> &vars) cons
             },
             elem);
     }
-    return std::make_unique<TermFormatString>(loc_, std::move(renamed));
+    return std::make_unique<TermFormatString>(loc(), std::move(renamed));
 }
 
 void TermFormatString::do_vars(VariableSet &vars, bool provide) const {
@@ -340,7 +340,7 @@ auto TermFormatString::do_copy() const -> UTerm {
             },
             elem);
     }
-    return std::make_unique<TermFormatString>(loc_, std::move(elems));
+    return std::make_unique<TermFormatString>(loc(), std::move(elems));
 }
 
 auto TermFormatString::do_hash() const -> size_t {
@@ -393,11 +393,11 @@ auto TermVariable::do_eval([[maybe_unused]] EvalContext const &ctx) const -> std
 auto TermVariable::do_rename([[maybe_unused]] SymbolStore &store, RenameMode mode, [[maybe_unused]] String const *name,
                              size_t *vars) const -> UTerm {
     assert(name == nullptr);
-    return std::make_unique<TermVariable>(mode == RenameMode::rename_vars && vars != nullptr ? (*vars)++ : var_);
+    return std::make_unique<TermVariable>(loc(), mode == RenameMode::rename_vars && vars != nullptr ? (*vars)++ : var_);
 }
 
 auto TermVariable::do_rename(Util::unordered_map<size_t, size_t> &vars) const -> UTerm {
-    return std::make_unique<TermVariable>(vars.try_emplace(var_, vars.size()).first.value());
+    return std::make_unique<TermVariable>(loc(), vars.try_emplace(var_, vars.size()).first.value());
 }
 
 void TermVariable::do_vars(VariableSet &vars, [[maybe_unused]] bool provide) const {
@@ -409,7 +409,7 @@ void TermVariable::do_print(std::ostream &out) const {
 }
 
 auto TermVariable::do_copy() const -> UTerm {
-    return std::make_unique<TermVariable>(var_);
+    return std::make_unique<TermVariable>(loc(), var_);
 }
 
 auto TermVariable::do_hash() const -> size_t {
@@ -559,7 +559,7 @@ auto TermLinear::do_match(EvalContext const &ctx, Symbol sym) const -> bool {
     auto const &y = sym.num();
     if (x) {
         if (x->type() != SymbolType::number) {
-            return expect(ctx, loc_, logged_, "number expected (got ", *x, ")");
+            return expect(ctx, loc(), logged_, "number expected (got ", *x, ")");
         }
         return eq_ma(m_, x->num(), n_, y);
     }
@@ -575,7 +575,7 @@ auto TermLinear::do_eval(EvalContext const &ctx) const -> std::optional<Symbol> 
         }
     }
     if (auto var = ctx.ass()[var_];
-        var && (var->type() == SymbolType::number || expect(ctx, loc_, logged_, "number expected (got ", *var, ")"))) {
+        var && (var->type() == SymbolType::number || expect(ctx, loc(), logged_, "number expected (got ", *var, ")"))) {
         return eval_ma(ctx.store(), m_, *var, n_);
     }
     return std::nullopt;
@@ -585,13 +585,13 @@ auto TermLinear::do_rename([[maybe_unused]] SymbolStore &store, RenameMode mode,
                            size_t *vars) const -> UTerm {
     assert(name == nullptr);
     if (mode == RenameMode::rename_vars && vars != nullptr) {
-        return std::make_unique<TermVariable>((*vars)++);
+        return std::make_unique<TermVariable>(loc(), (*vars)++);
     }
-    return std::make_unique<TermLinear>(loc_, m_, var_, n_);
+    return std::make_unique<TermLinear>(loc(), m_, var_, n_);
 }
 
 auto TermLinear::do_rename(Util::unordered_map<size_t, size_t> &vars) const -> UTerm {
-    return std::make_unique<TermLinear>(loc_, m_, vars.try_emplace(var_, vars.size()).first.value(), n_);
+    return std::make_unique<TermLinear>(loc(), m_, vars.try_emplace(var_, vars.size()).first.value(), n_);
 }
 
 void TermLinear::do_vars(VariableSet &vars, [[maybe_unused]] bool provide) const {
@@ -603,7 +603,7 @@ void TermLinear::do_print(std::ostream &out) const {
 }
 
 auto TermLinear::do_copy() const -> UTerm {
-    return std::make_unique<TermLinear>(loc_, m_, var_, n_);
+    return std::make_unique<TermLinear>(loc(), m_, var_, n_);
 }
 
 auto TermLinear::do_hash() const -> size_t {
@@ -684,19 +684,19 @@ auto TermUnary::do_eval(EvalContext const &ctx) const -> std::optional<Symbol> {
                 if (rhs->type() == SymbolType::function) {
                     return rhs->flip_classical_sign();
                 }
-                expect(ctx, loc_rhs_, logged_, "number or function expected (got ", *rhs, ")");
+                expect(ctx, rhs_->loc(), logged_, "number or function expected (got ", *rhs, ")");
                 break;
             }
             case UnaryOperator::negate: {
                 if (rhs->type() == SymbolType::number ||
-                    expect(ctx, loc_rhs_, logged_, "number expected (got ", *rhs, ")")) {
+                    expect(ctx, rhs_->loc(), logged_, "number expected (got ", *rhs, ")")) {
                     return ctx.store().num_ref(~rhs->num());
                 }
                 break;
             }
             case UnaryOperator::abs: {
                 if (rhs->type() == SymbolType::number ||
-                    expect(ctx, loc_rhs_, logged_, "number expected (got ", *rhs, ")")) {
+                    expect(ctx, rhs_->loc(), logged_, "number expected (got ", *rhs, ")")) {
                     return ctx.store().num_ref(abs(rhs->num()));
                 }
                 break;
@@ -710,13 +710,13 @@ auto TermUnary::do_rename(SymbolStore &store, RenameMode mode, String const *nam
     // NOTE: a name is passed for classically negated atoms
     assert(name == nullptr || op_ == UnaryOperator::minus);
     if (op_ != UnaryOperator::minus && mode == RenameMode::rename_vars && vars != nullptr) {
-        return std::make_unique<TermVariable>((*vars)++);
+        return std::make_unique<TermVariable>(loc(), (*vars)++);
     }
-    return std::make_unique<TermUnary>(op_, loc_rhs_, rhs_->rename(store, mode, name, vars));
+    return std::make_unique<TermUnary>(loc(), op_, rhs_->rename(store, mode, name, vars));
 }
 
 auto TermUnary::do_rename(Util::unordered_map<size_t, size_t> &vars) const -> UTerm {
-    return std::make_unique<TermUnary>(op_, loc_rhs_, rhs_->rename(vars));
+    return std::make_unique<TermUnary>(loc(), op_, rhs_->rename(vars));
 }
 
 void TermUnary::do_vars(VariableSet &vars, bool provide) const {
@@ -749,7 +749,7 @@ void TermUnary::do_print(std::ostream &out) const {
 }
 
 auto TermUnary::do_copy() const -> UTerm {
-    return std::make_unique<TermUnary>(op_, loc_rhs_, rhs_->copy());
+    return std::make_unique<TermUnary>(loc(), op_, rhs_->copy());
 }
 
 auto TermUnary::do_hash() const -> size_t {
@@ -831,9 +831,9 @@ auto small_binop(BinaryOperator op, int32_t a, int32_t b) -> std::optional<int32
 
 auto TermBinary::do_eval(EvalContext const &ctx) const -> std::optional<Symbol> {
     if (auto lhs = lhs_->eval(ctx);
-        lhs && (is_number(*lhs) || expect(ctx, loc_lhs_, logged_, "number expected (got ", *lhs, ")"))) {
+        lhs && (is_number(*lhs) || expect(ctx, lhs_->loc(), logged_, "number expected (got ", *lhs, ")"))) {
         if (auto rhs = rhs_->eval(ctx);
-            rhs && (is_number(*rhs) || expect(ctx, loc_rhs_, logged_, "number expected (got ", *rhs, ")"))) {
+            rhs && (is_number(*rhs) || expect(ctx, rhs_->loc(), logged_, "number expected (got ", *rhs, ")"))) {
             if (auto a = lhs->small_num(), b = rhs->small_num(); a.has_value() && b.has_value()) {
                 if (auto res = small_binop(op_, *a, *b); res.has_value()) {
                     return SymbolStore::num_ref(*res);
@@ -846,7 +846,7 @@ auto TermBinary::do_eval(EvalContext const &ctx) const -> std::optional<Symbol> 
                 }
                 case BinaryOperator::div: {
                     if (rhs->num() != 0 ||
-                        expect(ctx, loc_rhs_, logged_, "non-zero number expected (got ", *rhs, ")")) {
+                        expect(ctx, rhs_->loc(), logged_, "non-zero number expected (got ", *rhs, ")")) {
                         return store.num_ref(lhs->num() / rhs->num());
                     }
                     break;
@@ -856,7 +856,7 @@ auto TermBinary::do_eval(EvalContext const &ctx) const -> std::optional<Symbol> 
                 }
                 case BinaryOperator::mod: {
                     if (rhs->num() != 0 ||
-                        expect(ctx, loc_rhs_, logged_, "non-zero number expected (got ", *rhs, ")")) {
+                        expect(ctx, rhs_->loc(), logged_, "non-zero number expected (got ", *rhs, ")")) {
                         return store.num_ref(lhs->num() % rhs->num());
                     }
                     break;
@@ -869,7 +869,7 @@ auto TermBinary::do_eval(EvalContext const &ctx) const -> std::optional<Symbol> 
                 }
                 case BinaryOperator::pow: {
                     if (rhs->num() >= 0 ||
-                        expect(ctx, loc_rhs_, logged_, "non-negative number expected (got ", *rhs, ")")) {
+                        expect(ctx, rhs_->loc(), logged_, "non-negative number expected (got ", *rhs, ")")) {
                         return store.num_ref(pow(lhs->num(), rhs->num()));
                     }
                     break;
@@ -889,16 +889,16 @@ auto TermBinary::do_eval(EvalContext const &ctx) const -> std::optional<Symbol> 
 auto TermBinary::do_rename(SymbolStore &store, RenameMode mode, String const *name, size_t *vars) const -> UTerm {
     assert(name == nullptr);
     if (mode == RenameMode::rename_vars && vars != nullptr) {
-        return std::make_unique<TermVariable>((*vars)++);
+        return std::make_unique<TermVariable>(loc(), (*vars)++);
     }
     auto lhs = lhs_->rename(store, mode, name, vars);
-    return std::make_unique<TermBinary>(loc_lhs_, std::move(lhs), op_, loc_rhs_, rhs_->rename(store, mode, name, vars));
+    return std::make_unique<TermBinary>(loc(), std::move(lhs), op_, rhs_->rename(store, mode, name, vars));
 }
 
 auto TermBinary::do_rename(Util::unordered_map<size_t, size_t> &vars) const -> UTerm {
     auto lhs = lhs_->rename(vars);
     auto rhs = rhs_->rename(vars);
-    return std::make_unique<TermBinary>(loc_lhs_, std::move(lhs), op_, loc_rhs_, std::move(rhs));
+    return std::make_unique<TermBinary>(loc(), std::move(lhs), op_, std::move(rhs));
 }
 
 void TermBinary::do_vars(VariableSet &vars, bool provide) const {
@@ -954,7 +954,7 @@ void TermBinary::do_print(std::ostream &out) const {
 }
 
 auto TermBinary::do_copy() const -> UTerm {
-    return std::make_unique<TermBinary>(loc_lhs_, lhs_->copy(), op_, loc_rhs_, rhs_->copy());
+    return std::make_unique<TermBinary>(loc(), lhs_->copy(), op_, rhs_->copy());
 }
 
 auto TermBinary::do_hash() const -> size_t {
@@ -1014,7 +1014,7 @@ auto TermTuple::do_find(EvalContext const &ctx) const -> std::optional<std::opti
 auto TermTuple::do_rename(SymbolStore &store, RenameMode mode, [[maybe_unused]] String const *name, size_t *vars) const
     -> UTerm {
     assert(name == nullptr);
-    return std::make_unique<TermTuple>(rename_args(args_, store, mode, vars));
+    return std::make_unique<TermTuple>(loc(), rename_args(args_, store, mode, vars));
 }
 
 auto TermTuple::do_rename(Util::unordered_map<size_t, size_t> &vars) const -> UTerm {
@@ -1023,7 +1023,7 @@ auto TermTuple::do_rename(Util::unordered_map<size_t, size_t> &vars) const -> UT
     for (auto const &arg : args_) {
         args.emplace_back(arg->rename(vars));
     }
-    return std::make_unique<TermTuple>(std::move(args));
+    return std::make_unique<TermTuple>(loc(), std::move(args));
 }
 
 void TermTuple::do_vars(VariableSet &vars, bool provide) const {
@@ -1053,7 +1053,7 @@ auto TermTuple::do_copy() const -> UTerm {
     for (auto const &arg : args_) {
         args.emplace_back(arg->copy());
     }
-    return std::make_unique<TermTuple>(std::move(args));
+    return std::make_unique<TermTuple>(loc(), std::move(args));
 }
 
 auto TermTuple::do_hash() const -> size_t {
@@ -1113,7 +1113,8 @@ auto TermFunction::do_find(EvalContext const &ctx) const -> std::optional<std::o
 }
 
 auto TermFunction::do_rename(SymbolStore &store, RenameMode mode, String const *name, size_t *vars) const -> UTerm {
-    return std::make_unique<TermFunction>(name != nullptr ? *name : *name_, rename_args(args_, store, mode, vars));
+    return std::make_unique<TermFunction>(loc(), name != nullptr ? *name : *name_,
+                                          rename_args(args_, store, mode, vars));
 }
 
 auto TermFunction::do_rename(Util::unordered_map<size_t, size_t> &vars) const -> UTerm {
@@ -1122,7 +1123,7 @@ auto TermFunction::do_rename(Util::unordered_map<size_t, size_t> &vars) const ->
     for (auto const &arg : args_) {
         args.emplace_back(arg->rename(vars));
     }
-    return std::make_unique<TermFunction>(*name_, std::move(args));
+    return std::make_unique<TermFunction>(loc(), *name_, std::move(args));
 }
 
 void TermFunction::do_vars(VariableSet &vars, bool provide) const {
@@ -1151,7 +1152,7 @@ auto TermFunction::do_copy() const -> UTerm {
     for (auto const &arg : args_) {
         args.emplace_back(arg->copy());
     }
-    return std::make_unique<TermFunction>(*name_, std::move(args));
+    return std::make_unique<TermFunction>(loc(), *name_, std::move(args));
 }
 
 auto TermFunction::do_hash() const -> size_t {

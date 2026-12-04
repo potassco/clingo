@@ -65,11 +65,11 @@ class BuilderTerm {
     //! Translate variables.
     auto operator()(Input::TermVariable const &term) const -> Ground::UTerm {
         assert(var_map_->contains(term.name()));
-        return std::make_unique<Ground::TermVariable>(var_map_->find(term.name())->second);
+        return std::make_unique<Ground::TermVariable>(term.loc(), var_map_->find(term.name())->second);
     }
     //! Translate symbols.
     auto operator()(Input::TermSymbol const &term) const -> Ground::UTerm {
-        return std::make_unique<Ground::TermSymbol>(term.value());
+        return std::make_unique<Ground::TermSymbol>(term.loc(), term.value());
     }
     //! Translate format strings.
     auto operator()(Input::TermFormatString const &term) const -> Ground::UTerm {
@@ -99,7 +99,7 @@ class BuilderTerm {
                 [this]<class T>(T const &arg) -> Ground::UTerm {
                     if constexpr (Util::matches<T, Input::Projection>) {
                         *has_projection_ = true;
-                        return std::make_unique<Ground::TermProjection>();
+                        return std::make_unique<Ground::TermProjection>(arg.loc());
                     } else {
                         return std::visit(*this, arg);
                     }
@@ -114,14 +114,15 @@ class BuilderTerm {
     auto operator()(Input::TermTuple const &term) const -> Ground::UTerm {
         assert(term.pool().size() == 1 && std::holds_alternative<Input::ArgumentTuple>(term.pool().front()));
         return std::make_unique<Ground::TermTuple>(
-            handle_args(std::get<Input::ArgumentTuple>(term.pool().front()).elems()));
+            term.loc(), handle_args(std::get<Input::ArgumentTuple>(term.pool().front()).elems()));
     }
     //! Translate functions.
     //!
     //! Assumes that the arguments consist of a single pool.
     auto operator()(Input::TermFunction const &term) const -> Ground::UTerm {
         assert(!term.external() && term.pool().size() == 1);
-        return std::make_unique<Ground::TermFunction>(term.name(), handle_args(term.pool().front().elems()));
+        return std::make_unique<Ground::TermFunction>(term.loc(), term.name(),
+                                                      handle_args(term.pool().front().elems()));
     }
     //! Translate absolute value terms.
     //!
@@ -129,13 +130,13 @@ class BuilderTerm {
     auto operator()(Input::TermAbs const &term) const -> Ground::UTerm {
         assert(term.pool().size() == 1);
         auto const &rhs = term.pool().front();
-        return std::make_unique<Ground::TermUnary>(Ground::UnaryOperator::abs, location(rhs), std::visit(*this, rhs));
+        return std::make_unique<Ground::TermUnary>(term.loc(), Ground::UnaryOperator::abs, std::visit(*this, rhs));
     }
     //! Translate unary terms.
     auto operator()(Input::TermUnary const &term) const -> Ground::UTerm {
         Ground::UnaryOperator op =
             term.op() == Input::UnaryOperator::minus ? Ground::UnaryOperator::minus : Ground::UnaryOperator::negate;
-        return std::make_unique<Ground::TermUnary>(op, location(*term.rhs()), std::visit(*this, *term.rhs()));
+        return std::make_unique<Ground::TermUnary>(term.loc(), op, std::visit(*this, *term.rhs()));
     }
     //! Translate binary terms.
     //!
@@ -147,9 +148,8 @@ class BuilderTerm {
             return std::make_unique<Ground::TermLinear>(term.loc(), lin->m(), var_map_->find(lin->x())->second,
                                                         lin->n());
         }
-        return std::make_unique<Ground::TermBinary>(location(*term.lhs()), std::visit(*this, *term.lhs()),
-                                                    map_binary_op(term.op()), location(*term.rhs()),
-                                                    std::visit(*this, *term.rhs()));
+        return std::make_unique<Ground::TermBinary>(term.loc(), std::visit(*this, *term.lhs()),
+                                                    map_binary_op(term.op()), std::visit(*this, *term.rhs()));
     }
 
   private:

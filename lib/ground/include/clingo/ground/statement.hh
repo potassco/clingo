@@ -134,8 +134,8 @@ class StmRule : public Stm {
 class StmExternal : public Stm {
   public:
     //! Construct the statement.
-    StmExternal(Location loc, Ground::UTerm atom, AtomBase &base, std::vector<size_t> indices, ULitVec body,
-                std::optional<std::pair<Location, UTerm>> type, ProfileNodeInternal *node)
+    StmExternal(Location loc, Ground::UTerm atom, AtomBase &base, std::vector<size_t> indices, ULitVec body, UTerm type,
+                ProfileNodeInternal *node)
         : loc_{loc}, type_{std::move(type)}, atom_{std::move(atom)}, base_{&base}, indices_{std::move(indices)},
           body_{std::move(body)}, node_{node} {
         init_();
@@ -159,7 +159,7 @@ class StmExternal : public Stm {
     [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return node_; }
 
     Location loc_;
-    std::optional<std::pair<Location, UTerm>> type_;
+    UTerm type_;
     //! The head of the rule.
     //!
     //! Note that this unique pointer is zero in case of constraints.
@@ -181,10 +181,8 @@ class StmExternal : public Stm {
 class StmWeakConstraint : public Stm {
   public:
     //! Construct the statement.
-    StmWeakConstraint(Location loc_weight, UTerm weight, std::optional<std::pair<Location, UTerm>> prio, UTermVec terms,
-                      ULitVec body, ProfileNodeInternal *node)
-        : loc_weight_{loc_weight}, loc_prio_{prio ? prio->first : loc_weight_}, weight_{std::move(weight)},
-          prio_{prio ? std::move(prio->second) : nullptr}, terms_{std::move(terms)}, body_{std::move(body)},
+    StmWeakConstraint(UTerm weight, UTerm prio, UTermVec terms, ULitVec body, ProfileNodeInternal *node)
+        : weight_{std::move(weight)}, prio_{std::move(prio)}, terms_{std::move(terms)}, body_{std::move(body)},
           node_{node} {
         init_();
     }
@@ -204,8 +202,6 @@ class StmWeakConstraint : public Stm {
     [[nodiscard]] auto do_priority() const -> size_t override { return std::numeric_limits<size_t>::max(); }
     [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return node_; }
 
-    Location loc_weight_;
-    Location loc_prio_;
     UTerm weight_;
     UTerm prio_;
     UTermVec terms_;
@@ -220,12 +216,10 @@ class StmWeakConstraint : public Stm {
 class StmHeuristic : public Stm {
   public:
     //! Construct the statement.
-    StmHeuristic(UTerm atom, AtomBase &base, ULitVec body, Location loc_weight, UTerm weight,
-                 std::optional<std::pair<Location, UTerm>> prio, Location loc_type, UTerm type,
+    StmHeuristic(UTerm atom, AtomBase &base, ULitVec body, UTerm weight, UTerm prio, UTerm type,
                  ProfileNodeInternal *node)
-        : loc_weight_{loc_weight}, loc_prio_{prio ? prio->first : loc_weight_}, loc_type_{loc_type},
-          atom_{std::move(atom)}, base_{&base}, weight_{std::move(weight)},
-          prio_{prio ? std::move(prio->second) : nullptr}, type_{std::move(type)}, body_{std::move(body)}, node_{node} {
+        : atom_{std::move(atom)}, base_{&base}, weight_{std::move(weight)}, prio_{std::move(prio)},
+          type_{std::move(type)}, body_{std::move(body)}, node_{node} {
         init_();
     }
 
@@ -244,9 +238,6 @@ class StmHeuristic : public Stm {
     [[nodiscard]] auto do_priority() const -> size_t override { return std::numeric_limits<size_t>::max(); }
     [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return node_; }
 
-    Location loc_weight_;
-    Location loc_prio_;
-    Location loc_type_;
     UTerm atom_;
     AtomBase *base_;
     UTerm weight_;

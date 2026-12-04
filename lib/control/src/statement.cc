@@ -23,12 +23,11 @@ void build_sort(BuildContext &ctx, Input::BdLitSort const &lit, Ground::ProfileN
 
     auto dom = true;      // all literals in conditions are domain
     auto sp_elems = true; // all conditions are single-pass
-    auto elems = std::vector<std::tuple<Location, Ground::UTermVec, Ground::ULitVec>>{};
+    auto elems = std::vector<std::tuple<Ground::UTermVec, Ground::ULitVec>>{};
     elems.reserve(lit.elems().size());
     for (auto const &elem : lit.elems()) {
         auto elem_vars = Ground::VariableSet{};
         // tuple
-        auto loc = elem.tuple().empty() ? elem.loc() : location(elem.tuple().front());
         auto tuple = Ground::UTermVec{};
         tuple.reserve(elem.tuple().size());
         for (auto const &term : elem.tuple()) {
@@ -53,7 +52,7 @@ void build_sort(BuildContext &ctx, Input::BdLitSort const &lit, Ground::ProfileN
                 vars_global.emplace(var);
             }
         };
-        elems.emplace_back(loc, std::move(tuple), std::move(cond));
+        elems.emplace_back(std::move(tuple), std::move(cond));
     }
 
     auto elem_priority = ctx.inc_priority();
@@ -69,14 +68,14 @@ void build_sort(BuildContext &ctx, Input::BdLitSort const &lit, Ground::ProfileN
 
     // add accumulation rules for tuples
     auto add_elem = [&]<class T>(auto &state) {
-        for (auto &[loc, tuple, cond] : elems) {
+        for (auto &[tuple, cond] : elems) {
             auto num = cond.size();
             cond.reserve(ctx.body().size() + cond.size());
             for (auto const &lit : ctx.body()) {
                 cond.emplace_back(lit->copy());
             }
-            ctx.gcomp().add(std::make_unique<T>(state, loc, std::move(tuple), std::move(cond), num, elem_priority,
-                                                get_node(false)));
+            ctx.gcomp().add(
+                std::make_unique<T>(state, std::move(tuple), std::move(cond), num, elem_priority, get_node(false)));
         }
     };
 
@@ -84,14 +83,14 @@ void build_sort(BuildContext &ctx, Input::BdLitSort const &lit, Ground::ProfileN
     auto add_sp_elems = [&]<class T>(auto &state) {
         std::vector<T> stms;
         stms.reserve(elems.size());
-        for (auto &[loc, tuple, cond] : elems) {
+        for (auto &[tuple, cond] : elems) {
             if (sub_node == nullptr && node != nullptr) {
                 sub_node =
                     &node->add_child(std::make_unique<Ground::ProfileNodeExpression<Input::BdLitSort>>(lit, true));
             }
             auto num = cond.size();
             cond.emplace_back(std::make_unique<Ground::LitTuple>(state.global(), state.symbols()));
-            stms.emplace_back(state, loc, std::move(tuple), std::move(cond), num, elem_priority, get_node(true));
+            stms.emplace_back(state, std::move(tuple), std::move(cond), num, elem_priority, get_node(true));
         }
         return stms;
     };
@@ -187,18 +186,13 @@ class BuilderStm {
     }
 
     void operator()(Input::StmWeakConstraint const &stm, Ground::ProfileNodeInternal *node) const {
-        // NOLINTBEGIN(bugprone-unchecked-optional-access)
         build_body_(stm.body(), node);
         auto const &tuple = stm.tuple();
         auto prio = build_term_(tuple.prio());
         auto weight = build_term_(tuple.weight());
         auto terms = build_term_vec_(tuple.terms());
         ctx_->gcomp().add(std::make_unique<Ground::StmWeakConstraint>(
-            location(tuple.weight()), std::move(weight),
-            prio ? std::make_optional<std::pair<Location, Ground::UTerm>>(location(*tuple.prio()), *std::move(prio))
-                 : std::nullopt,
-            std::move(terms), std::move(ctx_->body()), node));
-        // NOLINTEND(bugprone-unchecked-optional-access)
+            std::move(weight), prio ? *std::move(prio) : nullptr, std::move(terms), std::move(ctx_->body()), node));
     }
 
     void operator()(Input::StmHeuristic const &stm, Ground::ProfileNodeInternal *node) const {
@@ -209,11 +203,9 @@ class BuilderStm {
         auto prio = build_term_(stm.prio());
         auto weight = build_term_(stm.weight());
         auto type = build_term_(stm.type());
-        ctx_->gcomp().add(std::make_unique<Ground::StmHeuristic>(
-            std::move(atom), base, std::move(ctx_->body()), location(stm.weight()), std::move(weight),
-            prio ? std::make_optional<std::pair<Location, Ground::UTerm>>(location(*stm.prio()), *std::move(prio))
-                 : std::nullopt,
-            location(stm.type()), std::move(type), node));
+        ctx_->gcomp().add(std::make_unique<Ground::StmHeuristic>(std::move(atom), base, std::move(ctx_->body()),
+                                                                 std::move(weight), prio ? *std::move(prio) : nullptr,
+                                                                 std::move(type), node));
         // NOLINTEND(bugprone-unchecked-optional-access)
     }
 
@@ -230,11 +222,9 @@ class BuilderStm {
         build_body_(stm.body(), node);
         auto [atom, base, indices] = ctx_->simple_lit(stm.atom());
         auto type = build_term_(stm.type());
-        ctx_->gcomp().add(std::make_unique<Ground::StmExternal>(
-            stm.loc(), std::move(atom), base, std::move(indices), std::move(ctx_->body()),
-            type ? std::make_optional<std::pair<Location, Ground::UTerm>>(location(*stm.type()), *std::move(type))
-                 : std::nullopt,
-            node));
+        ctx_->gcomp().add(std::make_unique<Ground::StmExternal>(stm.loc(), std::move(atom), base, std::move(indices),
+                                                                std::move(ctx_->body()),
+                                                                type ? *std::move(type) : nullptr, node));
         // NOLINTEND(bugprone-unchecked-optional-access)
     }
 
