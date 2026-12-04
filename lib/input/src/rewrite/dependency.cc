@@ -224,6 +224,21 @@ class Unifier {
     template <class T, class U> auto match_(Symbol const &a, U const &b) = delete;
 
   private:
+    //! Follow the bindings of variables.
+    //!
+    //! Bindings are acyclic because the occurs check also follows bindings.
+    [[nodiscard]] auto deref_(Term const &term) const -> Term const & {
+        auto const *res = &term;
+        while (auto const *var = std::get_if<TermVariable>(res)) {
+            auto it = ass_.find(var->name());
+            if (it == ass_.end()) {
+                break;
+            }
+            res = it->second;
+        }
+        return *res;
+    }
+
     auto occurs_check_(String name, ArgumentTuple const &tup) -> bool {
         return std::ranges::all_of(tup.elems(), [name, this](auto const &arg) {
             if (auto const *term = std::get_if<Term>(&arg); term != nullptr) {
@@ -238,7 +253,11 @@ class Unifier {
         return std::visit(
             [&, this]<class T>(T const &v_b) -> bool {
                 if constexpr (Util::matches<T, TermVariable>) {
-                    return name != v_b.name();
+                    if (name == v_b.name()) {
+                        return false;
+                    }
+                    auto it = ass_.find(v_b.name());
+                    return it == ass_.end() || occurs_check_(name, *it->second);
                 } else if constexpr (Util::matches<T, TermSymbol>) {
                     return true;
                 } else if constexpr (Util::matches<T, TermTuple>) {
@@ -299,9 +318,12 @@ class Unifier {
         return std::visit(
             [&, this]<class T>(T const &v_b) -> bool {
                 if constexpr (Util::matches<T, TermVariable>) {
+                    if (auto it = ass_.find(v_b.name()); it != ass_.end()) {
+                        return match_(a, *it->second);
+                    }
                     terms_.emplace_back(TermSymbol{v_b.loc(), a});
-                    auto [it, ins] = ass_.try_emplace(v_b.name(), &terms_.back());
-                    return ins || match_(a, *it->second);
+                    ass_.emplace(v_b.name(), &terms_.back());
+                    return true;
                 } else if constexpr (Util::matches<T, TermFormatString>) {
                     return a.type() == SymbolType::string;
                 } else if constexpr (Util::matches<T, TermSymbol>) {
@@ -360,9 +382,11 @@ class Unifier {
     }
 
     auto unify_(LinearTerm const &a, LinearTerm const &b) -> bool {
+        // the left-hand side of m_b * y = m_a * x + n_a - n_b is divisible by
+        // m_b and so is m_a * x
         auto n = a.n() - b.n();
         if (n % b.m() != 0) {
-            return true;
+            return false;
         }
         // var = m_a / m_b * tx + (n_a - n_b) / m_b
         auto m = a.m() / b.m();
@@ -372,11 +396,44 @@ class Unifier {
             TermBinary{location(a.term_mx()), TermSymbol{location(a.term_m()), store_->num_ref(std::move(m))},
                        BinaryOperator::times, a.term_x()},
             BinaryOperator::plus, TermSymbol{location(a.term_n()), store_->num_ref(std::move(n))}});
-        auto [it, ins] = ass_.try_emplace(b.x(), &terms_.back());
-        return ins || unify_(terms_.back(), *it->second);
+        if (auto it = ass_.find(b.x()); it != ass_.end()) {
+            return unify_(terms_.back(), *it->second);
+        }
+        // Note: a cyclic binding is not added because it might still have an
+        // integer solution
+        if (occurs_check_(b.x(), terms_.back())) {
+            ass_.emplace(b.x(), &terms_.back());
+        }
+        return true;
     }
 
-    auto unify_(Term const &a, Term const &b) -> bool {
+    //! Unify -rhs with the given function term.
+    auto unify_negated_(Term const &rhs_ref, Term const &fun) -> bool {
+        return std::visit(
+            [&, this]<class T>(T const &rhs) -> bool {
+                if constexpr (Util::matches<T, TermVariable>) {
+                    if (!occurs_check_(rhs.name(), fun)) {
+                        return false;
+                    }
+                    terms_.emplace_back(TermUnary{rhs.loc(), UnaryOperator::minus, fun});
+                    ass_.emplace(rhs.name(), &terms_.back());
+                    return true;
+                } else if constexpr (Util::matches<T, TermUnary>) {
+                    return rhs.op() == UnaryOperator::minus && unify_(*rhs.rhs(), fun);
+                } else if constexpr (Util::matches<T, TermSymbol>) {
+                    return rhs.value().type() == SymbolType::function &&
+                           match_(*rhs.value().flip_classical_sign(), fun);
+                } else {
+                    // functions, tuples, strings, and numbers
+                    return false;
+                }
+            },
+            deref_(rhs_ref));
+    }
+
+    auto unify_(Term const &a_ref, Term const &b_ref) -> bool {
+        auto const &a = deref_(a_ref);
+        auto const &b = deref_(b_ref);
         return std::visit(
             [&, this]<class A, class B>(A const &v_a, B const &v_b) -> bool {
                 // variables
@@ -384,7 +441,16 @@ class Unifier {
                     if constexpr (Util::matches<A, TermVariable>) {
                         if constexpr (Util::matches<B, TermAbs, TermFormatString>) {
                             return true;
-                        } else if constexpr (Util::matches<B, TermUnary, TermBinary>) {
+                        } else if constexpr (Util::matches<B, TermUnary>) {
+                            // Note: a unary minus might be a classical
+                            // negation and is therefore not treated as linear
+                            // term here. A cyclic binding is not added
+                            // because it might still have an integer solution.
+                            if (occurs_check_(v_a.name(), b)) {
+                                ass_.emplace(v_a.name(), &b);
+                            }
+                            return true;
+                        } else if constexpr (Util::matches<B, TermBinary>) {
                             terms_.emplace_back(TermBinary{
                                 v_a.loc(),
                                 TermBinary{
@@ -401,8 +467,11 @@ class Unifier {
                             if (a == b) {
                                 return true;
                             }
-                            auto [it, ins] = ass_.try_emplace(v_a.name(), &b);
-                            return ins ? occurs_check_(v_a.name(), b) : unify_(b, *it->second);
+                            if (!occurs_check_(v_a.name(), b)) {
+                                return false;
+                            }
+                            ass_.emplace(v_a.name(), &b);
+                            return true;
                         }
                     } else {
                         return unify_(b, a);
@@ -445,6 +514,13 @@ class Unifier {
                         }
                         return unify_(v_a.pool().at(0), v_b.pool().at(0));
                     }
+                    // Note: a classically negated term can be a function,
+                    // e.g., -X with X = -f(1) is f(1)
+                    if constexpr (Util::matches<A, TermUnary>) {
+                        return v_a.op() == UnaryOperator::minus && unify_negated_(*v_a.rhs(), b);
+                    } else if constexpr (Util::matches<B, TermUnary>) {
+                        return v_b.op() == UnaryOperator::minus && unify_negated_(*v_b.rhs(), a);
+                    }
                     return false;
                 }
                 // absolute terms
@@ -462,7 +538,7 @@ class Unifier {
                     } else if constexpr (Util::matches<B, TermBinary>) {
                         // handle linear terms
                         if (auto l_a = check_linear(v_a), l_b = check_linear(v_b); l_a && l_b) {
-                            if (auto it = ass_.find(l_a->x()); it != ass_.end() && never_numeric(*it->second)) {
+                            if (auto it = ass_.find(l_a->x()); it != ass_.end() && never_numeric(deref_(*it->second))) {
                                 return false;
                             }
                             if (l_a->x() == l_b->x()) {
@@ -475,7 +551,7 @@ class Unifier {
                                 }
                                 return n == 0;
                             }
-                            if (auto it = ass_.find(l_b->x()); it != ass_.end() && never_numeric(*it->second)) {
+                            if (auto it = ass_.find(l_b->x()); it != ass_.end() && never_numeric(deref_(*it->second))) {
                                 return false;
                             }
                             if (l_a->m() % l_b->m() == 0) {

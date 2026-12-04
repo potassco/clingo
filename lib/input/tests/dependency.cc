@@ -96,6 +96,8 @@ TEST_CASE("dependency") {
         REQUIRE(!unify_terms("(2*X,X,Y)", "(4*Y,2,5)"));
         REQUIRE(!unify_terms("(4*X,X,Y)", "(2*Y,5,2)"));
         REQUIRE(!unify_terms("(X,X+1)", "(a,X+1)"));
+        REQUIRE(!unify_terms("2*X", "4*Y+1"));
+        REQUIRE(unify_terms("2*X", "4*Y+2"));
     }
     SECTION("unify unary") {
         REQUIRE(unify_terms("-X", "-Y"));
@@ -108,6 +110,22 @@ TEST_CASE("dependency") {
         REQUIRE(unify_terms("-X", "a"));
         REQUIRE(unify_terms("(-X,X)", "(a,-a)"));
         REQUIRE(!unify_terms("(-X,X)", "(-a,-a)"));
+        REQUIRE(unify_terms("-X", "f(Y)"));
+        REQUIRE(unify_terms("(-X,X)", "(f(Y),-f(1))"));
+        REQUIRE(!unify_terms("(-X,X)", "(f(Y),f(1))"));
+        REQUIRE(!unify_terms("-f(X)", "f(Y)"));
+        REQUIRE(unify_terms("--f(X)", "f(Y)"));
+        REQUIRE(!unify_terms("~X", "f(Y)"));
+        REQUIRE(unify_terms("(X,X,Y)", "(f,-Y,-f)"));
+        REQUIRE(!unify_terms("(X,X,Y)", "(f,-Y,f)"));
+        REQUIRE(unify_terms("(X,-Y,Y)", "(-f,X,f)"));
+    }
+    SECTION("unify bindings") {
+        REQUIRE(unify_terms("(A,A,B,B,c)", "(X,Y,Y,X,X)"));
+        REQUIRE(!unify_terms("(A,A,B,B,c,X)", "(X,Y,Y,X,X,d)"));
+        REQUIRE(unify_terms("(A,A,B,B,X)", "(X,Y,Y,X,c)"));
+        REQUIRE(!unify_terms("(A,B,f(A))", "(B,A,B)"));
+        REQUIRE(!unify_terms("(X,Y,f(Z))", "(Y,Z,X)"));
     }
     SECTION("analyze1") {
         ParseHelper ph;
