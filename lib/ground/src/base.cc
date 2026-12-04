@@ -4,6 +4,14 @@ namespace CppClingo::Ground {
 
 // #define DEBUG_PROJECTION
 
+void ProjectState::renew(AtomBase::MapAtom::iterator it, OutputStm &out) {
+    if (auto pos = p_base_.position(it); pos < step_begin_ && renewed_.emplace(pos).second) {
+        auto uid = out.uid();
+        out.project_atom(uid, it.value().id);
+        it.value().id = uid;
+    }
+}
+
 void ProjectState::init(InstantiationContext const &ctx, size_t gen) {
     base_->update(gen);
     for (size_t n = base_->end(MatcherType::all_atoms), m = base_->end(MatcherType::old_atoms); imported_ != n;
@@ -26,6 +34,7 @@ void ProjectState::init(InstantiationContext const &ctx, size_t gen) {
                 });
                 // add projection rules (if not previously derived as a fact)
                 if (res == AtomUpdate::changed || it.value().state != StateAtom::fact) {
+                    renew(it, ctx.out());
                     ctx.out().project_atom(it.value().id, atom.value().id);
                 }
             }
@@ -97,6 +106,12 @@ auto Bases::get_base(std::tuple<String, size_t, bool> sig) const -> Ground::Atom
 
 void Bases::clear_aux() {
     aux_.clear();
+}
+
+void Bases::begin_step() {
+    for (auto const &[term, state] : projected_) {
+        state->begin_step();
+    }
 }
 
 } // namespace CppClingo::Ground

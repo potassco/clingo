@@ -13,6 +13,7 @@
 #include <clingo/util/ordered_map.hh>
 #include <clingo/util/ordered_set.hh>
 #include <clingo/util/small_vector.hh>
+#include <clingo/util/unordered_set.hh>
 
 namespace CppClingo::Ground {
 
@@ -272,6 +273,12 @@ class AtomBase : public BaseImpl<Symbol, AtomBase> {
 
     //! Get the number of derived atoms.
     [[nodiscard]] auto size() const -> size_t { return derived_.size(); }
+    //! Get the number of atoms including the ones not yet derived.
+    [[nodiscard]] auto num_atoms() const -> size_t { return atoms_.size(); }
+    //! Get the position of an atom in insertion order.
+    //!
+    //! Positions are stable until the base is simplified.
+    [[nodiscard]] auto position(MapAtom::const_iterator it) const -> size_t { return atom_index_(it); }
     //! Get the number of shown atoms.
     [[nodiscard]] auto num_shown() const -> size_t { return show_offset_; }
 
@@ -387,6 +394,21 @@ class ProjectState {
     //! This populates the projected base.
     void init(InstantiationContext const &ctx, size_t gen);
 
+    //! Begin a new solving step.
+    //!
+    //! Must be called after simplification.
+    void begin_step() {
+        step_begin_ = p_base_.num_atoms();
+        renewed_.clear();
+    }
+
+    //! Renew the literal of a projected atom before it is used or extended.
+    //!
+    //! A projected atom from a previous step cannot be extended with further
+    //! projection rules. So, upon its first use in a step, a fresh literal
+    //! implied by the previous one replaces it.
+    void renew(AtomBase::MapAtom::iterator it, OutputStm &out);
+
     //! Simplify the project domain adjusting the imported index.
     template <class Pred> void simplify(Pred &&pred, size_t &rem, size_t &fact) {
         // NOTE: we assume that either nothing has been imported at this point or
@@ -408,6 +430,10 @@ class ProjectState {
     UTerm p_body_;
     Assignment ass_;
     size_t imported_ = 0;
+    //! Atoms at positions before this one are from previous steps.
+    size_t step_begin_ = 0;
+    //! Positions of atoms renewed in the current step.
+    Util::unordered_set<size_t> renewed_;
 };
 //! Unique pointer for `ProjectState`.
 using UProjectState = std::unique_ptr<ProjectState>;
@@ -444,6 +470,9 @@ class Bases {
 
     //! Clear auxiliary atom bases.
     void clear_aux();
+
+    //! Begin a new solving step.
+    void begin_step();
 
   private:
     BaseMap atoms_;

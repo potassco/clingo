@@ -1545,6 +1545,7 @@ void Solver::Impl::prepare_() {
         }
         if (state_ == State::solved) {
             backend_->begin_step();
+            grd_.begin_step();
         }
         if (!clasp_->update()) {
             grd_.mark_unsat();

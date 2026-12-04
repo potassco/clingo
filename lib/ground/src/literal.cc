@@ -522,6 +522,7 @@ auto LitProject::do_output(EvalContext const &ctx, OutputLit &out) const -> bool
         symbol = *sym;
     }
     if (auto atom = get_atom(state_->p_base(), ctx.out(), sign_, index_, symbol, offset_)) {
+        state_->renew(*atom, ctx.out());
         // evaluation cannot fail by construction
         auto sym = atom_->eval(ctx);
         assert(sym);

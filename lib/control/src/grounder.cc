@@ -391,6 +391,10 @@ void Grounder::accept(Ground::ProfileNode::Visitor const &visit) const {
     impl_->profile.accept(visit);
 }
 
+void Grounder::begin_step() {
+    impl_->bases.begin_step();
+}
+
 void Grounder::mark_unsat() {
     if (impl_->status == GroundResult::ok) {
         impl_->status = GroundResult::unsatisfiable;

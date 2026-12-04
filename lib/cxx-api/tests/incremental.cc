@@ -2,6 +2,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+
 #include "cbs.hh"
 
 namespace Clingo::Test {
@@ -67,6 +69,28 @@ TEST_CASE_METHOD(Fixture, "incremental minimize", "[cxx][incremental][simplify][
     REQUIRE(ctl.solve({}, MCB{models}).satisfiable());
     REQUIRE(models == MV{{"a", "b", "c"}});
     REQUIRE(ctl.stats()["summary"]["costs"][0].value() == 1.0);
+}
+
+TEST_CASE_METHOD(Fixture, "incremental projection", "[cxx][incremental][project]") {
+    // the projection x(*) is shared by all steps and has to be renewed in each
+    // step to accommodate the externals added in later steps
+    ctl.config()["solve"]["models"].value("0");
+    ctl.parse_string(R"(
+        #program b(k).
+        #external x(k) : k<2.
+        #external x(k) : k=2. [true]
+        { q(k) } :- x(_), k>0.)");
+    auto models = MV{};
+    ctl.ground({{"b", {Number(0)}}});
+    REQUIRE(ctl.solve({}, MCB{models}).satisfiable());
+    REQUIRE(models == MV{{}});
+    ctl.ground({{"b", {Number(1)}}});
+    REQUIRE(ctl.solve({}, MCB{models}).satisfiable());
+    REQUIRE(models == MV{{}});
+    ctl.ground({{"b", {Number(2)}}});
+    REQUIRE(ctl.solve({}, MCB{models}).satisfiable());
+    std::ranges::sort(models);
+    REQUIRE(models == MV{{"q(2)", "x(2)"}, {"x(2)"}});
 }
 
 } // namespace Clingo::Test
