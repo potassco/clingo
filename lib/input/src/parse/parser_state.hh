@@ -799,6 +799,35 @@ class ParserState {
         return false;
     }
 
+    //! Consume the current token if it matches the given one.
+    //!
+    //! Reports an error and returns false otherwise.
+    auto skip(TokenType token) -> bool {
+        if (!expect(token)) {
+            return false;
+        }
+        consume();
+        return true;
+    }
+
+    //! Consume the last token of a statement extending the given location to its end.
+    //!
+    //! Comments lexed while looking ahead are reported after the statement.
+    void finish_stm(Location &loc) {
+        loc += cursor_pos();
+        mark_stms();
+        consume();
+    }
+
+    //! Like finish_stm() but first checks that the current token matches the given one.
+    auto finish_stm(Location &loc, TokenType token) -> bool {
+        if (!expect(token)) {
+            return false;
+        }
+        finish_stm(loc);
+        return true;
+    }
+
     //! Set the lexer condition.
     void condition(Condition cond) { cond_ = static_cast<int>(cond); }
 

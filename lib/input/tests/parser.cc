@@ -535,6 +535,44 @@ TEST_CASE("parsev2") {
         REQUIRE(to_str(parser.scan()) == "(<failed>, T)");
     }
 
+    SECTION("scan_comment_order") {
+        // comments before a statement are reported before it and comments
+        // after it after it
+        for (auto const *stm : {
+                 ":- b.",
+                 "a :- b.",
+                 "a.",
+                 "#show a : b.",
+                 "#show a.",
+                 "#show a/0.",
+                 ":~ b. [1]",
+                 "#minimize { 1 }.",
+                 "#external a.",
+                 "#external a. [true]",
+                 "#heuristic a. [1,true]",
+                 "#project a.",
+                 "#project a/0.",
+                 "#defined a/0.",
+                 "#edge (a,b).",
+                 "#const a = 1.",
+                 "#program a.",
+                 "#include \"x\".",
+                 "#show.",
+                 "#theory x { }.",
+                 "&a { }.",
+             }) {
+            std::istringstream in{std::string{"%a\n"} + stm + " %b\n"};
+            parser.init(in, store->string_ref("<input>"));
+            auto first = to_str(parser.scan());
+            auto second = to_str(parser.scan());
+            auto third = to_str(parser.scan());
+            INFO(stm);
+            CHECK(first == "(%a, T)");
+            CHECK(third == "(%b, T)");
+            CHECK(second != "(<failed>, T)");
+        }
+    }
+
     SECTION("scan_block_comments") {
         std::istringstream in{"a. %* % *%\n *% b. %* %* *%"};
         parser.init(in, store->string_ref("<input>"));
@@ -570,6 +608,23 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("f($)") == "<input>:1:3-4: error: unexpected `$`");
         REQUIRE(parse(R"(f"a\q{X}")") == "<input>:1:3-4: error: invalid format string");
         REQUIRE(parse(R"(f"{X:q}")") == "<input>:1:5-6: error: invalid format specification");
+    }
+
+    SECTION("statement_errors") {
+        auto parse = [&](char const *str) -> std::string {
+            log.reset();
+            messages.clear();
+            parser.init(str, store->string_ref("<input>"));
+            parser.parse_statement();
+            REQUIRE(messages.size() == 1);
+            return messages.back().second;
+        };
+        REQUIRE(parse(":~ b. [1 2]") == "<input>:1:10-11: error: expected one of ']' but got <number>");
+        REQUIRE(parse("#edge (a b).") == "<input>:1:10-11: error: expected one of ',' but got <identifier>");
+        REQUIRE(parse("#const a = 1. [x]") ==
+                "<input>:1:16-17: error: expected one of 'default' 'override' but got <identifier>");
+        REQUIRE(parse("#show a/1. [x]") ==
+                "<input>:1:13-14: error: expected one of 'true' 'false' but got <identifier>");
     }
 
     SECTION("fstring_locations") {

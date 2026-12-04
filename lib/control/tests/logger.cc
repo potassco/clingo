@@ -58,7 +58,7 @@ TEST_CASE("logger_test") {
                   "true"});
         REQUIRE(
             ground("{b(1..2)}. #external c(X): b(X).") ==
-            V{"<string>:1:12-21: info: condition is not a fact:\n  the condition of the #external directive is treated "
+            V{"<string>:1:12-33: info: condition is not a fact:\n  the condition of the #external directive is treated "
               "as true"});
         REQUIRE(ground("b(1..2). #project c(X): b(X). {c(1..2)}. #external d(X): b(X).").empty());
     }

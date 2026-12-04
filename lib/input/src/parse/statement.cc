@@ -6,13 +6,34 @@ namespace CppClingo::Input::Parse {
 
 namespace {
 
+//! Parse an identifier.
+auto parse_id(ParserState &state) -> std::optional<String> {
+    if (state.expect(TokenType::id)) {
+        auto ret = state.str();
+        state.consume();
+        return ret;
+    }
+    return std::nullopt;
+}
+
+//! Parse an int.
+auto parse_int(ParserState &state) -> std::optional<int> {
+    if (state.expect(TokenType::num)) {
+        if (auto num = state.num().as_int()) {
+            state.consume();
+            return num;
+        }
+        return state.expected<std::nullopt>("<int32>");
+    }
+    return std::nullopt;
+}
+
 //! Parse a rule body.
 //!
 //! Does not consume the terminating dot.
 auto parse_body(ParserState &state) -> std::optional<std::vector<BdLit>> {
     auto ret = std::vector<BdLit>{};
     if (state.token() == TokenType::dot) {
-        state.mark_stms();
         return ret;
     }
     if (auto lit = parse_body_literal(state)) {
@@ -36,8 +57,7 @@ auto parse_body(ParserState &state) -> std::optional<std::vector<BdLit>> {
 
 //! Parse an optional rule body as determined by the init token.
 auto parse_opt_body(ParserState &state, TokenType init) -> std::optional<std::vector<BdLit>> {
-    if (state.token() == init) {
-        state.consume();
+    if (state.branch(init)) {
         return parse_body(state);
     }
     if (state.token() == TokenType::dot) {
@@ -48,10 +68,9 @@ auto parse_opt_body(ParserState &state, TokenType init) -> std::optional<std::ve
 
 //! Parse an optional priority.
 auto parse_prio(ParserState &state) -> std::optional<std::optional<Term>> {
-    if (state.token() != TokenType::at) {
+    if (!state.branch(TokenType::at)) {
         return std::make_optional<std::optional<Term>>(std::nullopt);
     }
-    state.consume();
     if (auto term = parse_term(state)) {
         return term;
     }
@@ -60,9 +79,7 @@ auto parse_prio(ParserState &state) -> std::optional<std::optional<Term>> {
 
 //! Parse a condition.
 auto parse_cond(ParserState &state) -> std::optional<LitArray> {
-    if (state.token() == TokenType::colon) {
-        // consume colon
-        state.consume();
+    if (state.branch(TokenType::colon)) {
         return state.separated_until(parse_literal, TokenType::comma, TokenType::sem, TokenType::rbrace);
     }
     return LitArray{};
@@ -131,55 +148,50 @@ auto parse_show(ParserState &state) -> std::optional<Stm> {
     assert(state.token() == TokenType::show);
     auto loc = state.loc();
     state.consume();
-    if (state.branch(TokenType::dot)) {
+    if (state.token() == TokenType::dot) {
+        state.finish_stm(loc);
         return StmShowNothing{loc};
     }
     // NOTE: the term might be a signature, which folding could make ambiguous
     auto fold = std::exchange(state.fold(), false);
     auto term = parse_term(state);
     state.fold() = fold;
-    if (term) {
-        if (state.token() == TokenType::dot) {
-            state.mark_stms();
-            loc += state.cursor_pos();
-            state.consume();
-            if (auto res = check_term_sig(*term)) {
-                auto [sign, name, arity] = *std::move(res);
-                auto value = true;
-                if (state.branch(TokenType::lbrack)) {
-                    if (!state.expect(TokenType::id)) {
-                        return std::nullopt;
-                    }
-                    auto id = state.str();
-                    if (id == "false") {
-                        value = false;
-                    } else if (id != "true") {
-                        return state.expected<std::nullopt>("true", "false");
-                    }
-                    state.consume();
-                    if (!state.expect(TokenType::rbrack)) {
-                        return std::nullopt;
-                    }
-                    loc += state.cursor_pos();
-                    state.mark_stms();
-                    state.consume();
-                }
-                return StmShowSig{loc, name, sign, arity, value};
-            }
-            return StmShow{state.loc(), *std::move(term), {}};
+    if (!term) {
+        return std::nullopt;
+    }
+    if (state.branch(TokenType::colon)) {
+        if (auto body = parse_body(state)) {
+            state.finish_stm(loc);
+            return StmShow{loc, *std::move(term), *std::move(body)};
         }
-        if (state.token() == TokenType::colon) {
-            state.consume();
-            if (auto body = parse_body(state)) {
-                loc += state.cursor_pos();
-                state.consume();
-                return StmShow{loc, *std::move(term), *std::move(body)};
-            }
-        } else {
-            return state.expected<std::nullopt>(TokenType::dot, TokenType::colon);
+        return std::nullopt;
+    }
+    if (state.token() != TokenType::dot) {
+        return state.expected<std::nullopt>(TokenType::dot, TokenType::colon);
+    }
+    state.finish_stm(loc);
+    auto res = check_term_sig(*term);
+    if (!res) {
+        return StmShow{loc, *std::move(term), {}};
+    }
+    auto [sign, name, arity] = *std::move(res);
+    auto value = true;
+    if (state.branch(TokenType::lbrack)) {
+        if (!state.expect(TokenType::id)) {
+            return std::nullopt;
+        }
+        auto id = state.str();
+        if (id == "false") {
+            value = false;
+        } else if (id != "true") {
+            return state.expected<std::nullopt>("'true'", "'false'");
+        }
+        state.consume();
+        if (!state.finish_stm(loc, TokenType::rbrack)) {
+            return std::nullopt;
         }
     }
-    return std::nullopt;
+    return StmShowSig{loc, name, sign, arity, value};
 }
 
 //! Parse an optimize statement.
@@ -191,14 +203,9 @@ auto parse_optimize(ParserState &state) -> std::optional<Stm> {
     if (auto elems = state.delimited(TokenType::lbrace, parse_opt_elem, TokenType::sem, TokenType::rbrace)) {
         // consume rbrace
         state.consume();
-        if (state.token() != TokenType::dot) {
-            return state.expected<std::nullopt>(TokenType::dot);
+        if (state.finish_stm(loc, TokenType::dot)) {
+            return StmOptimize{loc, min ? OptimizeType::minimize : OptimizeType::maximize, *std::move(elems)};
         }
-        loc += state.cursor_pos();
-        // consume dot
-        state.mark_stms();
-        state.consume();
-        return StmOptimize{loc, min ? OptimizeType::minimize : OptimizeType::maximize, *std::move(elems)};
     }
     return std::nullopt;
 }
@@ -206,26 +213,21 @@ auto parse_optimize(ParserState &state) -> std::optional<Stm> {
 //! Parse a weak constraint.
 auto parse_weak(ParserState &state) -> std::optional<Stm> {
     auto loc = state.loc();
-    // integrity constraints
+    // consume :~
     state.consume();
     if (auto body = parse_body(state)) {
-        loc += state.cursor_pos();
         // consume dot
         state.consume();
-        if (state.token() != TokenType::lbrack) {
-            return state.expected<std::nullopt>(TokenType::lbrack);
-        }
-        // consume lbrack
-        state.consume();
-        if (auto weight = parse_term(state)) {
-            if (auto prio = parse_prio(state)) {
-                if (auto terms = state.repeat_until(TokenType::comma, parse_term, TokenType::rbrack)) {
-                    loc += state.cursor_pos();
-                    // consume rbrack
-                    state.mark_stms();
-                    state.consume();
-                    return StmWeakConstraint{loc, *std::move(body),
-                                             OptimizeTuple{*std::move(weight), *std::move(prio), *std::move(terms)}};
+        if (state.skip(TokenType::lbrack)) {
+            if (auto weight = parse_term(state)) {
+                if (auto prio = parse_prio(state)) {
+                    if (auto terms = state.repeat_until(TokenType::comma, parse_term, TokenType::rbrack)) {
+                        if (state.finish_stm(loc, TokenType::rbrack)) {
+                            return StmWeakConstraint{
+                                loc, *std::move(body),
+                                OptimizeTuple{*std::move(weight), *std::move(prio), *std::move(terms)}};
+                        }
+                    }
                 }
             }
         }
@@ -236,13 +238,12 @@ auto parse_weak(ParserState &state) -> std::optional<Stm> {
 //! Parse an integrity constraint.
 auto parse_constraint(ParserState &state) -> std::optional<Stm> {
     auto loc = state.loc();
-    // integrity constraints
+    auto loc_head = state.loc();
+    // consume :-
     state.consume();
     if (auto body = parse_body(state)) {
-        loc += state.cursor_pos();
-        // consume dot
-        state.consume();
-        return StmRule{loc, HdLit{std::in_place_type<HdLitSimple>, LitBool{state.loc(), Sign::none, false}},
+        state.finish_stm(loc);
+        return StmRule{loc, HdLit{std::in_place_type<HdLitSimple>, LitBool{loc_head, Sign::none, false}},
                        *std::move(body)};
     }
     return std::nullopt;
@@ -253,10 +254,7 @@ auto parse_rule(ParserState &state) -> std::optional<Stm> {
     if (auto hd = parse_head_literal(state)) {
         auto loc = location(*hd);
         if (auto body = parse_opt_body(state, TokenType::if_)) {
-            loc += state.cursor_pos();
-            // consume dot
-            state.mark_stms();
-            state.consume();
+            state.finish_stm(loc);
             return StmRule{loc, *std::move(hd), *std::move(body)};
         }
     }
@@ -269,30 +267,15 @@ auto parse_defined(ParserState &state) -> std::optional<Stm> {
     assert(state.token() == TokenType::defined);
     state.consume();
     bool sign = state.branch(TokenType::minus);
-    if (state.token() != TokenType::id) {
-        return state.expected<std::nullopt>(TokenType::id);
+    auto name = parse_id(state);
+    if (!name || !state.skip(TokenType::slash)) {
+        return std::nullopt;
     }
-    auto name = state.str();
-    state.consume();
-    if (!state.branch(TokenType::slash)) {
-        return state.expected<std::nullopt>(TokenType::slash);
+    auto arity = parse_int(state);
+    if (!arity || !state.finish_stm(loc, TokenType::dot)) {
+        return std::nullopt;
     }
-    if (state.token() != TokenType::num) {
-        return state.expected<std::nullopt>("<int>");
-    }
-    auto arity = state.num().as_int();
-    if (!arity) {
-        return state.expected<std::nullopt>("<int>");
-    }
-    state.consume();
-    loc += state.cursor_pos();
-    if (state.expect(TokenType::dot)) {
-        // consume dot
-        state.mark_stms();
-        state.consume();
-        return StmDefined{loc, name, sign, *arity};
-    }
-    return std::nullopt;
+    return StmDefined{loc, *name, sign, *arity};
 }
 
 //! Parse the optional arguments of a signed atom whose name has already been consumed.
@@ -342,23 +325,11 @@ auto parse_project(ParserState &state) -> std::optional<Stm> {
     state.consume();
     // signature
     if (state.branch(TokenType::slash)) {
-        if (state.token() != TokenType::num) {
-            return state.expected<std::nullopt>("<int>");
+        auto arity = parse_int(state);
+        if (!arity || !state.finish_stm(loc, TokenType::dot)) {
+            return std::nullopt;
         }
-        auto arity = state.num().as_int();
-        if (!arity) {
-            return state.expected<std::nullopt>("<int>");
-        }
-        // consume num
-        state.consume();
-        loc += state.cursor_pos();
-        if (state.expect(TokenType::dot)) {
-            // consume dot
-            state.mark_stms();
-            state.consume();
-            return StmProjectSig{loc, name, sign, *arity};
-        }
-        return std::nullopt;
+        return StmProjectSig{loc, name, sign, *arity};
     }
     auto atom = parse_atom_args(state, name, loc_sign, loc_atom, sign);
     if (!atom) {
@@ -368,17 +339,14 @@ auto parse_project(ParserState &state) -> std::optional<Stm> {
     if (!body) {
         return std::nullopt;
     }
-    loc += state.cursor_pos();
-    // consume dot
-    state.mark_stms();
-    state.consume();
+    state.finish_stm(loc);
     return StmProject{loc, *std::move(atom), *std::move(body)};
 }
 
 //! Parse a single edge.
 auto parse_single_edge(ParserState &state) -> std::optional<Edge> {
     if (auto u = parse_term(state)) {
-        if (state.branch(TokenType::comma)) {
+        if (state.skip(TokenType::comma)) {
             if (auto v = parse_term(state)) {
                 return Edge{*std::move(u), *std::move(v)};
             }
@@ -393,13 +361,10 @@ auto parse_edge(ParserState &state) -> std::optional<Stm> {
     auto loc = state.loc();
     state.consume();
     if (auto edges = state.delimited(TokenType::lpar, parse_single_edge, TokenType::sem, TokenType::rpar)) {
-        loc += state.cursor_pos();
+        // consume rpar
         state.consume();
         if (auto body = parse_opt_body(state, TokenType::colon)) {
-            loc += state.cursor_pos();
-            // consume dot
-            state.mark_stms();
-            state.consume();
+            state.finish_stm(loc);
             return StmEdge{loc, *std::move(edges), *std::move(body)};
         }
     }
@@ -432,20 +397,14 @@ auto parse_heuristic(ParserState &state) -> std::optional<Stm> {
     if (auto atom = parse_atom(state)) {
         if (auto body = parse_opt_body(state, TokenType::colon)) {
             // consume dot
-            state.mark_stms();
-            state.consume();
+            state.finish_stm(loc);
             // tuple
-            if (state.expect(TokenType::lbrack)) {
-                state.consume();
+            if (state.skip(TokenType::lbrack)) {
                 if (auto weight = parse_term(state)) {
                     if (auto prio = parse_prio(state)) {
-                        if (state.expect(TokenType::comma)) {
-                            state.consume();
+                        if (state.skip(TokenType::comma)) {
                             if (auto type = parse_term(state)) {
-                                if (state.expect(TokenType::rbrack)) {
-                                    loc += location(*type);
-                                    state.mark_stms();
-                                    state.consume();
+                                if (state.finish_stm(loc, TokenType::rbrack)) {
                                     return StmHeuristic{loc,
                                                         *std::move(atom),
                                                         *std::move(body),
@@ -467,25 +426,20 @@ auto parse_heuristic(ParserState &state) -> std::optional<Stm> {
 auto parse_external(ParserState &state) -> std::optional<Stm> {
     assert(state.token() == TokenType::external);
     auto loc = state.loc();
-    // consume #heuristic
+    // consume #external
     state.consume();
     if (auto atom = parse_atom(state)) {
         if (auto body = parse_opt_body(state, TokenType::colon)) {
             // consume dot
-            state.mark_stms();
-            state.consume();
+            state.finish_stm(loc);
             // tuple
-            if (state.branch(TokenType::lbrack)) {
-                if (auto type = parse_term(state)) {
-                    if (state.expect(TokenType::rbrack)) {
-                        loc += location(*type);
-                        state.mark_stms();
-                        state.consume();
-                        return StmExternal{loc, *std::move(atom), *std::move(body), std::move(type)};
-                    }
-                }
-            } else {
+            if (!state.branch(TokenType::lbrack)) {
                 return StmExternal{loc, *std::move(atom), *std::move(body)};
+            }
+            if (auto type = parse_term(state)) {
+                if (state.finish_stm(loc, TokenType::rbrack)) {
+                    return StmExternal{loc, *std::move(atom), *std::move(body), std::move(type)};
+                }
             }
         }
     }
@@ -498,35 +452,24 @@ auto parse_script(ParserState &state) -> std::optional<Stm> {
     auto loc = state.loc();
     // consume #script
     state.consume();
-    if (state.expect(TokenType::lpar)) {
-        // consume opening parenthesis
-        state.consume();
-        if (state.expect(TokenType::id)) {
-            auto type = state.str();
-            // consume id
-            state.consume();
-            if (state.expect(TokenType::rpar)) {
-                // consume closing parenthesis
-                state.consume(Condition::script);
-                if (state.expect(TokenType::script_content)) {
-                    auto value = state.str();
-                    // consume content
-                    state.consume();
-                    if (state.expect(TokenType::script_end)) {
-                        state.consume();
-                        if (state.expect(TokenType::dot)) {
-                            loc += state.cursor_pos();
-                            // consume dot
-                            state.mark_stms();
-                            state.consume();
-                            return StmScript{loc, type, value};
-                        }
-                    }
-                }
-            }
-        }
+    if (!state.skip(TokenType::lpar)) {
+        return std::nullopt;
     }
-    return std::nullopt;
+    auto type = parse_id(state);
+    if (!type || !state.expect(TokenType::rpar)) {
+        return std::nullopt;
+    }
+    // consume closing parenthesis lexing the script
+    state.consume(Condition::script);
+    if (!state.expect(TokenType::script_content)) {
+        return std::nullopt;
+    }
+    auto value = state.str();
+    state.consume();
+    if (!state.skip(TokenType::script_end) || !state.finish_stm(loc, TokenType::dot)) {
+        return std::nullopt;
+    }
+    return StmScript{loc, *type, value};
 }
 
 //! Parse an include statement.
@@ -538,22 +481,9 @@ auto parse_include(ParserState &state) -> std::optional<Stm> {
         auto sys = state.token() == TokenType::str;
         auto value = state.str();
         state.consume();
-        if (state.expect(TokenType::dot)) {
-            loc += state.cursor_pos();
-            state.mark_stms();
-            state.consume();
+        if (state.finish_stm(loc, TokenType::dot)) {
             return StmInclude{loc, sys ? IncludeType::system : IncludeType::inbuild, value};
         }
-    }
-    return std::nullopt;
-}
-
-//! Parse an id.
-auto parse_id(ParserState &state) -> std::optional<String> {
-    if (state.expect(TokenType::id)) {
-        auto ret = state.str();
-        state.consume();
-        return ret;
     }
     return std::nullopt;
 }
@@ -574,42 +504,34 @@ auto parse_program(ParserState &state) -> std::optional<Stm> {
     assert(state.token() == TokenType::program);
     auto loc = state.loc();
     state.consume();
-    if (state.expect(TokenType::id)) {
-        auto name = state.str();
-        state.consume();
+    if (auto name = parse_id(state)) {
         if (auto args = parse_args_id(state)) {
-            if (state.expect(TokenType::dot)) {
-                loc += state.cursor_pos();
-                state.mark_stms();
-                state.consume();
-                return StmProgram{loc, name, *args};
+            if (state.finish_stm(loc, TokenType::dot)) {
+                return StmProgram{loc, *name, *args};
             }
         }
     }
     return std::nullopt;
 }
 
-//! Parse the const type.
+//! Parse the optional precedence of a statement after its dot.
 //!
 //! Advances the location to the end of the tuple.
-auto parse_option_value_type(ParserState &state, Location &loc) -> std::optional<Precedence> {
-    if (state.token() == TokenType::lbrack) {
-        state.consume();
-        auto type = Precedence::default_;
-        if (state.token() == TokenType::id && state.view() == "override") {
-            type = Precedence::override_;
-        } else if (state.token() != TokenType::id || state.view() != "default") {
-            return state.expected<std::nullopt>("default", "override");
-        }
-        state.consume();
-        if (state.expect(TokenType::rbrack)) {
-            loc += state.cursor_pos();
-            state.mark_stms();
-            state.consume();
-            return type;
-        }
+auto parse_precedence(ParserState &state, Location &loc) -> std::optional<Precedence> {
+    if (!state.branch(TokenType::lbrack)) {
+        return Precedence::default_;
     }
-    return Precedence::default_;
+    auto type = Precedence::default_;
+    if (state.token() == TokenType::id && state.view() == "override") {
+        type = Precedence::override_;
+    } else if (state.token() != TokenType::id || state.view() != "default") {
+        return state.expected<std::nullopt>("'default'", "'override'");
+    }
+    state.consume();
+    if (!state.finish_stm(loc, TokenType::rbrack)) {
+        return std::nullopt;
+    }
+    return type;
 }
 
 //! Parse a const statement.
@@ -617,18 +539,12 @@ auto parse_const(ParserState &state) -> std::optional<Stm> {
     assert(state.token() == TokenType::const_);
     auto loc = state.loc();
     state.consume();
-    if (state.expect(TokenType::id)) {
-        auto name = state.str();
-        state.consume();
-        if (state.expect(TokenType::eq)) {
-            state.consume();
+    if (auto name = parse_id(state)) {
+        if (state.skip(TokenType::eq)) {
             if (auto term = parse_term(state)) {
-                if (state.expect(TokenType::dot)) {
-                    loc += state.cursor_pos();
-                    state.mark_stms();
-                    state.consume();
-                    if (auto type = parse_option_value_type(state, loc)) {
-                        return StmConst{loc, *type, name, *std::move(term)};
+                if (state.finish_stm(loc, TokenType::dot)) {
+                    if (auto type = parse_precedence(state, loc)) {
+                        return StmConst{loc, *type, *name, *std::move(term)};
                     }
                 }
             }
@@ -643,11 +559,8 @@ auto parse_parts(ParserState &state) -> std::optional<Stm> {
     auto loc = state.loc();
     state.consume();
     if (auto parts = parse_program_parts(state, TokenType::dot)) {
-        if (state.expect(TokenType::dot)) {
-            loc += state.cursor_pos();
-            state.mark_stms();
-            state.consume();
-            if (auto type = parse_option_value_type(state, loc)) {
+        if (state.finish_stm(loc, TokenType::dot)) {
+            if (auto type = parse_precedence(state, loc)) {
                 return StmParts{loc, *type, *std::move(parts)};
             }
         }
@@ -685,29 +598,15 @@ auto parse_op_type(ParserState &state) -> std::optional<TheoryOpType> {
     return state.expected<std::nullopt>("'unary'", "'binary'");
 }
 
-//! Parse an int.
-auto parse_int(ParserState &state) -> std::optional<int> {
-    if (state.expect(TokenType::num)) {
-        if (auto num = state.num().as_int()) {
-            state.consume();
-            return num;
-        }
-        return state.expected<std::nullopt>("<int32>");
-    }
-    return std::nullopt;
-}
-
 //! Parse a theory operator definition.
 auto parse_op_def(ParserState &state) -> std::optional<TheoryOpDefinition> {
     if (state.expect(TokenType::theory_op)) {
         auto loc = state.loc();
         auto op = state.str();
         state.consume();
-        if (state.expect(TokenType::colon)) {
-            state.consume();
+        if (state.skip(TokenType::colon)) {
             if (auto prio = parse_int(state)) {
-                if (state.expect(TokenType::comma)) {
-                    state.consume();
+                if (state.skip(TokenType::comma)) {
                     if (auto type = parse_op_type(state)) {
                         loc += state.cursor_pos();
                         state.consume();
@@ -754,14 +653,10 @@ auto parse_guard_def(ParserState &state) -> std::optional<std::optional<TheoryRG
         };
         if (auto ops = pt(state)) {
             state.consume();
-            if (state.expect(TokenType::comma)) {
-                state.consume();
-                if (state.expect(TokenType::id)) {
-                    auto str = state.str();
-                    state.consume();
-                    if (state.expect(TokenType::comma)) {
-                        state.consume();
-                        return std::make_optional<TheoryRGuardDefinition>(*ops, str);
+            if (state.skip(TokenType::comma)) {
+                if (auto term = parse_id(state)) {
+                    if (state.skip(TokenType::comma)) {
+                        return std::make_optional<TheoryRGuardDefinition>(*ops, *term);
                     }
                 }
             }
@@ -776,44 +671,36 @@ auto parse_atom_def(ParserState &state) -> std::optional<TheoryAtomDefinition> {
     assert(state.token() == TokenType::amp);
     auto loc = state.loc();
     state.consume();
-    if (state.expect(TokenType::id)) {
-        auto name = state.str();
-        state.consume();
-        if (state.expect(TokenType::slash)) {
-            state.consume();
-            if (auto num = parse_int(state)) {
-                if (state.expect(TokenType::colon)) {
-                    state.consume();
-                    if (state.expect(TokenType::id)) {
-                        auto term = state.str();
-                        state.consume();
-                        if (state.expect(TokenType::comma)) {
-                            state.consume();
-                            if (auto guard = parse_guard_def(state)) {
-                                if (state.expect(TokenType::id)) {
-                                    auto view = state.view();
-                                    auto type = TheoryAtomType::any;
-                                    if (view == "head") {
-                                        type = TheoryAtomType::head;
-                                    } else if (view == "body") {
-                                        type = TheoryAtomType::body;
-                                    } else if (view == "directive") {
-                                        type = TheoryAtomType::directive;
-                                    } else if (view != "any") {
-                                        return state.expected<std::nullopt>("'head'", "'body'", "'directive'", "'any'");
-                                    }
-                                    loc += state.cursor_pos();
-                                    state.consume();
-                                    return TheoryAtomDefinition{loc, name, *num, term, *std::move(guard), type};
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    auto name = parse_id(state);
+    if (!name || !state.skip(TokenType::slash)) {
+        return std::nullopt;
     }
-    return std::nullopt;
+    auto num = parse_int(state);
+    if (!num || !state.skip(TokenType::colon)) {
+        return std::nullopt;
+    }
+    auto term = parse_id(state);
+    if (!term || !state.skip(TokenType::comma)) {
+        return std::nullopt;
+    }
+    auto guard = parse_guard_def(state);
+    if (!guard || !state.expect(TokenType::id)) {
+        return std::nullopt;
+    }
+    auto view = state.view();
+    auto type = TheoryAtomType::any;
+    if (view == "head") {
+        type = TheoryAtomType::head;
+    } else if (view == "body") {
+        type = TheoryAtomType::body;
+    } else if (view == "directive") {
+        type = TheoryAtomType::directive;
+    } else if (view != "any") {
+        return state.expected<std::nullopt>("'head'", "'body'", "'directive'", "'any'");
+    }
+    loc += state.cursor_pos();
+    state.consume();
+    return TheoryAtomDefinition{loc, *name, *num, *term, *std::move(guard), type};
 }
 
 //! Parse a theory term definition followed by a semicolon or closing brace.
@@ -823,42 +710,36 @@ auto parse_term_def_sep(ParserState &state) -> std::optional<TheoryTermDefinitio
     assert(state.token() == TokenType::id);
     if (auto term_def = parse_term_def(state)) {
         if (state.expect(TokenType::sem, TokenType::rbrace)) {
-            if (state.token() == TokenType::sem) {
-                state.consume();
-            }
+            state.branch(TokenType::sem);
             return term_def;
         }
     }
     return std::nullopt;
-};
+}
 
 //! Parse a theory statement.
 auto parse_theory(ParserState &state) -> std::optional<Stm> {
     assert(state.token() == TokenType::theory);
     auto loc = state.loc();
     state.consume();
-    if (state.expect(TokenType::id)) {
-        auto name = state.str();
-        state.consume();
-        if (state.expect(TokenType::lbrace)) {
-            state.consume();
-            if (auto term_defs = state.while_token(parse_term_def_sep, TokenType::id)) {
-                if (state.token() == TokenType::sem) {
-                    state.consume();
-                }
-                if (auto atom_defs = state.separated_until(parse_atom_def, TokenType::sem, TokenType::rbrace)) {
-                    state.consume();
-                    if (state.expect(TokenType::dot)) {
-                        loc += state.cursor_pos();
-                        state.mark_stms();
-                        state.consume();
-                        return StmTheory{loc, name, *std::move(term_defs), *std::move(atom_defs)};
-                    }
-                }
-            }
-        }
+    auto name = parse_id(state);
+    if (!name || !state.skip(TokenType::lbrace)) {
+        return std::nullopt;
     }
-    return std::nullopt;
+    auto term_defs = state.while_token(parse_term_def_sep, TokenType::id);
+    if (!term_defs) {
+        return std::nullopt;
+    }
+    state.branch(TokenType::sem);
+    auto atom_defs = state.separated_until(parse_atom_def, TokenType::sem, TokenType::rbrace);
+    if (!atom_defs) {
+        return std::nullopt;
+    }
+    state.consume();
+    if (!state.finish_stm(loc, TokenType::dot)) {
+        return std::nullopt;
+    }
+    return StmTheory{loc, *name, *std::move(term_defs), *std::move(atom_defs)};
 }
 
 } // namespace
