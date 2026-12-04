@@ -1424,10 +1424,17 @@ class BuilderMinimize {
                 for (auto const &lit : conds) {
                     bld.mark(lit, EQType::implication);
                 }
-                old = bld.clause(conds, ClauseType::disjunctive);
+                // NOTE: the conditions exclude the tuple from previous steps
+                auto inc = bld.clause(conds, ClauseType::disjunctive);
                 conds.clear();
-                bld.mark(old, EQType::implication);
-                bld.backend().minimize(prio, std::array{std::pair{old, weight}});
+                bld.mark(inc, EQType::implication);
+                bld.backend().minimize(prio, std::array{std::pair{inc, weight}});
+                // the literal capturing whether the tuple holds in any step so far
+                if (old != 0) {
+                    inc = bld.clause(std::array{old, inc}, ClauseType::disjunctive);
+                    bld.mark(inc, EQType::implication);
+                }
+                old = inc;
             }
         }
         delayed_.clear();

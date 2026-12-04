@@ -71,6 +71,19 @@ TEST_CASE_METHOD(Fixture, "incremental minimize", "[cxx][incremental][simplify][
     REQUIRE(ctl.stats()["summary"]["costs"][0].value() == 1.0);
 }
 
+TEST_CASE_METHOD(Fixture, "incremental minimize tuples", "[cxx][incremental][minimize]") {
+    // a tuple derived again in later steps counts once
+    ctl.parse_string(R"(
+        #program b(k).
+        #external x(k). [true]
+        :~ x(V), V<=k. [1@0,V])");
+    for (auto k : {0, 1, 2, 3}) {
+        ctl.ground({{"b", {Number(k)}}});
+        REQUIRE(ctl.solve().satisfiable());
+        REQUIRE(ctl.stats()["summary"]["costs"][0].value() == k + 1);
+    }
+}
+
 TEST_CASE_METHOD(Fixture, "incremental projection", "[cxx][incremental][project]") {
     // the projection x(*) is shared by all steps and has to be renewed in each
     // step to accommodate the externals added in later steps
