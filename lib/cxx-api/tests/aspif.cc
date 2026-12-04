@@ -364,6 +364,22 @@ TEST_CASE_METHOD(Fixture, "aspif theory", "[cxx][aspif][theory]") {
                             });
 }
 
+TEST_CASE_METHOD(Fixture, "aspif theory function without arguments", "[cxx][aspif][theory]") {
+    parse(R"(asp 1 0 0
+9 1 0 1 p
+9 1 1 1 f
+9 2 2 1 0
+9 4 3 1 2 0
+9 5 0 0 1 3
+0
+)");
+    std::vector<std::string> theory_atoms;
+    for (const auto &atom : ctl.base().theory()) {
+        theory_atoms.push_back(atom.to_string());
+    }
+    REQUIRE(theory_atoms == std::vector<std::string>{"&p { f }"});
+}
+
 TEST_CASE_METHOD(Fixture, "aspif comment", "[cxx][aspif][comment]") {
     parse(R"(asp 1 0 0
 10 123

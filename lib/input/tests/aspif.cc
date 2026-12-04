@@ -139,14 +139,13 @@ class TestTheoryBackend : public TheoryBackend, private LogCall {
     }
 };
 
-// Helper function to parse aspif input
-auto parse(std::string_view input) -> std::vector<std::string> {
-    auto log = Logger{[](MessageCode code, std::string_view msg) {
+// Helper function to parse aspif input recording backend calls and messages
+auto run(std::string_view input, std::vector<std::string> &calls, std::vector<std::string> &messages) -> bool {
+    auto log = Logger{[&messages](MessageCode code, std::string_view msg) {
         std::ignore = code;
-        std::ignore = msg;
+        messages.emplace_back(msg);
     }};
     auto store = make_symbol_store(true, false);
-    std::vector<std::string> calls;
     auto backend = TestBackend{calls};
     auto theory_backend = TestTheoryBackend{calls};
     auto parser = Parser{log, *store, &backend, &theory_backend};
@@ -161,8 +160,23 @@ auto parse(std::string_view input) -> std::vector<std::string> {
     parser.init(iss, store->string_ref("<test>"));
     auto [stm, res] = parser.scan();
     REQUIRE(!stm.has_value());
-    REQUIRE(res);
+    return res;
+}
+
+// Helper function to parse aspif input
+auto parse(std::string_view input) -> std::vector<std::string> {
+    std::vector<std::string> calls;
+    std::vector<std::string> messages;
+    REQUIRE(run(input, calls, messages));
     return calls;
+}
+
+// Helper function to parse invalid aspif input returning the error messages
+auto parse_errors(std::string_view input) -> std::vector<std::string> {
+    std::vector<std::string> calls;
+    std::vector<std::string> messages;
+    REQUIRE(!run(input, calls, messages));
+    return messages;
 }
 
 } // namespace
@@ -455,6 +469,73 @@ TEST_CASE("aspif theory atom with guard", "[input][aspif][theory][atom-with-guar
            "end_ground",
            "end_step",
        });
+}
+
+TEST_CASE("aspif weight constraint bounds", "[input][aspif][weight-constraint]") {
+    // NOTE: bodies with non-positive bounds are trivially satisfied
+    REQUIRE(parse(R"(1 0 1 3 1 0 1 5 2
+1 1 1 4 1 -1 0
+0
+)") == SV{
+           "preamble(2,0,0,non-incremental)",
+           "begin_step",
+           "rule(head:[3], body:[], choice:false)",
+           "rule(head:[4], body:[], choice:true)",
+           "end_ground",
+           "end_step",
+       });
+    REQUIRE(parse_errors("1 0 1 3 1 1 1 5 -2\n0\n") ==
+            SV{"<test>:2:17-19: error: unexpected token <non-positive number>"});
+}
+
+TEST_CASE("aspif comment", "[input][aspif][comment]") {
+    REQUIRE(parse("10 \n10 a b  c\n0\n") == SV{
+                                                "preamble(2,0,0,non-incremental)",
+                                                "begin_step",
+                                                "end_ground",
+                                                "end_step",
+                                            });
+}
+
+TEST_CASE("aspif errors", "[input][aspif][error]") {
+    REQUIRE(parse_errors("1 0 1 1 0 99999999999\n0\n") ==
+            SV{"<test>:2:11-22: error: number out of range `99999999999`"});
+    REQUIRE(parse_errors("1 0 1 2147483648 0 0\n0\n") == SV{"<test>:2:7-17: error: number out of range `2147483648`"});
+    REQUIRE(parse_errors("1 0 1 1 0 1 1'000\n0\n") == SV{"<test>:2:14-15: error: unexpected token <error>"});
+    REQUIRE(parse_errors("1 0 1 1 1 1 1 0 1\n0\n") == SV{"<test>:2:15-16: error: invalid program literal"});
+    REQUIRE(parse_errors("1 0 1 0 0 0\n0\n") == SV{"<test>:2:7-8: error: invalid program atom"});
+    REQUIRE(parse_errors("5 1 4\n0\n") == SV{"<test>:2:5-6: error: unexpected external type `4`"});
+    REQUIRE(parse_errors("7 0 1 1 -1 0\n0\n") == SV{"<test>:2:9-11: error: unexpected token <non-positive number>"});
+    REQUIRE(parse_errors("9 5 -3 0 0\n0\n") == SV{"<test>:2:5-7: error: unexpected token <non-positive number>"});
+    REQUIRE(parse_errors("11 0\n0\n") == SV{"<test>:2:1-3: error: unexpected statement type `11`"});
+    REQUIRE(parse_errors("asp 2 0 0 symbols\n4 4 1 1\n0\n") == SV{"<test>:2:5-6: error: unexpected symbol id `1`"});
+    REQUIRE(parse_errors("asp 2 0 0 symbols\n4 0 0 1\n0\n") == SV{"<test>:2:5-6: error: unknown symbol id `0`"});
+}
+
+TEST_CASE("aspif recover", "[input][aspif][error]") {
+    using namespace std::string_view_literals;
+    std::vector<std::string> calls;
+    std::vector<std::string> messages;
+    // an error at the end of a line does not skip the next line
+    REQUIRE(!run("1 0 1 1 0\n1 0 1 2 0 0\n0\n", calls, messages));
+    REQUIRE(messages == SV{"<test>:2:10-3:1: error: unexpected token <newline>"});
+    REQUIRE(calls == SV{
+                         "preamble(2,0,0,non-incremental)",
+                         "begin_step",
+                         "rule(head:[2], body:[], choice:false)",
+                         "end_ground",
+                         "end_step",
+                     });
+    // the rest of a line is skipped after an error
+    calls.clear();
+    messages.clear();
+    REQUIRE(!run("1 0 1 1 0 0 x\0y\n1 0 1 2 0 0\n0\n"sv, calls, messages));
+    REQUIRE(messages == SV{"<test>:2:12-13: error: unexpected token <space>"});
+    REQUIRE(calls.size() == 6);
+    // the input ends in the middle of a statement
+    REQUIRE(parse_errors("1 0 1 1 0 0") == SV{"<test>:2:12-13: error: unexpected token <end>"});
+    REQUIRE(parse_errors("4 0 1 10 f(-g,h") == SV{"<test>:2:10-17: error: unexpected token <end>"});
+    REQUIRE(parse_errors("10 x") == SV{"<test>:2:5-6: error: unexpected token <end>"});
 }
 
 } // namespace CppClingo::Input::Test

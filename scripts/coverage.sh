@@ -4,9 +4,10 @@
 # usage: scripts/coverage.sh [-f <clingo5>] [-s <seeds>] [<path>...]
 #
 # Runs ctest and the Python tests with profiling enabled; with -f, also runs
-# the parser fuzzers (parse.py and tgen.py) for the given number of seeds per
-# fuzzer (default 400) against the given clingo 5 binary ("-" to skip the
-# comparison). Profiles are merged into build/coverage/cov.profdata, an HTML
+# the parser fuzzers (parse.py, aspif.py and tgen.py) for the given number of
+# seeds per fuzzer (default 400; a quarter for the slower aspif.py) against the
+# given clingo 5 binary ("-" to skip the comparison; tgen.py needs clingo 5).
+# Profiles are merged into build/coverage/cov.profdata, an HTML
 # report is written to build/coverage/html, and a per-file summary of the given
 # source paths (default lib/input/src) is printed.
 set -euo pipefail
@@ -50,6 +51,7 @@ if [[ -n $c5 ]]; then
     for ((i = 0; i < chunks; ++i)); do
         a=$((i * size)) b=$(((i + 1) * size))
         (cd "$root/fuzz" && python3 parse.py "$build/bin/clingo" "$c5" $a $b | tail -n 1) &
+        (cd "$root/fuzz" && python3 aspif.py "$build/bin/clingo" "$c5" $((a / 4)) $((b / 4)) | tail -n 1) &
         if [[ $c5 != - ]]; then
             (cd "$root/fuzz" && python3 tgen.py "$build/bin/clingo" "$c5" $a $b | tail -n 1) &
         fi

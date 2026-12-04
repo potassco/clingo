@@ -1062,7 +1062,6 @@ class Solver::Impl::AspifBackend : public ProgramBackend, public TheoryBackend {
     void do_str(prg_id_t id, std::string_view str) override { term_(id, data_->str(*store_->string(str))); }
 
     void do_fun(prg_id_t id, prg_id_t name, PrgIdSpan args) override {
-        assert(!args.empty());
         term_(id, data_->fun(term_(name), term_(args)));
     }
 

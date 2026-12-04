@@ -58,7 +58,9 @@ class AspifParser {
             preamble_();
         } catch ([[maybe_unused]] aspif_error const &e) {
             res = false;
-            recover_();
+            if (!recover_()) {
+                return false;
+            }
         }
         for (bool begin_step = false;;) {
             try {
@@ -78,14 +80,14 @@ class AspifParser {
                     if (expect_(AspifToken::end, AspifToken::num_pos) == AspifToken::end) {
                         return res;
                     }
-                    auto str = state_->view();
-                    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-                    std::from_chars(str.data(), str.data() + str.size(), type);
+                    type = num_<uint32_t>();
                 }
                 statement_(statement_type_(type));
             } catch ([[maybe_unused]] aspif_error const &e) {
                 res = false;
-                recover_();
+                if (!recover_()) {
+                    return false;
+                }
             }
         }
     }
@@ -107,14 +109,10 @@ class AspifParser {
         disjunctive = 0,
         choice = 1,
     };
-    static constexpr unsigned max_rule_type = 1;
     enum class BodyType : uint8_t {
         normal = 0,
         weight = 1,
     };
-    static constexpr unsigned max_body_type = 1;
-    static constexpr unsigned max_heuristic_type = 5;
-    static constexpr unsigned max_external_type = 4;
     enum class TheoryType : uint8_t {
         number = 0,
         symbol = 1,
@@ -127,6 +125,8 @@ class AspifParser {
     static constexpr unsigned max_theory_type = 6;
     static constexpr int max_theory_compound_type = 3;
     static constexpr unsigned max_statement_type = 10;
+    //! Upper bound for reserving space for lists whose length is given in the input.
+    static constexpr uint32_t max_reserve = 1024;
     enum class OutputType : uint8_t {
         atom = 0,
         term = 1,
@@ -138,19 +138,28 @@ class AspifParser {
         term_fun = 7,
     };
 
-    template <class... T> auto expect_(T... tokens) -> AspifToken {
-        auto token = state_->lex_aspif();
-        if (((token != tokens) && ...)) {
-            CLINGO_REPORT_LOC(state_->log(), error, state_->loc()) << "unexpected token " << token;
-            throw aspif_error{};
+    //! Report an error at the current token and abort the current statement.
+    template <class... T> [[noreturn]] void fail_(T const &...args) {
+        if (state_->log().check(MessageCode::error)) {
+            auto report = Report{state_->log(), MessageCode::error, state_->loc()};
+            // NOTE: string literals decay into pointers here
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-array-to-pointer-decay)
+            (report.out() << ... << args);
         }
-        return token;
+        throw aspif_error{};
+    }
+
+    template <class... T> auto expect_(T... tokens) -> AspifToken {
+        token_ = state_->lex_aspif();
+        if (((token_ != tokens) && ...)) {
+            fail_("unexpected token ", token_);
+        }
+        return token_;
     }
 
     auto expect_str_() -> std::string_view {
-        if (auto token = state_->lex_str(); token != AspifToken::str) {
-            CLINGO_REPORT_LOC(state_->log(), error, state_->loc()) << "unexpected token " << token;
-            throw aspif_error{};
+        if (token_ = state_->lex_str(); token_ != AspifToken::str) {
+            fail_("unexpected token ", token_);
         }
         return state_->view();
     }
@@ -158,112 +167,115 @@ class AspifParser {
     auto expect_nstr_() -> std::string_view {
         auto m = expect_unsigned_();
         expect_(AspifToken::space);
-        if (auto token = state_->lex_str(m); token != AspifToken::str) {
-            CLINGO_REPORT_LOC(state_->log(), error, state_->loc()) << "unexpected token " << token;
-            throw aspif_error{};
+        if (token_ = state_->lex_str(m); token_ != AspifToken::str) {
+            fail_("unexpected token ", token_);
         }
         return state_->view();
     }
 
-    auto expect_signed_() -> int {
-        expect_(AspifToken::num_pos, AspifToken::num_neg);
+    //! Convert the current number token.
+    template <class T> auto num_() -> T {
         auto str = state_->view();
-        int res = 0;
+        auto res = T{0};
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-        std::from_chars(str.data(), str.data() + str.size(), res);
+        if (std::from_chars(str.data(), str.data() + str.size(), res).ec != std::errc{}) {
+            fail_("number out of range `", str, "`");
+        }
         return res;
     }
 
-    auto expect_unsigned_() -> unsigned {
+    auto expect_signed_() -> int32_t {
+        expect_(AspifToken::num_pos, AspifToken::num_neg);
+        return num_<int32_t>();
+    }
+
+    auto expect_non_negative_() -> int32_t {
         expect_(AspifToken::num_pos);
-        auto str = state_->view();
-        unsigned res = 0;
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-        std::from_chars(str.data(), str.data() + str.size(), res);
-        return res;
+        return num_<int32_t>();
+    }
+
+    auto expect_unsigned_() -> uint32_t {
+        expect_(AspifToken::num_pos);
+        return num_<uint32_t>();
+    }
+
+    template <class T> auto expect_type_(char const *what, T max) -> T {
+        auto type = expect_unsigned_();
+        if (type > static_cast<uint32_t>(max)) {
+            fail_("unexpected ", what, " type `", type, "`");
+        }
+        return static_cast<T>(type);
     }
 
     auto expect_id_() -> prg_id_t {
-        auto m = expect_unsigned_();
-        if (m > prg_id_max) {
-            CLINGO_REPORT_LOC(state_->log(), error, state_->loc()) << "invalid program id";
-            throw aspif_error{};
+        auto id = expect_unsigned_();
+        if (id > prg_id_max) {
+            fail_("invalid program id");
         }
-        return static_cast<prg_id_t>(m);
+        return id;
     }
 
     auto expect_atom_() -> prg_lit_t {
-        auto m = static_cast<prg_lit_t>(expect_unsigned_());
-        if (m <= 0 || m > prg_lit_max) {
-            CLINGO_REPORT_LOC(state_->log(), error, state_->loc()) << "invalid program atom";
-            throw aspif_error{};
+        auto atom = expect_non_negative_();
+        if (atom == 0) {
+            fail_("invalid program atom");
         }
-        return m;
-    }
-
-    auto expect_atoms_() -> PrgLitVec {
-        auto m = expect_unsigned_();
-        auto atoms = PrgLitVec{};
-        atoms.reserve(m);
-        for (unsigned i = 0; i < m; ++i) {
-            expect_(AspifToken::space);
-            atoms.emplace_back(expect_atom_());
-        }
-        return atoms;
-    }
-
-    auto expect_ids_() -> PrgIdVec {
-        auto m = expect_id_();
-        auto ids = PrgIdVec{};
-        ids.reserve(m);
-        for (unsigned i = 0; i < m; ++i) {
-            expect_(AspifToken::space);
-            ids.emplace_back(expect_id_());
-        }
-        return ids;
+        return atom;
     }
 
     auto expect_lit_() -> prg_lit_t {
         auto lit = expect_signed_();
-        if (lit == 0 || lit > prg_lit_max || lit < prg_lit_min) {
-            CLINGO_REPORT_LOC(state_->log(), error, state_->loc()) << "invalid program literal";
-            throw aspif_error{};
+        if (lit == 0 || lit < prg_lit_min) {
+            fail_("invalid program literal");
         }
         return lit;
     }
 
+    //! Parse a list of space-separated elements preceded by its length.
+    template <class F> auto expect_list_(F elem) {
+        auto m = expect_unsigned_();
+        auto res = std::vector<decltype(elem())>{};
+        // NOTE: the length is not trusted to avoid huge allocations for invalid input
+        res.reserve(std::min(m, max_reserve));
+        for (uint32_t i = 0; i < m; ++i) {
+            expect_(AspifToken::space);
+            res.emplace_back(elem());
+        }
+        return res;
+    }
+
+    auto expect_atoms_() -> PrgLitVec {
+        return expect_list_([this] { return expect_atom_(); });
+    }
+
+    auto expect_ids_() -> PrgIdVec {
+        return expect_list_([this] { return expect_id_(); });
+    }
+
     auto expect_lits_() -> PrgLitVec {
-        auto m = expect_unsigned_();
-        auto body = PrgLitVec{};
-        body.reserve(m);
-        for (unsigned i = 0; i < m; ++i) {
-            expect_(AspifToken::space);
-            body.emplace_back(expect_lit_());
-        }
-        return body;
+        return expect_list_([this] { return expect_lit_(); });
     }
 
-    auto expect_wlits_() -> WeightedPrgLitVec {
-        auto m = expect_unsigned_();
-        auto body = WeightedPrgLitVec{};
-        body.reserve(m);
-        for (unsigned i = 0; i < m; ++i) {
+    auto expect_wlits_(bool non_negative) -> WeightedPrgLitVec {
+        return expect_list_([this, non_negative] {
+            auto lit = expect_lit_();
             expect_(AspifToken::space);
-            auto lit = expect_signed_();
-            expect_(AspifToken::space);
-            body.emplace_back(lit, expect_signed_());
-        }
-        return body;
+            auto weight = non_negative ? expect_non_negative_() : expect_signed_();
+            return std::pair<prg_lit_t, prg_weight_t>{lit, weight};
+        });
     }
 
-    void recover_() {
-        auto token = state_->lex_str();
-        if (token == AspifToken::str) {
-            state_->lex_aspif(); // gobble newline
-        } else {
-            CLINGO_REPORT_LOC(state_->log(), error, state_->loc()) << "unexpected token `" << token << "`";
-            throw std::runtime_error("parsing failed");
+    //! Skip to the beginning of the next line.
+    //!
+    //! Returns false if the end of the input has been reached.
+    auto recover_() -> bool {
+        while (token_ != AspifToken::newline && token_ != AspifToken::end) {
+            token_ = state_->lex_str();
+            if (token_ != AspifToken::end) {
+                token_ = state_->lex_aspif();
+            }
         }
+        return token_ == AspifToken::newline;
     }
 
     void preamble_() {
@@ -288,8 +300,7 @@ class AspifParser {
                 }
                 case AspifToken::symbols: {
                     if (major == 1) {
-                        CLINGO_REPORT_LOC(state_->log(), error, loc + state_->loc()) << "unsupported tag `symbols`";
-                        throw aspif_error{};
+                        fail_("unsupported tag `symbols`");
                     }
                     symbol_ = true;
                     break;
@@ -303,30 +314,12 @@ class AspifParser {
         state_->prg_backend()->preamble(major, minor, revision, incremental);
     }
 
-    auto rule_type_() -> RuleType {
-        auto rt = expect_unsigned_();
-        if (rt > max_rule_type) {
-            CLINGO_REPORT_LOC(state_->log(), error, state_->loc()) << "unexpected rule type `" << rt << "`";
-            throw aspif_error{};
-        }
-        return static_cast<RuleType>(rt);
-    }
-
-    auto body_type_() -> BodyType {
-        auto bt = expect_unsigned_();
-        if (bt > max_body_type) {
-            CLINGO_REPORT_LOC(state_->log(), error, state_->loc()) << "unexpected body type `" << bt << "`";
-            throw aspif_error{};
-        }
-        return static_cast<BodyType>(bt);
-    }
-
     void rule_() {
-        auto rule_type = rule_type_();
+        auto rule_type = expect_type_("rule", RuleType::choice);
         expect_(AspifToken::space);
         auto head = expect_atoms_();
         expect_(AspifToken::space);
-        auto body_type = body_type_();
+        auto body_type = expect_type_("body", BodyType::weight);
         expect_(AspifToken::space);
         switch (body_type) {
             case BodyType::normal: {
@@ -334,9 +327,15 @@ class AspifParser {
                 break;
             }
             case BodyType::weight: {
-                auto l = expect_signed_();
+                auto bound = expect_signed_();
                 expect_(AspifToken::space);
-                state_->prg_backend()->bd_aggr(head, expect_wlits_(), l, rule_type == RuleType::choice);
+                auto body = expect_wlits_(true);
+                // NOTE: the body is trivially satisfied for non-positive bounds
+                if (bound > 0) {
+                    state_->prg_backend()->bd_aggr(head, body, bound, rule_type == RuleType::choice);
+                } else {
+                    state_->prg_backend()->rule(head, {}, rule_type == RuleType::choice);
+                }
                 break;
             }
         }
@@ -345,7 +344,7 @@ class AspifParser {
     void minimize_() {
         auto p = expect_signed_();
         expect_(AspifToken::space);
-        state_->prg_backend()->minimize(p, expect_wlits_());
+        state_->prg_backend()->minimize(p, expect_wlits_(false));
     }
 
     void project_() { state_->prg_backend()->project(expect_atoms_()); }
@@ -368,23 +367,13 @@ class AspifParser {
         state_symbol_.consume();
         auto sym = parse_symbol(state_symbol_);
         if (!sym || !state_symbol_.branch(Parse::TokenType::end)) {
-            CLINGO_REPORT_LOC(state_->log(), error, state_->loc())
-                << "parsing symbol failed: `" << state_->view() << "`";
-            throw aspif_error{};
+            fail_("parsing symbol failed: `", state_->view(), "`");
         }
         return *sym;
     }
 
-    auto output_type_(OutputType max_type) -> OutputType {
-        auto ot = expect_unsigned_();
-        if (ot > static_cast<unsigned>(max_type)) {
-            CLINGO_REPORT_LOC(state_->log(), error, state_->loc()) << "unexpected output type `" << ot << "`";
-            throw aspif_error{};
-        }
-        return static_cast<OutputType>(ot);
-    }
     void output_term_or_atom_() {
-        auto ot = output_type_(OutputType::term_cnd);
+        auto ot = expect_type_("output", OutputType::term_cnd);
         expect_(AspifToken::space);
         switch (ot) {
             case OutputType::atom: {
@@ -414,27 +403,26 @@ class AspifParser {
         }
     }
     void output_symbols_() {
-        auto type = output_type_(OutputType::term_fun);
+        auto type = expect_type_("output", OutputType::term_fun);
         expect_(AspifToken::space);
         auto sym_id = expect_id_();
+        // NOTE: symbols have to be defined in order but can be redefined
+        if (type >= OutputType::term_ext && sym_id > symbols_.size()) {
+            fail_("unexpected symbol id `", sym_id, "`");
+        }
         // NOLINTNEXTLINE
         auto add = [this, sym_id]<class T>(T &&sym) {
             if (sym_id < symbols_.size()) {
                 symbols_[sym_id] = SharedSymbol{std::forward<T>(sym)};
             } else {
-                while (symbols_.size() < sym_id) {
-                    symbols_.emplace_back();
-                }
-                assert(symbols_.size() == sym_id);
                 symbols_.emplace_back(std::forward<T>(sym));
             }
         };
-        auto get = [this](unsigned id) {
-            if (id < symbols_.size()) {
-                return symbols_.at(id);
+        auto get = [this](prg_id_t id) {
+            if (id >= symbols_.size()) {
+                fail_("unknown symbol id `", id, "`");
             }
-            CLINGO_REPORT_LOC(state_->log(), error, state_->loc()) << "unknown symbol id `" << id << "`";
-            throw aspif_error{};
+            return symbols_[id];
         };
         switch (type) {
             case OutputType::atom: {
@@ -461,8 +449,7 @@ class AspifParser {
                 expect_(AspifToken::space);
                 auto type = expect_unsigned_();
                 if (type > 1) {
-                    CLINGO_REPORT_LOC(state_->log(), error, state_->loc()) << "expected inf or sup `" << type << "`";
-                    throw aspif_error{};
+                    fail_("expected inf or sup `", type, "`");
                 }
                 add(type == 0 ? SymbolStore::inf() : SymbolStore::sup());
                 break;
@@ -493,16 +480,12 @@ class AspifParser {
                 expect_(AspifToken::space);
                 auto sign = expect_unsigned_();
                 if (sign > 1) {
-                    CLINGO_REPORT_LOC(state_->log(), error, state_->loc())
-                        << "expected classical sign `" << sign << "`";
-                    throw aspif_error{};
+                    fail_("expected classical sign `", sign, "`");
                 }
                 expect_(AspifToken::space);
                 auto name = get(expect_id_());
                 if (name->type() != SymbolType::string) {
-                    CLINGO_REPORT_LOC(state_->log(), error, state_->loc())
-                        << "expected string instead of `" << *name << "`";
-                    throw aspif_error{};
+                    fail_("expected string instead of `", *name, "`");
                 }
                 expect_(AspifToken::space);
                 auto ids = expect_ids_();
@@ -516,40 +499,22 @@ class AspifParser {
         }
     }
 
-    auto external_type_() -> CppClingo::ExternalType {
-        auto v = expect_unsigned_();
-        if (v > max_external_type) {
-            CLINGO_REPORT_LOC(state_->log(), error, state_->loc()) << "unexpected external type `" << v << "`";
-            throw aspif_error{};
-        }
-        return static_cast<ExternalType>(v);
-    }
-
     void external_() {
         auto a = expect_atom_();
         expect_(AspifToken::space);
-        state_->prg_backend()->external(a, external_type_());
+        state_->prg_backend()->external(a, expect_type_("external", ExternalType::release));
     }
 
     void assume_() { state_->prg_backend()->assume(expect_lits_()); }
 
-    auto heuristic_type_() -> HeuristicType {
-        auto type = expect_unsigned_();
-        if (type > max_heuristic_type) {
-            CLINGO_REPORT_LOC(state_->log(), error, state_->loc()) << "unexpected heuristic type `" << type << "`";
-            throw aspif_error{};
-        }
-        return static_cast<HeuristicType>(type);
-    }
-
     void heuristic_() {
-        auto type = heuristic_type_();
+        auto type = expect_type_("heuristic", HeuristicType::false_);
         expect_(AspifToken::space);
         auto atom = expect_atom_();
         expect_(AspifToken::space);
         auto weight = expect_signed_();
         expect_(AspifToken::space);
-        auto priority = expect_signed_();
+        auto priority = expect_non_negative_();
         expect_(AspifToken::space);
         state_->prg_backend()->heuristic(atom, weight, priority, type, expect_lits_());
     }
@@ -565,8 +530,7 @@ class AspifParser {
     auto theory_type_() -> TheoryType {
         auto type = expect_unsigned_();
         if (type == theory_type_reserved || type > max_theory_type) {
-            CLINGO_REPORT_LOC(state_->log(), error, state_->loc()) << "unexpected theory type `" << type << "`";
-            throw aspif_error{};
+            fail_("unexpected theory type `", type, "`");
         }
         return static_cast<TheoryType>(type);
     }
@@ -586,8 +550,7 @@ class AspifParser {
 
     auto theory_compound_type_(int type) -> TheoryTermTupleType {
         if (type >= 0 || type < -max_theory_compound_type) {
-            CLINGO_REPORT_LOC(state_->log(), error, state_->loc()) << "unexpected compound type `" << type << "`";
-            throw aspif_error{};
+            fail_("unexpected compound type `", type, "`");
         }
         return static_cast<TheoryTermTupleType>(-type - 1);
     }
@@ -614,7 +577,7 @@ class AspifParser {
     }
 
     void theory_atom_(bool parse_guard) {
-        auto atom = expect_signed_();
+        auto atom = expect_non_negative_();
         expect_(AspifToken::space);
         auto name = expect_id_();
         expect_(AspifToken::space);
@@ -665,8 +628,7 @@ class AspifParser {
 
     auto statement_type_(unsigned type) -> StatementType {
         if (type == 0 || type > max_statement_type) {
-            CLINGO_REPORT_LOC(state_->log(), error, state_->loc()) << "unexpected statment type `" << type << "`";
-            throw aspif_error{};
+            fail_("unexpected statement type `", type, "`");
         }
         return static_cast<StatementType>(type);
     }
@@ -730,6 +692,7 @@ class AspifParser {
     SharedSymbolVec symbols_;
     SymbolVec buf_;
     uint32_t version_ = 2;
+    AspifToken token_ = AspifToken::error;
     bool symbol_ = false;
 };
 

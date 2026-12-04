@@ -177,7 +177,9 @@ auto ParserState::lex_str() -> AspifToken {
     state_.start();
     for (;;) {
         /*!re2c
-        [^\r\n\000]*         { return AspifToken::str; }
+        // NOTE: the trailing context allows for matching empty strings
+        [^\r\n\000]* / [\r\n] { return AspifToken::str; }
+        [^\r\n\000]+         { return AspifToken::str; }
         NULL                 { return state_.end(YYMAXFILL) ? AspifToken::end : AspifToken::error; }
         *                    { return AspifToken::error; }
         */
@@ -188,8 +190,8 @@ auto ParserState::lex_aspif() -> AspifToken {
     state_.start();
     for (;;) {
         /*!re2c
-        DEC                  { return AspifToken::num_pos; }
-        "-" DEC              { return AspifToken::num_neg; }
+        POS                  { return AspifToken::num_pos; }
+        "-" POS              { return AspifToken::num_neg; }
         SP                   { return AspifToken::space; }
         "incremental"        { return AspifToken::incremental; }
         "symbols"            { return AspifToken::symbols; }
