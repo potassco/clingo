@@ -131,6 +131,10 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_solve_handle_wait(clingo_solve_handle_t *h
 CLINGO_VISIBILITY_DEFAULT bool clingo_solve_handle_model(clingo_solve_handle_t *handle, clingo_model_t **model);
 //! When a problem is unsatisfiable, get a subset of the assumptions that made the problem unsatisfiable.
 //!
+//! Externals assigned true or false count as assumptions and can be part of
+//! the core, too. They appear as literals of their assigned value. The core
+//! is not necessarily minimal.
+//!
 //! If the program is not unsatisfiable, an empty core is returned.
 //!
 //! @param[in] handle the target

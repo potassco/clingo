@@ -509,7 +509,9 @@ class SolveHandle {
     //!
     //! This function can be called when the search was reported unsatisfiable.
     //! It contains a subset of the assumptions that made the problem
-    //! unsatisfiable. The set is not necessarily minimal.
+    //! unsatisfiable. Externals assigned true or false count as assumptions
+    //! and appear as literals of their assigned value. The set is not
+    //! necessarily minimal.
     //!
     //! @return the unsatisfiable core
     [[nodiscard]] auto core() const -> ProgramLiteralSpan {

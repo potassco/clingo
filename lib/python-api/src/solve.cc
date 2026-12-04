@@ -1240,7 +1240,7 @@ auto py_handle_methods = std::array{
         "core",
         py_handle_core,
         METH_NOARGS,
-        PyDoc_STR("Get the subset of assumptions that made the problem unsatisfiable."),
+        PyDoc_STR("Get the subset of assumptions and assigned externals that made the problem unsatisfiable."),
     },
     PyMethodDef{
         "model",
@@ -1709,7 +1709,7 @@ auto py_async_methods = std::array{
         "core",
         py_async_core,
         METH_NOARGS,
-        PyDoc_STR("Get the subset of assumptions that made the problem unsatisfiable."),
+        PyDoc_STR("Get the subset of assumptions and assigned externals that made the problem unsatisfiable."),
     },
     PyMethodDef{"__aenter__", py_async_aenter, METH_NOARGS, PyDoc_STR("Return self.")},
     PyMethodDef{

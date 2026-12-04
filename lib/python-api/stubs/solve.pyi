@@ -389,6 +389,10 @@ class SolveHandle:
     def core(self) -> Sequence[int]:
         """
         Get the subset of assumptions that made the problem unsatisfiable.
+
+        Externals assigned true or false count as assumptions and can be part
+        of the core, too. They appear as literals of their assigned value. The
+        core is not necessarily minimal.
         """
 
     def get(self) -> SolveResult:
@@ -519,6 +523,10 @@ class AsyncSolveHandle:
     def core(self) -> Sequence[int]:
         """
         Get the subset of assumptions that made the problem unsatisfiable.
+
+        Externals assigned true or false count as assumptions and can be part
+        of the core, too. They appear as literals of their assigned value. The
+        core is not necessarily minimal.
 
         The core is only available after the result has been awaited.
         """
