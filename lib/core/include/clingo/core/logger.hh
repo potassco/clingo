@@ -19,7 +19,7 @@ namespace CppClingo {
 //! @{
 
 //! The default message limit.
-static constexpr size_t default_message_limit = 20;
+static constexpr size_t default_message_limit = 25;
 
 //! Codes of messages.
 //!
