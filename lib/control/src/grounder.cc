@@ -362,8 +362,11 @@ void Grounder::prepare_() {
         CLINGO_REPORT(*impl_->log, debug) << "preparing...";
         if (impl_->status == GroundResult::ok) {
             GCLock lock{*impl_->store};
-            impl_->prg.join(*impl_->log, *impl_->store, impl_->unprocessed_prg);
+            // NOTE: a failed join leaves the program unchanged, so the
+            // unprocessed program is dropped either way
+            auto prg = std::move(impl_->unprocessed_prg);
             impl_->unprocessed_prg.clear();
+            impl_->prg.join(*impl_->log, *impl_->store, prg);
         }
     }
 }

@@ -137,6 +137,8 @@ class Program {
     //!
     //! If fresh const statements are added, they will be merged with the previous ones.
     //! However, they are only applied once to newly added statements.
+    //!
+    //! If joining fails, the program is left unchanged.
     void join(Logger &log, SymbolStore &store, UnprocessedProgram const &prg);
     //! Visit all the statements in the program.
     //!
@@ -221,6 +223,32 @@ class Program {
     //! Replace all bound parameters in a statement by parsable ids.
     [[nodiscard]] static auto unmap_(SymbolStore &store, ParamUnmap const &pum, Stm const &stm) -> std::optional<Stm>;
 
+    //! The sizes of a program part used to roll back a failed join.
+    struct PartSizes {
+        size_t stms;
+        size_t srcs;
+        size_t facts;
+    };
+    //! The state of the program used to roll back a failed join.
+    //!
+    //! Joining only appends to the program except for constants and the
+    //! parts directive, which are copied.
+    struct JoinState {
+        size_t meta_stms;
+        size_t script_stms;
+        size_t defined_stms;
+        size_t thy_stms;
+        std::optional<StmParts> default_parts;
+        std::vector<PartSizes> parts;
+        std::forward_list<Stm>::iterator last_source;
+        ConstMap const_map;
+        size_t provide;
+        size_t depend;
+    };
+
+    void join_(Logger &log, SymbolStore &store, UnprocessedProgram const &prg);
+    [[nodiscard]] auto save_() const -> JoinState;
+    void restore_(JoinState state);
     void fill_source(ProgramPart &part);
 
     //! The rewrite level of the program.

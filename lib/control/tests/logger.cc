@@ -147,4 +147,33 @@ TEST_CASE("logger_test") {
     REQUIRE(std::get<1>(res) == 0); // no symbols
 }
 
+TEST_CASE("grounder_recover") {
+    // a program that fails to join is dropped and leaves the previous program unchanged
+    auto store = make_symbol_store(true, false);
+    using V = std::vector<std::string>;
+    auto msgs = V{};
+    auto opts = Input::RewriteOptions{};
+    auto gopts = Control::GroundOptions{};
+    auto log = Logger{[&msgs]([[maybe_unused]] MessageCode code, std::string_view msg) { msgs.emplace_back(msg); }};
+    auto buf = Util::OutputBuffer{};
+    auto out = Output::make_text_output(buf);
+    auto grd = Control::Grounder{log, *store, opts, gopts, *out};
+    auto params = Input::ProgramParamVec{{store->string("base"), {}}};
+    grd.parse("#const n=1. #show. a(n).");
+    REQUIRE(grd.ground(params) == GroundResult::ok);
+    REQUIRE(buf.view() == "a(1).\n#show.\n");
+    buf.reset();
+    // facts and rules before and after the error are dropped, and so are new constants
+    grd.parse("#const m=2. b(m). c :- b(m). d(X). e(m).");
+    REQUIRE_THROWS_AS(grd.ground(params), rewrite_error);
+    REQUIRE(msgs.size() == 1);
+    msgs.clear();
+    buf.reset();
+    grd.parse("#program p(k). d(k,m). #program base. e(n).");
+    params.emplace_back(store->string("p"), std::vector{SymbolStore::num(1)});
+    REQUIRE(grd.ground(params) == GroundResult::ok);
+    REQUIRE(msgs.empty());
+    REQUIRE(buf.view() == "a(1).\ne(1).\nd(1,m).\n");
+}
+
 } // namespace CppClingo::Test

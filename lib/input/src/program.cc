@@ -70,7 +70,67 @@ void Program::fill_source(ProgramPart &part) {
     }
 }
 
+auto Program::save_() const -> JoinState {
+    auto parts = std::vector<PartSizes>{};
+    parts.reserve(parts_.size());
+    for (auto const &[sig, part] : parts_) {
+        parts.push_back({part.stms.size(), part.srcs.size(), part.facts.size()});
+    }
+    return {
+        .meta_stms = meta_stms_.size(),
+        .script_stms = script_stms_.size(),
+        .defined_stms = defined_stms_.size(),
+        .thy_stms = thy_stms_.size(),
+        .default_parts = default_parts_,
+        .parts = std::move(parts),
+        .last_source = last_source_,
+        .const_map = const_map_,
+        .provide = provide_.size(),
+        .depend = depend_.size(),
+    };
+}
+
+void Program::restore_(JoinState state) {
+    auto truncate = [](auto &vec, size_t size) {
+        vec.erase(vec.begin() + static_cast<std::ptrdiff_t>(size), vec.end());
+    };
+    truncate(meta_stms_, state.meta_stms);
+    truncate(script_stms_, state.script_stms);
+    truncate(defined_stms_, state.defined_stms);
+    truncate(thy_stms_, state.thy_stms);
+    default_parts_ = std::move(state.default_parts);
+    while (parts_.size() > state.parts.size()) {
+        parts_.pop_back();
+    }
+    auto jt = state.parts.begin();
+    for (auto it = parts_.begin(), ie = parts_.end(); it != ie; ++it, ++jt) {
+        auto &part = it.value();
+        truncate(part.stms, jt->stms);
+        truncate(part.srcs, jt->srcs);
+        truncate(part.facts, jt->facts);
+    }
+    sources_.erase_after(state.last_source, sources_.end());
+    last_source_ = state.last_source;
+    const_map_ = std::move(state.const_map);
+    while (provide_.size() > state.provide) {
+        provide_.pop_back();
+    }
+    while (depend_.size() > state.depend) {
+        depend_.pop_back();
+    }
+}
+
 void Program::join(Logger &log, SymbolStore &store, UnprocessedProgram const &prg) {
+    auto state = save_();
+    try {
+        join_(log, store, prg);
+    } catch (...) {
+        restore_(std::move(state));
+        throw;
+    }
+}
+
+void Program::join_(Logger &log, SymbolStore &store, UnprocessedProgram const &prg) {
     // process meta statements
     std::vector<StmConst> const_stms;
     for (auto const &stm : prg.meta_stms()) {
