@@ -92,6 +92,30 @@ class TestConvert:
             0
             """)
 
+    @param("aspif")
+    def test_aspif_incremental_assume(self, ctl: Control) -> None:
+        """
+        Test that converting incremental aspif keeps only the assumptions of the last step.
+        """
+        ctl.parse_string(dedent("""\
+                asp 1 0 0 incremental
+                1 1 1 1 0 0
+                4 1 a 1 1
+                6 1 -1
+                0
+                6 1 1
+                0
+                """))
+        ctl.ground()
+        ctl.solve()
+        assert ctl.buffer == dedent("""\
+            asp 2 0 0 incremental
+            1 1 1 1 0 0
+            4 0 1 1 a
+            6 1 1
+            0
+            """)
+
     def test_aspif_single_shot(self, lib: Library) -> None:
         """
         Test that single-shot aspif conversion omits the incremental tag.

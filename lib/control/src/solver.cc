@@ -933,6 +933,13 @@ class Solver::Impl::AspifBackend : public ProgramBackend, public TheoryBackend {
   public:
     explicit AspifBackend(Solver &solver) : solver_{&solver} {}
 
+    //! Pass the assumptions of the last step to the backend.
+    void end_parse() {
+        if (!assumptions_.empty()) {
+            solver_->impl_->backend_->assume(assumptions_);
+        }
+    }
+
   private:
     //! Prepare the program to add aspif statements.
     void do_preamble([[maybe_unused]] unsigned major, [[maybe_unused]] unsigned minor,
@@ -948,11 +955,11 @@ class Solver::Impl::AspifBackend : public ProgramBackend, public TheoryBackend {
         // NOTE: We do not call begin step on the underlying backend here. This
         // is handled by prepare above.
 
-        // We manually clean assumptions at the beginning of a step because
-        // there is no solve call where these things are handled normally. This
-        // means that the step counter won't be incremented for incremental
-        // aspif programs.
-        solver_->clasp_facade().asp()->removeAssumption();
+        // Steps are merged and solved once after parsing, so only the
+        // assumptions of the last step apply. They are collected here and
+        // passed to the backend in end_parse. This means that the step counter
+        // won't be incremented for incremental aspif programs.
+        assumptions_.clear();
 
         // We clear the theory and element term mappings here to incrementally
         // update the underlying theory data. During normal processing, the
@@ -1014,7 +1021,9 @@ class Solver::Impl::AspifBackend : public ProgramBackend, public TheoryBackend {
     }
     void do_external(prg_lit_t atom, ExternalType type) override { solver_->impl_->backend_->external(atom, type); }
     void do_project(PrgLitSpan atoms) override { solver_->impl_->backend_->project(atoms); }
-    void do_assume(PrgLitSpan literals) override { solver_->impl_->backend_->assume(literals); }
+    void do_assume(PrgLitSpan literals) override {
+        assumptions_.insert(assumptions_.end(), literals.begin(), literals.end());
+    }
     void do_minimize(prg_weight_t priority, WeightedPrgLitSpan body) override {
         solver_->impl_->backend_->minimize(priority, body);
     }
@@ -1087,6 +1096,7 @@ class Solver::Impl::AspifBackend : public ProgramBackend, public TheoryBackend {
     std::vector<std::pair<prg_lit_t, SharedSymbol>> added_;
     Util::unordered_map<prg_id_t, prg_id_t> term_map_;
     Util::unordered_map<prg_id_t, prg_id_t> elem_map_;
+    PrgLitVec assumptions_;
 };
 
 void Scripts::register_script(std::string_view name, UScript script) {
@@ -1343,6 +1353,7 @@ void Solver::parse_with(std::function<BuiltinIncludes(ProgramBackend *, TheoryBa
     if (impl_->opts_.mode == AppMode::solve) {
         auto bck = Impl::AspifBackend{*this};
         impl_->includes_ |= std::invoke(cb, &bck, &bck);
+        bck.end_parse();
     } else {
         impl_->includes_ |= std::invoke(cb, nullptr, nullptr);
     }
