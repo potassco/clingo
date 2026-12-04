@@ -47,12 +47,15 @@ namespace CppClingo::Control {
 //!
 //! Note that symbols added via the backend are not added to the domains of
 //! the grounder. This has to be done using add_atom().
+//!
+//! Once the program is unsatisfiable, it cannot be extended anymore and
+//! changes are discarded.
 class BackendHandle {
   public:
     //! Get the logic program.
     //!
-    //! @return the program
-    [[nodiscard]] auto program() -> Clasp::Asp::LogicProgram & { return do_program(); }
+    //! @return the program or nullptr if changes are discarded
+    [[nodiscard]] auto program() -> Clasp::Asp::LogicProgram * { return do_program(); }
     //! Get the theory.
     //!
     //! @return the theory
@@ -63,11 +66,17 @@ class BackendHandle {
     [[nodiscard]] auto store() -> SymbolStore & { return do_store(); }
     //! Add a literal for the given symbol.
     //!
-    //! Returns literals of existing symbolic atoms are introduces a new one.
+    //! Returns the literal of an existing symbolic atom or introduces a new one.
+    //!
+    //! If changes are discarded, an unused literal is returned.
     //!
     //! @param atom the symbol
     //! @return the literal of the symbolic atom
     [[nodiscard]] auto add_atom(Symbol atom) -> prg_lit_t { return do_add_atom(atom); }
+    //! Add a fresh atom without symbol.
+    //!
+    //! @return the literal of the atom
+    [[nodiscard]] auto new_atom() -> prg_lit_t { return do_new_atom(); }
     //! Close the handle.
     //!
     //! This functions must be called before continuing to use the associated
@@ -77,10 +86,11 @@ class BackendHandle {
     virtual ~BackendHandle() = default;
 
   private:
-    virtual auto do_program() -> Clasp::Asp::LogicProgram & = 0;
+    virtual auto do_program() -> Clasp::Asp::LogicProgram * = 0;
     virtual auto do_theory() -> Output::TheoryData & = 0;
     virtual auto do_store() -> SymbolStore & = 0;
     virtual auto do_add_atom(Symbol atom) -> prg_lit_t = 0;
+    virtual auto do_new_atom() -> prg_lit_t = 0;
     virtual void do_close() = 0;
 };
 //! A unique pointer to a backend handle.

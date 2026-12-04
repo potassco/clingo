@@ -18,12 +18,14 @@ auto cpp_cast(clingo_backend_t *backend) {
     return reinterpret_cast<CppClingo::Control::BackendHandle *>(backend);
 }
 
-auto get_program(clingo_backend_t *backend) -> Clasp::Asp::LogicProgram & {
+//! Get the program or nullptr if changes are discarded.
+auto get_program(clingo_backend_t *backend) -> Clasp::Asp::LogicProgram * {
     return cpp_cast(backend)->program();
 }
 
-auto get_theory(clingo_backend_t *backend) -> CppClingo::Output::TheoryData & {
-    return cpp_cast(backend)->theory();
+//! Get the theory or nullptr if changes are discarded.
+auto get_theory(clingo_backend_t *backend) -> CppClingo::Output::TheoryData * {
+    return get_program(backend) != nullptr ? &cpp_cast(backend)->theory() : nullptr;
 }
 
 auto get_store(clingo_backend_t *backend) -> CppClingo::SymbolStore & {
@@ -118,8 +120,10 @@ extern "C" auto clingo_backend_rule(clingo_backend_t *backend, bool choice, clin
                                     clingo_literal_t const *body, size_t body_size) -> bool {
     CLINGO_TRY {
         require(backend != nullptr && valid_span(head, head_size) && valid_span(body, body_size));
-        get_program(backend).addRule(choice ? Potassco::HeadType::choice : Potassco::HeadType::disjunctive,
-                                     Potassco::AtomSpan{head, head_size}, Potassco::LitSpan{body, body_size});
+        if (auto *prg = get_program(backend); prg != nullptr) {
+            prg->addRule(choice ? Potassco::HeadType::choice : Potassco::HeadType::disjunctive,
+                         Potassco::AtomSpan{head, head_size}, Potassco::LitSpan{body, body_size});
+        }
     }
     CLINGO_CATCH;
 }
@@ -129,8 +133,10 @@ extern "C" auto clingo_backend_weight_rule(clingo_backend_t *backend, bool choic
                                            clingo_weighted_literal_t const *body, size_t body_size) -> bool {
     CLINGO_TRY {
         require(backend != nullptr && valid_span(head, head_size) && valid_span(body, body_size));
-        get_program(backend).addRule(choice ? Potassco::HeadType::choice : Potassco::HeadType::disjunctive,
-                                     std::span{head, head_size}, lower_bound, map(body, body_size));
+        if (auto *prg = get_program(backend); prg != nullptr) {
+            prg->addRule(choice ? Potassco::HeadType::choice : Potassco::HeadType::disjunctive,
+                         std::span{head, head_size}, lower_bound, map(body, body_size));
+        }
     }
     CLINGO_CATCH;
 }
@@ -139,7 +145,9 @@ extern "C" auto clingo_backend_minimize(clingo_backend_t *backend, clingo_weight
                                         clingo_weighted_literal_t const *literals, size_t size) -> bool {
     CLINGO_TRY {
         require(backend != nullptr && valid_span(literals, size));
-        get_program(backend).addMinimize(priority, map(literals, size));
+        if (auto *prg = get_program(backend); prg != nullptr) {
+            prg->addMinimize(priority, map(literals, size));
+        }
     }
     CLINGO_CATCH;
 }
@@ -147,7 +155,9 @@ extern "C" auto clingo_backend_minimize(clingo_backend_t *backend, clingo_weight
 extern "C" auto clingo_backend_project(clingo_backend_t *backend, clingo_atom_t const *atoms, size_t size) -> bool {
     CLINGO_TRY {
         require(backend != nullptr && valid_span(atoms, size));
-        get_program(backend).addProject(std::span{atoms, size});
+        if (auto *prg = get_program(backend); prg != nullptr) {
+            prg->addProject(std::span{atoms, size});
+        }
     }
     CLINGO_CATCH;
 }
@@ -156,7 +166,10 @@ extern "C" auto clingo_backend_external(clingo_backend_t *backend, clingo_atom_t
     -> bool {
     CLINGO_TRY {
         require(backend != nullptr);
-        get_program(backend).addExternal(atom, map(static_cast<clingo_external_type_e>(type)));
+        auto val = map(static_cast<clingo_external_type_e>(type));
+        if (auto *prg = get_program(backend); prg != nullptr) {
+            prg->addExternal(atom, val);
+        }
     }
     CLINGO_CATCH;
 }
@@ -165,7 +178,9 @@ extern "C" auto clingo_backend_assume(clingo_backend_t *backend, clingo_literal_
     -> bool {
     CLINGO_TRY {
         require(backend != nullptr && valid_span(literals, size));
-        get_program(backend).addAssumption(std::span{literals, size});
+        if (auto *prg = get_program(backend); prg != nullptr) {
+            prg->addAssumption(std::span{literals, size});
+        }
     }
     CLINGO_CATCH;
 }
@@ -175,8 +190,10 @@ extern "C" auto clingo_backend_heuristic(clingo_backend_t *backend, clingo_atom_
     -> bool {
     CLINGO_TRY {
         require(backend != nullptr && valid_span(condition, size));
-        get_program(backend).addDomHeuristic(atom, map(static_cast<clingo_heuristic_type_e>(type)), weight, priority,
-                                             std::span{condition, size});
+        auto mod = map(static_cast<clingo_heuristic_type_e>(type));
+        if (auto *prg = get_program(backend); prg != nullptr) {
+            prg->addDomHeuristic(atom, mod, weight, priority, std::span{condition, size});
+        }
     }
     CLINGO_CATCH;
 }
@@ -185,7 +202,9 @@ extern "C" auto clingo_backend_acyc_edge(clingo_backend_t *backend, int node_u, 
                                          clingo_literal_t const *condition, size_t size) -> bool {
     CLINGO_TRY {
         require(backend != nullptr && valid_span(condition, size));
-        get_program(backend).addAcycEdge(node_u, node_v, std::span{condition, size});
+        if (auto *prg = get_program(backend); prg != nullptr) {
+            prg->addAcycEdge(node_u, node_v, std::span{condition, size});
+        }
     }
     CLINGO_CATCH;
 }
@@ -194,7 +213,7 @@ extern "C" auto clingo_backend_add_atom(clingo_backend_t *backend, clingo_symbol
     -> bool {
     CLINGO_TRY {
         require(not_null(backend, atom));
-        *atom = symbol != nullptr ? cpp_cast(backend)->add_atom(*cpp_cast(symbol)) : get_program(backend).newAtom();
+        *atom = symbol != nullptr ? cpp_cast(backend)->add_atom(*cpp_cast(symbol)) : cpp_cast(backend)->new_atom();
     }
     CLINGO_CATCH;
 }
@@ -202,7 +221,8 @@ extern "C" auto clingo_backend_add_atom(clingo_backend_t *backend, clingo_symbol
 extern "C" auto clingo_backend_theory_term_number(clingo_backend_t *backend, int number, clingo_id_t *term_id) -> bool {
     CLINGO_TRY {
         require(not_null(backend, term_id));
-        *term_id = get_theory(backend).num(number);
+        auto *thy = get_theory(backend);
+        *term_id = thy != nullptr ? thy->num(number) : 0;
     }
     CLINGO_CATCH;
 }
@@ -211,7 +231,8 @@ extern "C" auto clingo_backend_theory_term_string(clingo_backend_t *backend, cha
                                                   clingo_id_t *term_id) -> bool {
     CLINGO_TRY {
         require(not_null(backend, term_id) && valid_span(string, size));
-        *term_id = get_theory(backend).str(*get_store(backend).string(std::string_view{string, size}));
+        auto *thy = get_theory(backend);
+        *term_id = thy != nullptr ? thy->str(*get_store(backend).string(std::string_view{string, size})) : 0;
     }
     CLINGO_CATCH;
 }
@@ -220,7 +241,8 @@ extern "C" auto clingo_backend_theory_term_symbol(clingo_backend_t *backend, cli
                                                   clingo_id_t *term_id) -> bool {
     CLINGO_TRY {
         require(not_null(backend, term_id));
-        *term_id = get_theory(backend).sym(*cpp_cast(&symbol));
+        auto *thy = get_theory(backend);
+        *term_id = thy != nullptr ? thy->sym(*cpp_cast(&symbol)) : 0;
     }
     CLINGO_CATCH;
 }
@@ -230,8 +252,9 @@ extern "C" auto clingo_backend_theory_term_sequence(clingo_backend_t *backend, c
     -> bool {
     CLINGO_TRY {
         require(not_null(backend, term_id) && valid_span(arguments, size));
-        *term_id =
-            get_theory(backend).tup(map(static_cast<clingo_theory_sequence_type_e>(type)), std::span{arguments, size});
+        auto seq = map(static_cast<clingo_theory_sequence_type_e>(type));
+        auto *thy = get_theory(backend);
+        *term_id = thy != nullptr ? thy->tup(seq, std::span{arguments, size}) : 0;
     }
     CLINGO_CATCH;
 }
@@ -241,8 +264,10 @@ extern "C" auto clingo_backend_theory_term_function(clingo_backend_t *backend, c
                                                     clingo_id_t *term_id) -> bool {
     CLINGO_TRY {
         require(not_null(backend, arguments, term_id) && valid_span(name, name_size) && arguments_size > 0);
-        *term_id = get_theory(backend).fun(*get_store(backend).string({name, name_size}),
-                                           std::span{arguments, arguments_size});
+        auto *thy = get_theory(backend);
+        *term_id = thy != nullptr
+                       ? thy->fun(*get_store(backend).string({name, name_size}), std::span{arguments, arguments_size})
+                       : 0;
     }
     CLINGO_CATCH;
 }
@@ -253,7 +278,9 @@ extern "C" auto clingo_backend_theory_element(clingo_backend_t *backend, clingo_
     CLINGO_TRY {
         require(not_null(backend, element_id) && valid_span(tuple, tuple_size) &&
                 valid_span(condition, condition_size));
-        *element_id = get_theory(backend).elem(std::span{tuple, tuple_size}, std::span{condition, condition_size});
+        auto *thy = get_theory(backend);
+        *element_id =
+            thy != nullptr ? thy->elem(std::span{tuple, tuple_size}, std::span{condition, condition_size}) : 0;
     }
     CLINGO_CATCH;
 }
@@ -270,9 +297,10 @@ extern "C" auto clingo_backend_theory_atom(clingo_backend_t *backend, clingo_sym
             op = get_store(backend).string(std::string_view{operator_name->data, operator_name->size});
             guard.emplace(*op, right_hand_side_id);
         }
-        *atom_out =
-            get_theory(backend).atom([&] { return atom_in != nullptr ? *atom_in : get_program(backend).newAtom(); },
-                                     *cpp_cast(&name), std::span{elements, size}, std::move(guard));
+        auto new_atom = [&] { return atom_in != nullptr ? *atom_in : cpp_cast(backend)->new_atom(); };
+        auto *thy = get_theory(backend);
+        *atom_out = thy != nullptr ? thy->atom(new_atom, *cpp_cast(&name), std::span{elements, size}, std::move(guard))
+                                   : new_atom();
     }
     CLINGO_CATCH;
 }

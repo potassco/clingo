@@ -46,6 +46,10 @@ typedef struct clingo_backend clingo_backend_t;
 //!
 //! The control object itself should not be used until the backend is closed.
 //!
+//! Once the program is unsatisfiable, it cannot be extended anymore. Then all
+//! changes are discarded: new atoms get unused literals and theory terms,
+//! elements, and atoms get id zero.
+//!
 //! @param[in] control the control object
 //! @param[out] backend the resulting backend
 //! @return whether the call was successful

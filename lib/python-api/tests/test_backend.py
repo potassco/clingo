@@ -204,3 +204,30 @@ class TestBackend:
             bck.theory_atom(0, n, [], ("<=", num))
         assert str(self.ctl.base.theory[0]) == "&p { } <= 1"
         assert self.ctl.solve().satisfiable
+
+    def test_unsatisfiable(self):
+        """
+        Test that changes are discarded once the program is unsatisfiable.
+        """
+        self.ctl.parse_string("a. #program p. :- a.")
+        self.ctl.ground([("base", []), ("p", [])])
+        assert self.ctl.solve().unsatisfiable
+        with self.ctl.backend as bck:
+            a = bck.atom(Function(self.lib, "a"))
+            b = bck.atom(Function(self.lib, "b"))
+            assert bck.atom(Function(self.lib, "a")) == a
+            assert bck.atom() not in (a, b)
+            bck.rule([b], [a])
+            bck.weight_rule([b], 1, [(a, 1)], choice=True)
+            bck.minimize([(a, 1)])
+            bck.project([a])
+            bck.external(b, ExternalType.True_)
+            bck.assume([a])
+            bck.heuristic(a, HeuristicType.True_, 1)
+            bck.edge(1, 2, [a])
+            num = bck.theory_number(1)
+            seq = bck.theory_sequence(TheorySequenceType.Tuple, [num])
+            elem = bck.theory_element([seq], [a])
+            bck.theory_atom(0, Function(self.lib, "p"), [elem], ("<=", num))
+        assert self.ctl.solve().unsatisfiable
+        assert not list(self.ctl.base.theory)

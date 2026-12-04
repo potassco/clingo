@@ -795,18 +795,30 @@ class BackendHandleImpl : public BackendHandle {
   public:
     BackendHandleImpl(Grounder &grounder, ProgramBackend &backend, Clasp::Asp::LogicProgram &prg,
                       Output::TheoryData &theory)
-        : grd_{&grounder}, backend_{&backend}, prg_{&prg}, theory_{&theory} {}
+        : grd_{&grounder}, backend_{&backend}, prg_{&prg}, theory_{&theory} {
+        // NOTE: the program is frozen for good once it is unsatisfiable
+        if (prg.frozen()) {
+            discarded_ = static_cast<prg_lit_t>(prg.endAtom());
+        }
+    }
     ~BackendHandleImpl() override { close(); }
 
   private:
-    auto do_program() -> Clasp::Asp::LogicProgram & override { return *prg_; }
+    auto do_program() -> Clasp::Asp::LogicProgram * override { return discarded_ == 0 ? prg_ : nullptr; }
 
     auto do_theory() -> Output::TheoryData & override { return *theory_; }
 
     auto do_store() -> SymbolStore & override { return grd_->store(); }
 
+    auto do_new_atom() -> prg_lit_t override { return discarded_ == 0 ? backend_->next_lit() : discarded_++; }
+
     auto do_add_atom(Symbol atom) -> prg_lit_t override {
         if (auto sig = atom.signature(); sig && grd_ != nullptr) {
+            if (discarded_ != 0) {
+                auto *base = grd_->base().get_base(*sig);
+                auto it = base != nullptr ? base->find(atom) : std::nullopt;
+                return it.has_value() ? static_cast<prg_lit_t>(it->value().id) : discarded_++;
+            }
             auto lock = GCLock{store()};
             auto &base = grd_->base().add_base(*sig);
             auto ret =
@@ -833,6 +845,8 @@ class BackendHandleImpl : public BackendHandle {
     Clasp::Asp::LogicProgram *prg_;
     Output::TheoryData *theory_;
     std::vector<std::pair<prg_lit_t, SharedSymbol>> added_;
+    //! The next unused literal if changes are discarded and zero otherwise.
+    prg_lit_t discarded_ = 0;
 };
 
 } // namespace
