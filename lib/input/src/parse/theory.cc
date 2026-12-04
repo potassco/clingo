@@ -47,11 +47,10 @@ auto cont_seq(ParserState &state, StringVec ops, TheoryTermTupleType type, Token
     auto pos = state.token_pos();
     state.consume();
     // handle trailing comma
-    if ((type == TheoryTermTupleType::tuple && state.branch(TokenType::comma)) && (state.token() != close)) 
-        {
-            return state.expected(close);
-        }
-    
+    if (type == TheoryTermTupleType::tuple && state.branch(TokenType::comma) && state.token() != close) {
+        return state.expected(close);
+    }
+
     // handle empty tuple
     if (state.token() == close) {
         auto &val = state.top_value<TyTerm>();
