@@ -313,6 +313,10 @@ TEST_CASE("rewrite_substitute") {
             SV{"#program base.", "q(K) :- p(K); 0 = #count { 1*K+1 }."});
     REQUIRE(rewrite_program({"q(Z) :- p(K); Z=f(K)."}) == SV{"#program base.", "q(f(K)) :- p(K)."});
     REQUIRE(rewrite_program({"q(Y) :- X=1; Y=X+1."}) == SV{"#program base.", "q(2)."});
+    // the assigned variable can occur on either side
+    REQUIRE(rewrite_program({"q(Z) :- p(K); f(K)=Z."}) == SV{"#program base.", "q(f(K)) :- p(K)."});
+    REQUIRE(rewrite_program({"q(K) :- p(K); #count { Z: d(Z), K=Z } = 0."}) ==
+            SV{"#program base.", "q(K) :- p(K); 0 = #count { K: d(K) }."});
     // substitution can expose relations that have to be unpooled again
     REQUIRE(rewrite_program({"Z < { X<=0 } :- p(Z); X=0."}) == SV{"#program base.", " :- p(Z); Z>=1."});
     REQUIRE(rewrite_program({"Z < { X<=0 } < 2 :- p(Z); X=0."}) == SV{"#program base.", " :- p(Z); Z>=1."});

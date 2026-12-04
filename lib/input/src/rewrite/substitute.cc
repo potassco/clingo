@@ -522,12 +522,21 @@ class AssignmentRemover final : public Transformer {
     [[nodiscard]] auto do_transform(LitComparison const &lit) const -> std::optional<Lit> override {
         assert(lit.sign() == Sign::none && lit.rhs().size() == 1);
         auto const &[rel, rhs] = lit.rhs().front();
-        auto const *var = get_if<TermVariable>(&lit.lhs());
-        if (var == nullptr || rel != Relation::equal || !is_matchable(rhs) || !check(var->name(), rhs)) {
+        // NOTE: equality is symmetric, so either side can be the assigned variable
+        if (rel != Relation::equal || (!assign(lit.lhs(), rhs) && !assign(rhs, lit.lhs()))) {
             return std::nullopt;
         }
-        rep_->emplace(var->name(), rhs);
         return LitBool{lit.loc(), Sign::none, true};
+    }
+
+    //! Record the assignment of a term to a variable if it can be substituted.
+    [[nodiscard]] auto assign(Term const &lhs, Term const &rhs) const -> bool {
+        auto const *var = get_if<TermVariable>(&lhs);
+        if (var == nullptr || !is_matchable(rhs) || !check(var->name(), rhs)) {
+            return false;
+        }
+        rep_->emplace(var->name(), rhs);
+        return true;
     }
 
     [[nodiscard]] auto check(String name, Term const &rhs) const -> bool {
