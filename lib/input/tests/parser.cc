@@ -408,6 +408,17 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("a:-b;c.") == "a :- b; c.");
         REQUIRE(parse("a:-a:b,c;d.") == "a :- a: b, c; d.");
         REQUIRE(parse(":-.") == " :- .");
+        // a bar directly after a colon starts an absolute value (like in clingo 5)
+        REQUIRE(parse("a : |X| > 1 :- b(X).") == "a: |X|>1 :- b(X).");
+        REQUIRE(parse("a : b | c.") == "a: b; c.");
+        REQUIRE(parse("a : ; c.") == "a: ; c.");
+        // empty aggregate elements keep their colon
+        REQUIRE(parse(":- #count{ a; : }.") == " :- #count { a; : }.");
+        // format strings can start literals
+        REQUIRE(parse(R"(:- f"{X}" = Y.)") == R"( :- f"{X}"=Y.)");
+        // signed Boolean literals in heads
+        REQUIRE(parse("not #true.") == " :- .");
+        REQUIRE(parse("not not #true :- a.") == "not not #true :- a.");
 
         // optimize
         REQUIRE(parse(":~ . [1]") == " :~ . [1]");
@@ -637,6 +648,9 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("#edge (a b).") == "<input>:1:10-11: error: expected one of ',' but got <identifier>");
         REQUIRE(parse("#const a = 1. [x]") ==
                 "<input>:1:16-17: error: expected one of 'default' 'override' but got <identifier>");
+        REQUIRE(parse("#program p(a.") == "<input>:1:13-14: error: expected one of ',' ')' but got '.'");
+        REQUIRE(parse("a : | b.") == "<input>:1:8-9: error: expected one of '|' ';' but got '.'");
+        REQUIRE(parse("a :- b c.") == "<input>:1:8-9: error: expected one of ',' ';' '.' but got <identifier>");
         REQUIRE(parse("#show a/1. [x]") ==
                 "<input>:1:13-14: error: expected one of 'true' 'false' but got <identifier>");
         // errors in theory atoms do not cascade

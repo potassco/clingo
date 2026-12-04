@@ -729,6 +729,7 @@ auto check_term(TokenType token) -> bool {
         case TokenType::inf:
         case TokenType::sup:
         case TokenType::str:
+        case TokenType::fstring_start:
         case TokenType::num:
         case TokenType::var:
         case TokenType::anon:

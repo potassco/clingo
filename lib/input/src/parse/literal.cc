@@ -34,18 +34,18 @@ auto check_relation(TokenType token) -> std::optional<Relation> {
 
 auto cont_literal(ParserState &state, Position pos, Sign sign, Term term, Relation rel) -> std::optional<Lit> {
     auto guards = std::vector<Guard>{};
-    if (auto rhs = parse_term(state)) {
-        guards.emplace_back(rel, *std::move(rhs));
-    } else {
-        return std::nullopt;
-    }
-    while (auto rel = check_relation(state.token())) {
-        state.consume();
-        if (auto rhs = parse_term(state); rhs) {
-            guards.emplace_back(*rel, *std::move(rhs));
-        } else {
+    while (true) {
+        auto rhs = parse_term(state);
+        if (!rhs) {
             return std::nullopt;
         }
+        guards.emplace_back(rel, *std::move(rhs));
+        auto next = check_relation(state.token());
+        if (!next) {
+            break;
+        }
+        rel = *next;
+        state.consume();
     }
     // NOTE: the current token already follows the literal
     auto end = location(guards.back().second).end();

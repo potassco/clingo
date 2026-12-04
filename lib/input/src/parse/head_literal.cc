@@ -6,13 +6,26 @@ namespace CppClingo::Input::Parse {
 
 namespace {
 
+//! Parse the condition of a disjunction element after the colon.
+//!
+//! Like in clingo 5, a bar directly following the colon starts an absolute
+//! value and does not separate disjunction elements.
+auto parse_hd_cond(ParserState &state) -> std::optional<std::vector<Lit>> {
+    if (state.token() == TokenType::bar) {
+        return state.separated(parse_literal, TokenType::comma, TokenType::sem, TokenType::dot, TokenType::bar,
+                               TokenType::end, TokenType::if_);
+    }
+    return state.separated_until(parse_literal, TokenType::comma, TokenType::sem, TokenType::dot, TokenType::bar,
+                                 TokenType::end, TokenType::if_);
+}
+
 //! Continue parsing a disjunction.
 auto cont_disjunction(ParserState &state, HdLitDisjunctionElement elem) -> std::optional<HdLit> {
     // the disjunction consists of at least one element
     auto elems = std::vector<HdLitDisjunctionElement>{};
     elems.emplace_back(std::move(elem));
-    // disjunction elements can also be separated by comma
-    // if the first element is a plain literal without condition
+    // disjunction elements can also be separated by commas (a comma
+    // following a condition belongs to the condition)
     while (state.token() == TokenType::sem || state.token() == TokenType::bar || state.token() == TokenType::comma) {
         // consume the separator
         state.consume();
@@ -25,8 +38,7 @@ auto cont_disjunction(ParserState &state, HdLitDisjunctionElement elem) -> std::
             // parse the optional condition
             auto loc = location(*lit).begin() + state.cursor_pos();
             state.consume();
-            auto cond = state.separated_until(parse_literal, TokenType::comma, TokenType::sem, TokenType::dot,
-                                              TokenType::bar, TokenType::end, TokenType::if_);
+            auto cond = parse_hd_cond(state);
             if (!cond) {
                 return std::nullopt;
             }
@@ -50,8 +62,7 @@ auto cont_disjunction(ParserState &state, Lit lit) -> std::optional<HdLit> {
         // parse the optional condition
         auto end = state.cursor_pos();
         state.consume();
-        if (auto cond = state.separated_until(parse_literal, TokenType::comma, TokenType::sem, TokenType::dot,
-                                              TokenType::bar, TokenType::end, TokenType::if_)) {
+        if (auto cond = parse_hd_cond(state)) {
             auto loc = location(lit).begin() + (cond->empty() ? end : location(cond->back()).end());
             // continue parsing with the just parsed disjunction element
             return cont_disjunction(state, CondLit{loc, std::move(lit), *std::move(cond)});
@@ -70,7 +81,7 @@ auto cont_disjunction(ParserState &state, Lit lit) -> std::optional<HdLit> {
 auto parse_hd_aggr_elem(ParserState &state) -> std::optional<HdLitAggregateElement> {
     // parse the tuple
     if (auto tuple = state.separated_until(parse_term, TokenType::comma, TokenType::colon)) {
-        auto loc = state.loc();
+        auto loc = tuple->empty() ? state.loc() : location(tuple->front()) + state.cursor_pos();
         // consume the colon
         state.consume();
         // parse the literal
@@ -140,10 +151,8 @@ auto parse_head_literal(ParserState &state) -> std::optional<HdLit> {
 
     // only literals in disjunction can have signs
     if (sign != Sign::none) {
-        if (auto term = parse_term(state)) {
-            if (auto lit = cont_literal(state, pos, sign, *std::move(term))) {
-                return cont_disjunction(state, *std::move(lit));
-            }
+        if (auto lit = cont_literal(state, pos, sign)) {
+            return cont_disjunction(state, *std::move(lit));
         }
         return std::nullopt;
     }

@@ -50,7 +50,7 @@ auto parse_body(ParserState &state) -> std::optional<std::vector<BdLit>> {
         }
     }
     if (state.token() != TokenType::dot) {
-        return state.expected<std::nullopt>(TokenType::dot);
+        return state.expected<std::nullopt>(TokenType::comma, TokenType::sem, TokenType::dot);
     }
     return ret;
 }
@@ -490,13 +490,14 @@ auto parse_include(ParserState &state) -> std::optional<Stm> {
 
 //! Parse an id vector enclosed in parentheses.
 auto parse_args_id(ParserState &state) -> std::optional<std::vector<String>> {
-    if (state.token() == TokenType::lpar) {
-        if (auto args = state.delimited(TokenType::lpar, parse_id, TokenType::comma, TokenType::rpar)) {
-            state.consume();
-            return args;
-        }
+    if (state.token() != TokenType::lpar) {
+        return std::vector<String>{};
     }
-    return std::vector<String>{};
+    auto args = state.delimited(TokenType::lpar, parse_id, TokenType::comma, TokenType::rpar);
+    if (args) {
+        state.consume();
+    }
+    return args;
 }
 
 //! Parse a program statement.

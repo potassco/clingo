@@ -884,24 +884,33 @@ class ParserState {
     template <class P, class... S>
     auto separated_until(P parse, TokenType sep, S... stop)
         -> std::optional<std::vector<typename std::invoke_result_t<P, ParserState &>::value_type>> {
-        auto elems = std::vector<typename std::invoke_result_t<P, ParserState &>::value_type>{};
-        if (((token() != stop) && ...)) {
-            while (true) {
-                if (auto elem = std::invoke(parse, *this); elem) {
-                    elems.emplace_back(*std::move(elem));
-                } else {
-                    return std::nullopt;
-                }
-                if (((token() == stop) || ...)) {
-                    break;
-                }
-                if (token() != sep) {
-                    return expected<std::nullopt>(sep, stop...);
-                }
-                consume();
-            }
+        if (((token() == stop) || ...)) {
+            return std::vector<typename std::invoke_result_t<P, ParserState &>::value_type>{};
         }
-        return elems;
+        return separated(std::move(parse), sep, stop...);
+    }
+
+    //! Parse a non-empty separated list until a stop token is reached.
+    //!
+    //! The stop token is not consumed.
+    template <class P, class... S>
+    auto separated(P parse, TokenType sep, S... stop)
+        -> std::optional<std::vector<typename std::invoke_result_t<P, ParserState &>::value_type>> {
+        auto elems = std::vector<typename std::invoke_result_t<P, ParserState &>::value_type>{};
+        while (true) {
+            auto elem = std::invoke(parse, *this);
+            if (!elem) {
+                return std::nullopt;
+            }
+            elems.emplace_back(*std::move(elem));
+            if (((token() == stop) || ...)) {
+                return elems;
+            }
+            if (token() != sep) {
+                return expected<std::nullopt>(sep, stop...);
+            }
+            consume();
+        }
     }
 
     //! Parse a delimited list.

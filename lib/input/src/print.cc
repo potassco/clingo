@@ -457,7 +457,10 @@ template <class O> class Print {
 
     void operator()(BdLitAggregateElement const &elem) const {
         visit_range(elem.tuple());
-        if (!elem.cond().empty()) {
+        // an empty element still needs its colon
+        if (elem.tuple().empty() && elem.cond().empty()) {
+            *out_ << ":";
+        } else if (!elem.cond().empty()) {
             *out_ << ": ";
             visit_range(elem.cond(), ", ");
         }
