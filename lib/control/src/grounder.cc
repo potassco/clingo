@@ -392,7 +392,7 @@ void Grounder::accept(Ground::ProfileNode::Visitor const &visit) const {
 }
 
 void Grounder::begin_step() {
-    impl_->bases.begin_step();
+    impl_->bases.begin_step(impl_->out->next_uid());
 }
 
 void Grounder::mark_unsat() {

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 #include <clingo/core/backend.hh>
 #include <clingo/core/core.hh>
 #include <clingo/core/number.hh>
@@ -124,7 +126,16 @@ class OutputStm {
     //! Generate a new unique id for a literal.
     //!
     //! Parameter fact can be set to true. The output is free to map all facts to the same id.
-    auto uid(bool fact = false) -> size_t { return do_uid(fact); }
+    auto uid(bool fact = false) -> size_t {
+        auto uid = do_uid(fact);
+        next_uid_ = std::max(next_uid_, uid + 1);
+        return uid;
+    }
+
+    //! Get a lower bound for the ids generated from now on.
+    //!
+    //! Ids are generated in increasing order.
+    [[nodiscard]] auto next_uid() const -> size_t { return next_uid_; }
 
     //! Output the given fact.
     void fact(Symbol sym, size_t uid) { do_fact(sym, uid); }
@@ -256,6 +267,8 @@ class OutputStm {
 
     virtual void do_mark(SymbolCollector &gc) = 0;
     virtual void do_simplify(std::function<TruthValue(prg_lit_t)> const &pred) = 0;
+
+    size_t next_uid_ = 1;
 };
 
 //! Unique pointer for statement output.

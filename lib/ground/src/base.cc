@@ -4,8 +4,9 @@ namespace CppClingo::Ground {
 
 // #define DEBUG_PROJECTION
 
+// NOLINTNEXTLINE(readability-make-member-function-const)
 void ProjectState::renew(AtomBase::MapAtom::iterator it, OutputStm &out) {
-    if (auto pos = p_base_.position(it); pos < step_begin_ && renewed_.emplace(pos).second) {
+    if (it.value().id < step_uid_) {
         auto uid = out.uid();
         out.project_atom(uid, it.value().id);
         it.value().id = uid;
@@ -108,9 +109,9 @@ void Bases::clear_aux() {
     aux_.clear();
 }
 
-void Bases::begin_step() {
+void Bases::begin_step(size_t uid) {
     for (auto const &[term, state] : projected_) {
-        state->begin_step();
+        state->begin_step(uid);
     }
 }
 

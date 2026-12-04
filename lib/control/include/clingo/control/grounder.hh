@@ -62,8 +62,6 @@ class Grounder {
     //! Mark the current program as unsatisfiable.
     void mark_unsat();
     //! Begin a new solving step.
-    //!
-    //! Must be called after the domains have been simplified.
     void begin_step();
     //! Ground the program.
     [[nodiscard]] auto ground(Input::ProgramParamVec const &params, Ground::ScriptCallback *context = nullptr,
