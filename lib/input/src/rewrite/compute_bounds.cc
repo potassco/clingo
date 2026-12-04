@@ -5,6 +5,7 @@
 
 #include <clingo/util/result.hh>
 #include <clingo/util/type_traits.hh>
+#include <clingo/util/unordered_set.hh>
 
 #include <span>
 #include <utility>
@@ -90,16 +91,44 @@ using BoundStateMap = std::vector<BoundState>;
     return IEInterval::Lower;
 }
 
+//! A side of a comparison.
+//!
+//! Inequalities are solved over the integers but variables can also be bound
+//! to other symbols, which are either smaller or greater than all numbers.
+//! Integer reasoning remains sound for comparisons between plain variables
+//! like `X < Y` in this order. It is not for negated variables: the negation
+//! `-X` of a function `X` is again a function and greater than all numbers.
+struct Side {
+    //! The variable if the side is a variable possibly preceded by minus signs.
+    String var;
+    //! Whether there is a minus sign in front of the variable.
+    bool minus = false;
+};
+
+//! A set of variable names.
+using NameSet = Util::unordered_set<String>;
+
 //! Extract (and classify) linear terms from terms.
 class ExtractTerms {
   public:
-    explicit ExtractTerms(IETermVec &terms, bool add = true) : terms_{&terms}, add_{add} {}
+    //! Construct the extractor.
+    //!
+    //! If given, the side records a variable on the top-level of the term and
+    //! the set of numeric variables records variables occurring in arithmetic
+    //! operations, which can only be bound to numbers.
+    explicit ExtractTerms(IETermVec &terms, bool add = true, Side *side = nullptr, NameSet *numeric = nullptr)
+        : terms_{&terms}, side_{side}, numeric_{numeric}, add_{add} {}
 
     auto operator()(Term const &term) const -> bool { return std::visit(*this, term); }
 
     auto operator()([[maybe_unused]] auto const &term) const -> bool { return false; }
 
     auto operator()(TermVariable const &term) const -> bool {
+        if (side_ != nullptr) {
+            side_->var = term.name();
+        } else if (numeric_ != nullptr) {
+            numeric_->emplace(term.name());
+        }
         auto x = IETerm{Number{1}, term.name()};
         if (!add_) {
             x.coefficient *= -1;
@@ -122,26 +151,30 @@ class ExtractTerms {
 
     auto operator()(TermUnary const &term) const -> bool {
         if (term.op() == UnaryOperator::minus) {
-            return ExtractTerms{*terms_, !add_}(*term.rhs());
+            if (side_ != nullptr) {
+                side_->minus = true;
+            }
+            return ExtractTerms{*terms_, !add_, side_, numeric_}(*term.rhs());
         }
         return false;
     }
 
     auto operator()(TermBinary const &term) const -> bool {
+        // NOTE: the operands of arithmetic operations are numbers
         switch (term.op()) {
             case BinaryOperator::minus: {
-                return (*this)(*term.lhs()) && ExtractTerms{*terms_, !add_}(*term.rhs());
+                return nested_(*terms_, add_)(*term.lhs()) && nested_(*terms_, !add_)(*term.rhs());
             }
             case BinaryOperator::plus: {
-                return (*this)(*term.lhs()) && (*this)(*term.rhs());
+                return nested_(*terms_, add_)(*term.lhs()) && nested_(*terms_, add_)(*term.rhs());
             }
             case BinaryOperator::times: {
                 IETermVec lhs;
                 IETermVec rhs;
                 auto fixed_lhs = Number{0};
                 auto fixed_rhs = Number{0};
-                auto ret_lhs = ExtractTerms{lhs, true}(*term.lhs());
-                auto ret_rhs = ExtractTerms{rhs, true}(*term.rhs());
+                auto ret_lhs = nested_(lhs, true)(*term.lhs());
+                auto ret_rhs = nested_(rhs, true)(*term.rhs());
                 if (!ret_lhs && !ret_rhs) {
                     return false;
                 }
@@ -186,7 +219,14 @@ class ExtractTerms {
     }
 
   private:
+    //! Get an extractor for the operand of an arithmetic operation.
+    [[nodiscard]] auto nested_(IETermVec &terms, bool add) const -> ExtractTerms {
+        return ExtractTerms{terms, add, nullptr, numeric_};
+    }
+
     IETermVec *terms_;
+    Side *side_;
+    NameSet *numeric_;
     bool add_;
 };
 
@@ -199,15 +239,15 @@ auto is_simple(LitComparison const &lit) -> bool {
 }
 
 //! Extract inequalities from relation literals.
+//!
+//! Inequalities are collected first and only added to the solver by finish().
 class ExtractInequalities {
   public:
-    explicit ExtractInequalities(IESolver &slv) : slv_{&slv} {}
+    void operator()(Lit const &lit) { std::visit(*this, lit); }
 
-    void operator()(Lit const &lit) const { std::visit(*this, lit); }
+    void operator()([[maybe_unused]] auto const &lit) {}
 
-    void operator()([[maybe_unused]] auto const &lit) const {}
-
-    void operator()(LitComparison const &lit) const {
+    void operator()(LitComparison const &lit) {
         if (!is_simple(lit)) {
             return;
         }
@@ -220,12 +260,8 @@ class ExtractInequalities {
         if (is_interval(rhs.second)) {
             auto const &u = *std::get<TermBinary>(rhs.second).lhs();
             auto const &t = *std::get<TermBinary>(rhs.second).rhs();
-            if (IETermVec terms; ExtractTerms{terms, true}(lit.lhs()) && ExtractTerms{terms, false}(u)) {
-                slv_->add(IE{std::move(terms), bound});
-            }
-            if (IETermVec terms; ExtractTerms{terms, false}(lit.lhs()) && ExtractTerms{terms, true}(t)) {
-                slv_->add(IE{std::move(terms), bound});
-            }
+            add_(lit.lhs(), u, bound);
+            add_(t, lit.lhs(), bound);
             return;
         }
         // handle linear terms
@@ -242,9 +278,7 @@ class ExtractInequalities {
                 [[fallthrough]];
             }
             case Relation::greater_equal: {
-                if (IETermVec terms; ExtractTerms{terms, true}(lit.lhs()) && ExtractTerms{terms, false}(rhs.second)) {
-                    slv_->add(IE{std::move(terms), bound});
-                }
+                add_(lit.lhs(), rhs.second, bound);
                 break;
             }
             case Relation::less: {
@@ -252,18 +286,12 @@ class ExtractInequalities {
                 [[fallthrough]];
             }
             case Relation::less_equal: {
-                if (IETermVec terms; ExtractTerms{terms, false}(lit.lhs()) && ExtractTerms{terms, true}(rhs.second)) {
-                    slv_->add(IE{std::move(terms), bound});
-                }
+                add_(rhs.second, lit.lhs(), bound);
                 break;
             }
             case Relation::equal: {
-                if (IETermVec terms; ExtractTerms{terms, true}(lit.lhs()) && ExtractTerms{terms, false}(rhs.second)) {
-                    slv_->add(IE{std::move(terms), bound});
-                }
-                if (IETermVec terms; ExtractTerms{terms, false}(lit.lhs()) && ExtractTerms{terms, true}(rhs.second)) {
-                    slv_->add(IE{std::move(terms), bound});
-                }
+                add_(lit.lhs(), rhs.second, bound);
+                add_(rhs.second, lit.lhs(), bound);
                 break;
             }
             case Relation::not_equal: {
@@ -272,14 +300,70 @@ class ExtractInequalities {
         }
     }
 
-    void operator()(BdLit const &lit) const {
+    void operator()(BdLit const &lit) {
         if (auto const *slit = std::get_if<BdLitSimple>(&lit); slit != nullptr) {
             (*this)(slit->lit());
         }
     }
 
+    //! Add the collected inequalities to the solver.
+    //!
+    //! Inequalities with a negated variable that might be bound to a function
+    //! are dropped (see Side). A variable cannot be bound to a function if it
+    //! occurs in an arithmetic operation or on the smaller side of an
+    //! inequality whose greater side is a number.
+    void finish(IESolver &slv) {
+        auto functions = NameSet{};
+        for (auto const &ie : ies_) {
+            for (auto const *side : {&ie.greater, &ie.smaller}) {
+                if (!side->var.empty() && !numeric_.contains(side->var)) {
+                    functions.emplace(side->var);
+                }
+            }
+        }
+        for (auto changed = true; changed;) {
+            changed = false;
+            for (auto const &ie : ies_) {
+                if (!ie.greater.var.empty() && functions.contains(ie.greater.var)) {
+                    continue;
+                }
+                changed = functions.erase(ie.smaller.var) > 0 || changed;
+            }
+        }
+        auto negated = NameSet{};
+        for (auto const &ie : ies_) {
+            for (auto const *side : {&ie.greater, &ie.smaller}) {
+                if (side->minus && functions.contains(side->var)) {
+                    negated.emplace(side->var);
+                }
+            }
+        }
+        for (auto &ie : ies_) {
+            if (!negated.contains(ie.greater.var) && !negated.contains(ie.smaller.var)) {
+                slv.add(std::move(ie.ie));
+            }
+        }
+    }
+
   private:
-    IESolver *slv_;
+    //! An inequality greater - smaller >= bound.
+    struct Pending {
+        IE ie;
+        Side greater;
+        Side smaller;
+    };
+
+    //! Collect the inequality greater - smaller >= bound.
+    void add_(Term const &greater, Term const &smaller, int bound) {
+        auto ie = Pending{.ie = IE{.terms = {}, .bound = Number{bound}}, .greater = {}, .smaller = {}};
+        if (ExtractTerms{ie.ie.terms, true, &ie.greater, &numeric_}(greater) &&
+            ExtractTerms{ie.ie.terms, false, &ie.smaller, &numeric_}(smaller)) {
+            ies_.emplace_back(std::move(ie));
+        }
+    }
+
+    std::vector<Pending> ies_;
+    NameSet numeric_;
 };
 
 //! Apply bounds modifying relation literals.
@@ -496,9 +580,11 @@ class ComputeBounds {
         auto view = std::span{lits};
 
         // add inequalities to solver
+        auto extract = ExtractInequalities{};
         for (auto const &lit : view) {
-            ExtractInequalities{slv}(lit);
+            extract(lit);
         }
+        extract.finish(slv);
 
         // compute bounds
         auto satisfiable = slv.compute(ctx_->logger());

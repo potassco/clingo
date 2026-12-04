@@ -77,6 +77,15 @@ TEST_CASE("compute_bounds") {
     // bounds of nested contexts after a variable whose bounds are not strengthened
     REQUIRE(cb_stm("h :- A=1..2; p(Z): A+Z>=3, A+Z<=3.") == "h :- A=1..2; p(Z): A+Z>=3, A+Z<=3, Z=1..2.");
 
+    // negated variables might be bound to functions, which negate to functions
+    REQUIRE(cb_stm("h :- d(Y); 1<=-Y.") == "h :- d(Y); 1<=-Y.");
+    REQUIRE(cb_stm("h :- d(Y); 1<=-Y; Y>=-10.") == "h :- d(Y); 1<=-Y; Y>=-10.");
+    REQUIRE(cb_stm("h :- d(Y); d(Z); -Y=Z; Z>=1.") == "h :- d(Y); d(Z); -Y=Z; Z>=1.");
+    REQUIRE(cb_stm("h :- d(Y); 1<=-Y; Y<=5.") == "h :- d(Y); 1<=-Y; Y<=-1.");
+    REQUIRE(cb_stm("h :- d(Y); 1<=-Y; Y+0<=5.") == "h :- d(Y); 1<=-Y; Y+0<=5; Y<=-1.");
+    REQUIRE(cb_stm("h :- 1<=-Y; -Y<=3.") == "h :- 1<=-Y; -Y<=3; Y=-3..(-1).");
+    REQUIRE(cb_stm("h :- -Y<=Z; Z<=3.") == "h :- -Y<=Z; Z<=3; Y>=-3.");
+
     // statements
     REQUIRE(cb_stm("#heuristic a(X): X>=1; X<=3. [level@1,true]") == "#heuristic a(X): X=1..3. [level@1,true]");
     REQUIRE(cb_stm("#edge (X,Y): X>=1; X<=3.") == "#edge (X,Y): X=1..3.");
