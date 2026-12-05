@@ -466,13 +466,19 @@ class TestAsync:
             ctl.parse_string("p(1..3). q(@block(X)) :- p(X).")
             hnd = ctl.ground_async(asyncio.get_running_loop(), context=Context())
 
+            waiting = asyncio.Event()
+
             async def wait():
+                waiting.set()
                 return await hnd
 
             task = asyncio.create_task(wait())
             # NOTE: cancelling before the context function is called would
             # stop grounding right away
             assert await asyncio.to_thread(started.wait, 5)
+            # NOTE: cancelling before the task awaits the handle would cancel
+            # the task without stopping grounding
+            await waiting.wait()
             task.cancel()
             await asyncio.sleep(0.01)
             task.cancel()
