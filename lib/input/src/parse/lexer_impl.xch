@@ -85,7 +85,7 @@ auto ParserState::lex_() -> TokenType {
             <normal> ".."                  { return TokenType::ddot; }
             <normal> "**"                  { return TokenType::dstar; }
             <normal> "="                   { return TokenType::eq; }
-            <normal> "=="                  { return TokenType::eq; }
+            <normal> "=="                  { return TokenType::eqeq; }
             <normal> ">="                  { return TokenType::ge; }
             <normal> ">"                   { return TokenType::gt; }
             <normal> "<="                  { return TokenType::le; }

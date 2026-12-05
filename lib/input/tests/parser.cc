@@ -68,6 +68,9 @@ TEST_CASE("parsev2") {
             return to_str(parser.parse_const_def());
         };
         REQUIRE(parse("x=5") == "(x, 5)");
+        REQUIRE(parse("x==5") == "<failed>");
+        REQUIRE(messages.size() == 1);
+        REQUIRE(messages.back().second == "<input>:1:2-4: error: expected one of '=' but got '=='");
     }
     SECTION("program_parts") {
         auto parse = [&](char const *str) -> std::string {
@@ -553,6 +556,8 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("h :- X=Y, not q(Y), p(X).") == "h :- X=Y; not q(Y); p(X).");
         REQUIRE(parse("h :- X>=1; X<=5, X>=3, X<=7.") == "h :- X>=1; X<=5; X>=3; X<=7.");
         REQUIRE(parse("h :- a, 1<=X<=Y, b.") == "h :- a; 1<=X<=Y; b.");
+        REQUIRE(parse("h :- 1==X==Y.") == "h :- 1=X=Y.");
+        REQUIRE(parse("h(X) :- X==#count{a}.") == "h(X) :- X = #count { a }.");
         REQUIRE(parse("&count { X: X+Y=6, -3*X+Y=2 } >= 1 :- X>=0.") == "&count { X: X+Y=6, -3*X+Y=2 } >= 1 :- X>=0.");
     }
 
@@ -751,6 +756,9 @@ TEST_CASE("parsev2") {
                 "<input>:1:13-14: error: expected one of 'true' 'false' but got <identifier>");
         // theory definitions
         REQUIRE(parse("#theory t { ) }.") == "<input>:1:13-14: error: expected one of <identifier> '&' but got ')'");
+        // == is only a relation
+        REQUIRE(parse("#const x==6.") == "<input>:1:9-11: error: expected one of '=' but got '=='");
+        REQUIRE(parse(":- X==#sort{a}.") == "<input>:1:7-12: error: expected one of <term> but got #sort");
         REQUIRE(parse("#theory t { ; }.") == "<input>:1:13-14: error: expected one of <identifier> '&' but got ';'");
         REQUIRE(parse("#theory t { ; &p/0: a, any }.") ==
                 "<input>:1:13-14: error: expected one of <identifier> '&' but got ';'");

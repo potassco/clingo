@@ -36,6 +36,7 @@ enum class TokenType : uint8_t {
     edge,
     end,
     eq,
+    eqeq,
     error,
     error_bc,
     error_escape,
@@ -326,6 +327,9 @@ inline auto operator<<(std::ostream &out, TokenType token) -> std::ostream & {
         }
         case TokenType::eq: {
             return out << "'='";
+        }
+        case TokenType::eqeq: {
+            return out << "'=='";
         }
         case TokenType::ne: {
             return out << "'!='";

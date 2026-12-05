@@ -192,8 +192,10 @@ auto parse_body_literal(ParserState &state) -> std::optional<BdLit> {
                                          LGuard{std::in_place, *std::move(term), Relation::less_equal});
         }
         if (auto rel = check_relation(state.token())) {
+            // NOTE: sort aggregates are assignments and only start after =
+            auto assign = state.token() == TokenType::eq;
             state.consume();
-            if (sign == Sign::none && *rel == Relation::equal && state.token() == TokenType::sort) {
+            if (sign == Sign::none && assign && state.token() == TokenType::sort) {
                 state.consume();
                 return cont_bd_sort(state, pos, *std::move(term));
             }

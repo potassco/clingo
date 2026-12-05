@@ -20,7 +20,8 @@ auto check_relation(TokenType token) -> std::optional<Relation> {
         case TokenType::ge: {
             return Relation::greater_equal;
         }
-        case TokenType::eq: {
+        case TokenType::eq:
+        case TokenType::eqeq: {
             return Relation::equal;
         }
         case TokenType::ne: {
