@@ -538,6 +538,11 @@ TEST_CASE("parsev2") {
         // theory
         REQUIRE(parse("#theory x {}.") == "#theory x { }.");
         REQUIRE(parse(theory) == theory);
+        // the token after a term definition is lexed in normal mode
+        REQUIRE(parse("#theory t { a { };&p/0: a, any }.") == "#theory t {\n  a { };\n  &p/0: a, any\n}.");
+        // term and atom definitions can be given in any order
+        REQUIRE(parse("#theory t { &p/0: a, any; a { }; &q/0: a, any }.") ==
+                "#theory t {\n  a { };\n  &p/0: a, any;\n  &q/0: a, any\n}.");
 
         // extra
         REQUIRE(parse("X=Y+Z=Z: cond.") == "X=Y+Z=Z: cond.");
@@ -742,7 +747,18 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("#show a/1. [x]") ==
                 "<input>:1:13-14: error: expected one of 'true' 'false' but got <identifier>");
         // theory definitions
-        REQUIRE(parse("#theory t { ) }.") == "<input>:1:13-14: error: expected one of '&' but got ')'");
+        REQUIRE(parse("#theory t { ) }.") == "<input>:1:13-14: error: expected one of <identifier> '&' but got ')'");
+        REQUIRE(parse("#theory t { ; }.") == "<input>:1:13-14: error: expected one of <identifier> '&' but got ';'");
+        REQUIRE(parse("#theory t { ; &p/0: a, any }.") ==
+                "<input>:1:13-14: error: expected one of <identifier> '&' but got ';'");
+        REQUIRE(parse("#theory t { a { }; }.") ==
+                "<input>:1:20-21: error: expected one of <identifier> '&' but got '}'");
+        REQUIRE(parse("#theory t { a { };; &p/0: a, any }.") ==
+                "<input>:1:19-20: error: expected one of <identifier> '&' but got ';'");
+        REQUIRE(parse("#theory t { &p/0: a, any; }.") ==
+                "<input>:1:27-28: error: expected one of <identifier> '&' but got '}'");
+        REQUIRE(parse("#theory t { a { } &p/0: a, any }.") ==
+                "<input>:1:19-20: error: expected one of ';' '}' but got '&'");
         REQUIRE(parse("#theory t { s { }; q }.") == "<input>:1:22-23: error: expected one of '{' but got '}'");
         // errors in theory atoms do not cascade
         REQUIRE(parse("&a { [x y] }.") == "<input>:1:9-10: error: expected one of ',' ']' but got <identifier>");

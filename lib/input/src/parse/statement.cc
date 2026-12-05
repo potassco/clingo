@@ -629,7 +629,9 @@ auto parse_term_def(ParserState &state) -> std::optional<TheoryTermDefinition> {
     auto sc = set_condition{state, Condition::theory, Condition::normal};
     if (auto op_defs = state.delimited(TokenType::lbrace, parse_op_def, TokenType::sem, TokenType::rbrace)) {
         loc += state.cursor_pos();
-        state.consume();
+        // NOTE: the token after the closing brace belongs to the theory
+        // definition, which is lexed in normal mode
+        state.consume(Condition::normal);
         return TheoryTermDefinition{loc, name, *std::move(op_defs)};
     }
     return std::nullopt;
@@ -705,21 +707,32 @@ auto parse_atom_def(ParserState &state) -> std::optional<TheoryAtomDefinition> {
     return TheoryAtomDefinition{loc, *name, *num, *term, *std::move(guard), type};
 }
 
-//! Parse a theory term definition followed by a semicolon or closing brace.
-//!
-//! The semicolon is consumed but not the brace.
-auto parse_term_def_sep(ParserState &state) -> std::optional<TheoryTermDefinition> {
-    assert(state.token() == TokenType::id);
-    if (auto term_def = parse_term_def(state)) {
-        if (state.expect(TokenType::sem, TokenType::rbrace)) {
-            state.branch(TokenType::sem);
-            return term_def;
-        }
+//! Parse a theory term or atom definition and append it to the given vectors.
+auto parse_theory_def(ParserState &state, std::vector<TheoryTermDefinition> &term_defs,
+                      std::vector<TheoryAtomDefinition> &atom_defs) -> bool {
+    if (!state.expect(TokenType::id, TokenType::amp)) {
+        return false;
     }
-    return std::nullopt;
+    if (state.token() == TokenType::id) {
+        auto term_def = parse_term_def(state);
+        if (!term_def) {
+            return false;
+        }
+        term_defs.emplace_back(*std::move(term_def));
+        return true;
+    }
+    auto atom_def = parse_atom_def(state);
+    if (!atom_def) {
+        return false;
+    }
+    atom_defs.emplace_back(*std::move(atom_def));
+    return true;
 }
 
 //! Parse a theory statement.
+//!
+//! Term and atom definitions are separated by semicolons and can be given in
+//! any order.
 auto parse_theory(ParserState &state) -> std::optional<Stm> {
     assert(state.token() == TokenType::theory);
     auto loc = state.loc();
@@ -728,20 +741,23 @@ auto parse_theory(ParserState &state) -> std::optional<Stm> {
     if (!name || !state.skip(TokenType::lbrace)) {
         return std::nullopt;
     }
-    auto term_defs = state.while_token(parse_term_def_sep, TokenType::id);
-    if (!term_defs) {
-        return std::nullopt;
-    }
-    state.branch(TokenType::sem);
-    auto atom_defs = state.separated_until(parse_atom_def, TokenType::sem, TokenType::rbrace);
-    if (!atom_defs) {
-        return std::nullopt;
+    auto term_defs = std::vector<TheoryTermDefinition>{};
+    auto atom_defs = std::vector<TheoryAtomDefinition>{};
+    if (state.token() != TokenType::rbrace) {
+        do {
+            if (!parse_theory_def(state, term_defs, atom_defs)) {
+                return std::nullopt;
+            }
+        } while (state.branch(TokenType::sem));
+        if (!state.expect(TokenType::sem, TokenType::rbrace)) {
+            return std::nullopt;
+        }
     }
     state.consume();
     if (!state.finish_stm(loc, TokenType::dot)) {
         return std::nullopt;
     }
-    return StmTheory{loc, *name, *std::move(term_defs), *std::move(atom_defs)};
+    return StmTheory{loc, *name, std::move(term_defs), std::move(atom_defs)};
 }
 
 } // namespace
