@@ -155,7 +155,9 @@ TEST_CASE("dependency") {
         REQUIRE(comps[3][0].type == ComponentType::positive);
     }
     SECTION("analyze_aggregate") {
-        // types of the refined components (p = positive, s = single_pass)
+        // types of the refined components (p = positive, s = single_pass);
+        // negated aggregates are not split from the definitions of their
+        // elements because they are evaluated over all gathered elements
         auto check = [](std::initializer_list<std::string_view> prg) {
             auto ph = ParseHelper{};
             auto stms = std::vector<Stm>{};
@@ -178,11 +180,11 @@ TEST_CASE("dependency") {
         };
         using V = std::vector<std::string>;
         REQUIRE(check({"p(1) :- #count{X: p(X)} >= 1."}) == V{"p"});
-        REQUIRE(check({"p(1) :- not #count{X: p(X)} >= 1."}) == V{"s"});
-        REQUIRE(check({"p(1) :- not 1 <= {p(X)}."}) == V{"s"});
+        REQUIRE(check({"p(1) :- not #count{X: p(X)} >= 1."}) == V{""});
+        REQUIRE(check({"p(1) :- not 1 <= {p(X)}."}) == V{""});
         REQUIRE(check({"p(1) :- #count{X: p(X)} <= 1."}) == V{""});
-        REQUIRE(check({"a :- not #count{1: b} >= 1.", "b :- a."}) == V{"s", "ps"});
-        REQUIRE(check({"a :- not 1 <= {b}.", "b :- a."}) == V{"s", "ps"});
+        REQUIRE(check({"a :- not #count{1: b} >= 1.", "b :- a."}) == V{""});
+        REQUIRE(check({"a :- not 1 <= {b}.", "b :- a."}) == V{""});
     }
     SECTION("analyze_rename") {
         auto ph = ParseHelper{};

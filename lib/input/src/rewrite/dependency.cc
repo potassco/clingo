@@ -148,13 +148,22 @@ class AddDepend {
   private:
     //! The type of the dependencies on the elements of an aggregate.
     //!
-    //! Like for simple literals, negated (monotone) aggregates only induce
-    //! negative dependencies.
+    //! Unlike simple literals, negated aggregates also induce positive
+    //! dependencies: an aggregate is evaluated over the elements gathered so
+    //! far, so all of them have to be grounded before the aggregate, which
+    //! must not be split from the definitions of its element atoms.
+    //!
+    //! \note This is conservative. A negated aggregate could be split off if
+    //! its elements were grounded together with the definitions of their
+    //! atoms and the aggregate itself in a later component, once the domain
+    //! of its elements is complete. This would distribute aggregates and their
+    //! elements over multiple components. Revisit when investigating
+    //! aggregates.
     static auto aggregate_type_(Sign sign, bool monotone) -> DependencyType {
-        if (!monotone) {
+        if (!monotone || sign != Sign::none) {
             return DependencyType::positive | DependencyType::negative;
         }
-        return sign == Sign::none ? DependencyType::positive : DependencyType::negative;
+        return DependencyType::positive;
     }
 
     size_t idx_;

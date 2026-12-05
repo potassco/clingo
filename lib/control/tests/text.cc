@@ -410,6 +410,14 @@ TEST_CASE("grounder_text") {
                                   "reach(e).\n"
                                   "#show.\n");
         }
+        SECTION("aggr_neg_rec") {
+            // negated aggregates are only grounded once all their elements are gathered
+            grd.parse("#show. a :- not #count { 1: b } >= 1. b :- a.");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "b :- a.\n"
+                                  "a :- not #sum+ { 1,1: b } >= 1.\n"
+                                  "#show.\n");
+        }
         SECTION("bd_aggr_dom") {
             auto param_a = Input::ProgramParamVec{{store->string("a"), {}}};
             auto param_b = Input::ProgramParamVec{{store->string("b"), {}}};
