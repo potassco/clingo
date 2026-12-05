@@ -543,6 +543,8 @@ TEST_CASE("parsev2") {
         REQUIRE(parse(theory) == theory);
         // the token after a term definition is lexed in normal mode
         REQUIRE(parse("#theory t { a { };&p/0: a, any }.") == "#theory t {\n  a { };\n  &p/0: a, any\n}.");
+        // operators may end with a colon
+        REQUIRE(parse("#theory t { s { -: : 0, unary } }.") == "#theory t {\n  s { -: : 0, unary }\n}.");
         // the token after an operator definition is lexed in normal mode
         REQUIRE(parse("#theory t { a { + : 0, unary;- : 0, binary, left;* : 1, binary, right } }.") ==
                 "#theory t {\n  a {\n    + : 0, unary;\n    - : 0, binary, left;\n    * : 1, binary, right\n  }\n}.");
@@ -771,6 +773,11 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("#theory t { a { } &p/0: a, any }.") ==
                 "<input>:1:19-20: error: expected one of ';' '}' but got '&'");
         REQUIRE(parse("#theory t { s { }; q }.") == "<input>:1:22-23: error: expected one of '{' but got '}'");
+        // operators glued to the colon of their definition are hinted at
+        REQUIRE(parse("#theory t { s { +: 0, unary } }.") ==
+                "<input>:1:20-21: error: expected one of ':' but got <number> (missing space in `+ :`?)");
+        REQUIRE(parse("#theory t { s { :: 0, unary } }.") ==
+                "<input>:1:20-21: error: expected one of ':' but got <number>");
         // errors in theory atoms do not cascade
         REQUIRE(parse("&a { [x y] }.") == "<input>:1:9-10: error: expected one of ',' ']' but got <identifier>");
         REQUIRE(parse("&a { {x y} }.") == "<input>:1:9-10: error: expected one of ',' '}' but got <identifier>");

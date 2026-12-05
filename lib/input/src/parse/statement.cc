@@ -605,6 +605,14 @@ auto parse_op_def(ParserState &state) -> std::optional<TheoryOpDefinition> {
         auto loc = state.loc();
         auto op = state.str();
         state.consume();
+        // NOTE: a single colon, semicolon, or dot does not lex as an operator
+        if (auto view = op.view(); state.token() != TokenType::colon && view.ends_with(':') &&
+                                   (view.size() > 2 || (view.size() == 2 && view.find_first_of(":;.") != 0))) {
+            CLINGO_REPORT_LOC(state.log(), error, state.loc())
+                << "expected one of ':' but got " << state.token() << " (missing space in `"
+                << view.substr(0, view.size() - 1) << " :`?)";
+            return std::nullopt;
+        }
         if (state.skip(TokenType::colon)) {
             if (auto prio = parse_int(state)) {
                 if (state.skip(TokenType::comma)) {

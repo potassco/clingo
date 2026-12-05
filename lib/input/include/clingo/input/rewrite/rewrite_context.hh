@@ -48,6 +48,9 @@ class TheoryTermParser {
     //! Check if there was an error in the operator definitions.
     [[nodiscard]] auto has_error() const -> bool { return has_error_; }
 
+    //! Check if the given operator is defined with the given arity.
+    [[nodiscard]] auto defined(std::string_view op, Arity arity) const -> bool;
+
   private:
     using Table = Util::unordered_map<std::pair<SharedString, Arity>, std::pair<int, Associativity>>;
     using Stack = std::vector<std::pair<SharedString, Arity>>;
@@ -66,6 +69,13 @@ class TheoryTermParser {
 
     //! Combines the last unary or binary term on the stack.
     void reduce_() const;
+
+    //! Find a position to split an undefined operator into defined ones.
+    //!
+    //! Operators are lexed greedily, so a missing space can join two
+    //! operators like in `x*-y` or a separator and an operator like in
+    //! `-x;-y`. Returns the length of the first part.
+    [[nodiscard]] auto split_(std::string_view op, Arity arity) const -> std::optional<size_t>;
 
     Table table_;
     mutable Terms terms_;
@@ -96,6 +106,9 @@ class TheoryAtomParser {
     using GuardTable = std::pair<SharedStringSet, ParserIndex>;
     using AtomTable = Util::unordered_map<std::pair<SharedString, size_t>,
                                           std::tuple<TheoryAtomType, ParserIndex, std::optional<GuardTable>>>;
+
+    //! Report a guard operator that is not among the defined ones.
+    void report_guard_(Logger &log, Location const &loc, String op, GuardTable const &guard) const;
 
     std::vector<TheoryTermParser> term_parsers_;
     AtomTable atom_table_;

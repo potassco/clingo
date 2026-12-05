@@ -141,6 +141,32 @@ TEST_CASE("rewrite_theory_errors") {
     REQUIRE(msgs[0].ends_with("cannot parse operator `++`"));
     REQUIRE(msgs[1].ends_with("cannot parse operator `++`"));
     REQUIRE(msgs[2] == "rewriting failed");
+    // missing spaces between operators are hinted at
+    auto const *ops = "#theory x { t { - : 0, unary; * : 1, binary, left; ** : 2, binary, right }; &a/0: t, any }.";
+    msgs = rewrite_messages({ops, "&a { -x;-y }."});
+    REQUIRE(msgs.size() == 2);
+    REQUIRE(msgs[0].ends_with("cannot parse operator `;-` (missing space in `; -`?)"));
+    msgs = rewrite_messages({ops, "&a { x**-y }."});
+    REQUIRE(msgs.size() == 2);
+    REQUIRE(msgs[0].ends_with("cannot parse operator `**-` (missing space in `** -`?)"));
+    msgs = rewrite_messages({ops, "&a { --x }."});
+    REQUIRE(msgs.size() == 2);
+    REQUIRE(msgs[0].ends_with("cannot parse operator `--` (missing space in `- -`?)"));
+    msgs = rewrite_messages({ops, "&a { x***y }."});
+    REQUIRE(msgs.size() == 2);
+    REQUIRE(msgs[0].ends_with("cannot parse operator `***`"));
+    // guards name the operator and hint at missing spaces
+    auto const *grd = "#theory x { t { - : 0, unary }; &a/0: t, {=,<=}, t, any; &b/0: t, any }.";
+    msgs = rewrite_messages({grd, "&a { x }<=-y."});
+    REQUIRE(msgs.size() == 2);
+    REQUIRE(msgs[0].ends_with(
+        "unexpected guard `<=-` in theory atom, expected one of `<=` `=` (missing space in `<= -`?)"));
+    msgs = rewrite_messages({grd, "&a { x } < y."});
+    REQUIRE(msgs.size() == 2);
+    REQUIRE(msgs[0].ends_with("unexpected guard `<` in theory atom, expected one of `<=` `=`"));
+    msgs = rewrite_messages({grd, "&b { x } = y."});
+    REQUIRE(msgs.size() == 2);
+    REQUIRE(msgs[0].ends_with("unexpected guard `=` in theory atom, `&b/0` has no guard"));
     // unparsed terms end with their last element
     msgs = rewrite_messages({"#theory x { t { + : 0, binary, left }; &a/0: t, any }.", "&a { 1 ++ (2,3); 4 }."});
     REQUIRE(msgs.size() == 2);

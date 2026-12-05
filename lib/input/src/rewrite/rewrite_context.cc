@@ -67,10 +67,34 @@ void TheoryTermParser::add(Logger &log, TheoryOpDefinition const &def) {
 
 auto TheoryTermParser::check_operator(Logger &log, String op, Arity arity, Location const &loc) const -> bool {
     if (!table_.contains(std::pair(op, arity))) {
-        CLINGO_REPORT_LOC(log, error, loc) << "cannot parse operator `" << op << "`";
+        auto hint = std::string{};
+        if (auto pos = split_(op.view(), arity)) {
+            auto view = op.view();
+            hint.append(" (missing space in `").append(view.substr(0, *pos)).append(" ").append(view.substr(*pos));
+            hint.append("`?)");
+        }
+        CLINGO_REPORT_LOC(log, error, loc) << "cannot parse operator `" << op << "`" << hint;
         return false;
     }
     return true;
+}
+
+auto TheoryTermParser::defined(std::string_view op, Arity arity) const -> bool {
+    return std::ranges::any_of(
+        table_, [&](auto const &entry) { return entry.first.second == arity && entry.first.first->view() == op; });
+}
+
+auto TheoryTermParser::split_(std::string_view op, Arity arity) const -> std::optional<size_t> {
+    for (auto pos = size_t{1}; pos < op.size(); ++pos) {
+        auto lhs = op.substr(0, pos);
+        // NOTE: a binary operator can also be an element separator glued to a
+        // unary operator
+        auto lhs_ok = arity == Arity::binary ? lhs == ";" || defined(lhs, Arity::binary) : defined(lhs, Arity::unary);
+        if (lhs_ok && defined(op.substr(pos), Arity::unary)) {
+            return pos;
+        }
+    }
+    return std::nullopt;
 }
 
 auto TheoryTermParser::parse(Logger &log, TheoryTermUnparsed const &term) const -> std::optional<TheoryTerm> {
@@ -227,13 +251,15 @@ auto TheoryAtomParser::parse(Logger &log, TheoryAtom<has_sign> const &atom, [[ma
     auto elems = ParseTheoryTerm{log, term_parsers_[index], error}.transform(atom.elems());
     auto rhs = std::optional<TheoryRGuard>{};
     if (atom.rhs()) {
+        auto op = atom.rhs()->op();
         if (!guard) {
-            CLINGO_REPORT_LOC(log, error, atom.loc()) << "unexpected guard in theory atom";
+            CLINGO_REPORT_LOC(log, error, atom.loc())
+                << "unexpected guard `" << op << "` in theory atom, `&" << name << "/" << arity << "` has no guard";
             return std::nullopt;
         }
         auto const &[guard_set, guard_index] = *guard;
-        if (!guard_set.contains(atom.rhs()->op())) {
-            CLINGO_REPORT_LOC(log, error, atom.loc()) << "unexpected guard in theory atom";
+        if (!guard_set.contains(op)) {
+            report_guard_(log, atom.loc(), op, *guard);
             return std::nullopt;
         }
         rhs = ParseTheoryTerm{log, term_parsers_[guard_index], error}.transform(*atom.rhs());
@@ -247,6 +273,32 @@ template auto TheoryAtomParser::parse(Logger &, TheoryAtom<true> const &, bool) 
     -> std::optional<TheoryAtom<true>>;
 template auto TheoryAtomParser::parse(Logger &, TheoryAtom<false> const &, bool) const
     -> std::optional<TheoryAtom<false>>;
+
+void TheoryAtomParser::report_guard_(Logger &log, Location const &loc, String op, GuardTable const &guard) const {
+    auto const &[guard_set, guard_index] = guard;
+    auto ops = std::vector<std::string_view>{};
+    ops.reserve(guard_set.size());
+    for (auto const &x : guard_set) {
+        ops.emplace_back(x->view());
+    }
+    std::ranges::sort(ops);
+    // NOTE: a guard operator can be glued to a unary operator of the guard term
+    auto view = op.view();
+    auto hint = std::string{};
+    for (auto pos = size_t{1}; pos < view.size(); ++pos) {
+        if (std::ranges::find(ops, view.substr(0, pos)) != ops.end() &&
+            term_parsers_[guard_index].defined(view.substr(pos), Arity::unary)) {
+            hint.append(" (missing space in `").append(view.substr(0, pos)).append(" ").append(view.substr(pos));
+            hint.append("`?)");
+            break;
+        }
+    }
+    CLINGO_REPORT_LOC(log, error, loc) << "unexpected guard `" << op << "` in theory atom, expected one of"
+                                       << " "
+                                       << Util::p_range(ops, " ",
+                                                        [](auto &out, auto const &x) { out << "`" << x << "`"; })
+                                       << hint;
+}
 
 auto TheoryAtomParser::has_error() const -> bool {
     for (auto const &parser : term_parsers_) {
