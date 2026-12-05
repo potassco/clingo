@@ -540,6 +540,9 @@ TEST_CASE("parsev2") {
         REQUIRE(parse(theory) == theory);
         // the token after a term definition is lexed in normal mode
         REQUIRE(parse("#theory t { a { };&p/0: a, any }.") == "#theory t {\n  a { };\n  &p/0: a, any\n}.");
+        // the token after an operator definition is lexed in normal mode
+        REQUIRE(parse("#theory t { a { + : 0, unary;- : 0, binary, left;* : 1, binary, right } }.") ==
+                "#theory t {\n  a {\n    + : 0, unary;\n    - : 0, binary, left;\n    * : 1, binary, right\n  }\n}.");
         // term and atom definitions can be given in any order
         REQUIRE(parse("#theory t { &p/0: a, any; a { }; &q/0: a, any }.") ==
                 "#theory t {\n  a { };\n  &p/0: a, any;\n  &q/0: a, any\n}.");

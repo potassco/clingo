@@ -610,7 +610,10 @@ auto parse_op_def(ParserState &state) -> std::optional<TheoryOpDefinition> {
                 if (state.skip(TokenType::comma)) {
                     if (auto type = parse_op_type(state)) {
                         loc += state.cursor_pos();
-                        state.consume();
+                        // NOTE: the separator after the definition is lexed in
+                        // normal mode so that it is not joined with the next
+                        // operator
+                        state.consume(Condition::normal);
                         return TheoryOpDefinition{loc, op, *prio, *type};
                     }
                 }
