@@ -460,21 +460,6 @@ struct TySeq {
     bool tuple;
 };
 
-//! Capture a partial function term.
-struct SymFun {
-    explicit SymFun(String name) : name{name} {}
-    std::vector<Symbol> args;
-    String name;
-};
-
-//! Capture a partial tuple term.
-struct SymTup {
-    SymTup() = default;
-
-    std::vector<Symbol> tup;
-    bool term = true;
-};
-
 struct FStr {
     FStr(size_t line, size_t column) : line{line}, column{column} {}
     std::vector<FormatField> fields;
@@ -948,7 +933,7 @@ class ParserState {
     }
 
   private:
-    using Value = std::variant<Pos, Term, Abs, Fun, Tup, TyTerm, TyFun, TySeq, FStr, Symbol, SymFun, SymTup>;
+    using Value = std::variant<Pos, Term, Abs, Fun, Tup, TyTerm, TyFun, TySeq, FStr>;
 
     //! Compute the next token.
     auto lex_() -> TokenType;
@@ -1067,7 +1052,10 @@ auto check_term(TokenType token) -> bool;
 //! overflows.
 auto parse_term(ParserState &state) -> std::optional<Term>;
 
-//! Parse a symbol.
+//! Parse a term and evaluate it to a symbol.
+//!
+//! The term must not contain variables, intervals, pools, projections, or
+//! external functions. Its operations and format strings are evaluated.
 auto parse_symbol(ParserState &state) -> std::optional<SharedSymbol>;
 
 //! Parse the program params to ground.

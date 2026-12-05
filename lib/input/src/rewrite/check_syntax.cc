@@ -346,6 +346,10 @@ auto check_term(Logger &log, Term const &term) -> bool {
     return CheckSyntax{log}(term);
 }
 
+auto check_const_term(Logger &log, Term const &term) -> bool {
+    return CheckSyntax{log}(term, SyntaxCheck::is_const);
+}
+
 auto check_literal(Logger &log, Lit const &lit) -> bool {
     return CheckSyntax{log}(lit, SyntaxCheck::project);
 }

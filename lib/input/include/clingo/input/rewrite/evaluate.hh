@@ -21,7 +21,7 @@ namespace CppClingo::Input {
 //! evaluation fails if one of these evaluations fails or a symbol cannot be
 //! formatted according to the specification of its field.
 template <class F>
-[[nodiscard]] auto evaluate_format(SymbolStore &store, TermFormatString const &term, F &&eval)
+[[nodiscard]] auto evaluate_format(SymbolStore &store, TermFormatString const &term, F const &eval)
     -> std::optional<Symbol> {
     auto buf = FormatBuffer{};
     for (auto const &field : term.elems()) {
@@ -43,7 +43,8 @@ template <class F>
 [[nodiscard]] auto evaluate(SymbolStore &store, Symbol lhs, BinaryOperator op, Symbol rhs) -> std::optional<Symbol>;
 //! Evaluate the term.
 //!
-//! Note that this will fail if the term contains variables or external functions.
+//! Note that this will fail if the term contains variables or external
+//! functions. Undefined operations are reported as errors.
 [[nodiscard]] auto evaluate(Logger &log, SymbolStore &store, ConstMap const &map, Term const &term)
     -> std::optional<Symbol>;
 

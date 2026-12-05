@@ -202,7 +202,8 @@ class Evaluate {
     struct ErrorContext {
         friend auto operator<<(std::ostream &out, ErrorContext const &ctx) -> std::ostream & {
             if (ctx.root != nullptr) {
-                out << location(*ctx.root) << ": note: operation appears in:\n"
+                out << "\n"
+                    << location(*ctx.root) << ": note: operation appears in:\n"
                     << "  " << *ctx.root << "\n";
             }
             return out;
@@ -266,14 +267,13 @@ class Evaluate {
   private:
     //! Report an undefined operation.
     //!
-    //! In const statements, undefined operations are errors.
+    //! Undefined operations are errors.
     template <class F> void report_(Location const &loc, F const &print) const {
-        auto code = root_ != nullptr ? MessageCode::error : MessageCode::info_operation_undefined;
-        if (log_->check(code)) {
-            auto rep = Report{*log_, code, loc};
+        if (log_->check(MessageCode::error)) {
+            auto rep = Report{*log_, MessageCode::error, loc};
             rep.out() << "operation undefined:\n  ";
             print(rep.out());
-            rep.out() << "\n" << ErrorContext{root_};
+            rep.out() << ErrorContext{root_};
         }
     }
 

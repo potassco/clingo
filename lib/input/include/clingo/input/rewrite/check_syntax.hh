@@ -15,6 +15,11 @@ namespace CppClingo::Input {
 
 //! Check a term.
 auto check_term(Logger &log, Term const &term) -> bool;
+//! Check a term in a constant definition.
+//!
+//! Such terms must not contain variables, intervals, pools, projections, or
+//! external functions.
+auto check_const_term(Logger &log, Term const &term) -> bool;
 //! Check a literal.
 auto check_literal(Logger &log, Lit const &lit) -> bool;
 //! Check a head literal.

@@ -58,7 +58,17 @@ TEST_CASE("parsev2") {
         REQUIRE(undefined("1/0") == "<input>:1:1-4: error: operation undefined:\n  1/0");
         REQUIRE(undefined("2*-a") == "<input>:1:1-5: error: operation undefined:\n  2*(-a)");
         REQUIRE(undefined("-(1,2)") == "<input>:1:1-7: error: operation undefined:\n  -(1,2)");
-        REQUIRE(undefined("f(|x|)") == "<input>:1:1-6: error: operation undefined:\n  |x|");
+        REQUIRE(undefined("f(|x|)") == "<input>:1:3-6: error: operation undefined:\n  |x|");
+        REQUIRE(undefined("f\"{a:d}\"") == "<input>:1:1-9: error: operation undefined:\n  f\"{a:d}\"");
+        // format strings are evaluated
+        REQUIRE(parse("f\"{1+2}\"") == "\"3\"");
+        REQUIRE(parse("f(f\"a{g(1)}b\")") == "f(\"ag(1)b\")");
+        // terms that are not values are rejected
+        REQUIRE(undefined("X") == "<input>:1:1-2: error: variables not permitted in this context");
+        REQUIRE(undefined("f(1..2)") == "<input>:1:3-7: error: intervals not permitted in this context");
+        REQUIRE(undefined("f(1;2)") == "<input>:1:1-7: error: pools not permitted in this context");
+        REQUIRE(undefined("@f(1)") == "<input>:1:1-6: error: external functions not permitted in this context");
+        REQUIRE(undefined("f\"{X}\"") == "<input>:1:4-5: error: variables not permitted in this context");
     }
     SECTION("const_def") {
         auto parse = [&](char const *str) -> std::string {
@@ -68,6 +78,7 @@ TEST_CASE("parsev2") {
             return to_str(parser.parse_const_def());
         };
         REQUIRE(parse("x=5") == "(x, 5)");
+        REQUIRE(parse("x=f\"{2*3}\"") == "(x, \"6\")");
         REQUIRE(parse("x==5") == "<failed>");
         REQUIRE(messages.size() == 1);
         REQUIRE(messages.back().second == "<input>:1:2-4: error: expected one of '=' but got '=='");
@@ -83,6 +94,7 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("p") == "[(p, [])]");
         REQUIRE(parse("p(1)") == "[(p, [1])]");
         REQUIRE(parse("p(1),p(2),q(3)") == "[(p, [1]), (p, [2]), (q, [3])]");
+        REQUIRE(parse("p(1+2,f\"{1}\")") == "[(p, [3, \"1\"])]");
     }
     SECTION("fold") {
         // functions and tuples whose arguments are symbols are folded into symbols

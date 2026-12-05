@@ -55,7 +55,10 @@ class Parser {
     //! Note that the string is copied.
     void init(std::string_view in, String file);
 
-    //! Parse a symbol.
+    //! Parse a term and evaluate it to a symbol.
+    //!
+    //! The term must not contain variables, intervals, pools, projections, or
+    //! external functions. Its operations and format strings are evaluated.
     auto parse_symbol() -> std::optional<SharedSymbol>;
     //! Parse program params to ground.
     auto parse_program_parts() -> std::optional<ProgramParamVec>;

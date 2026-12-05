@@ -125,7 +125,7 @@ def parse_term(lib: Library, string: str, /) -> Symbol:
     """
     Parse the given string using clingo's term parser for ground terms.
 
-    The function also evaluates arithmetic functions.
+    The function also evaluates arithmetic functions and format strings.
 
     Args:
         lib: A library object to store parsed symbols in.

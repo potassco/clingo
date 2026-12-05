@@ -150,7 +150,8 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_symbol_import(clingo_lib_t *lib, clingo_sy
 //! Parse a term in string form.
 //!
 //! The result of this function is a symbol. The input term can contain
-//! unevaluated functions, which are evaluated during parsing.
+//! arithmetic functions and format strings, which are evaluated during
+//! parsing.
 //!
 //! @param[in] lib library object storing the symbol
 //! @param[in] string the string to parse
