@@ -30,6 +30,8 @@ namespace CppClingo::Input {
 [[nodiscard]] auto is_signed_identifier(Term const &term) -> bool;
 
 //! Check if the term has form `name/arity` or `-name/arity`.
+//!
+//! Parentheses around a single term are ignored because they are not printed.
 [[nodiscard]] auto is_signature(Term const &term) -> bool;
 
 //! Helper to access elements of linear terms.

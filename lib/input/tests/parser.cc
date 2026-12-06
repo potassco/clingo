@@ -477,10 +477,15 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("#show -a/2. [false]") == "#show -a/2. [false]");
         // Note: the print function could be refined to omit the parenthesis
         REQUIRE(parse("#show a()/2.") == "#show (a/2): .");
-        REQUIRE(parse("#show (a)/2.") == "#show a/2: .");
+        REQUIRE(parse("#show (a)/2.") == "#show (a/2): .");
         REQUIRE(parse("#show -a()/2.") == "#show (-a/2): .");
-        REQUIRE(parse("#show (-a/2).") == "#show -a/2: .");
-        REQUIRE(parse("#show (-a()/2).") == "#show -a/2: .");
+        REQUIRE(parse("#show (-a/2).") == "#show (-a/2): .");
+        REQUIRE(parse("#show (-a()/2).") == "#show (-a/2): .");
+        // parentheses that are not printed do not hide signatures
+        REQUIRE(parse("#show -(a)/2.") == "#show (-a/2): .");
+        REQUIRE(parse("#show a/(2).") == "#show (a/2): .");
+        REQUIRE(parse("#show ((a/2)).") == "#show (a/2): .");
+        REQUIRE(parse("#show (a/2): .") == "#show (a/2): .");
         REQUIRE(parse("#show p(X).") == "#show p(X): .");
         REQUIRE(parse("#show p(X): .") == "#show p(X): .");
         REQUIRE(parse("#show p(X): a.") == "#show p(X): a.");

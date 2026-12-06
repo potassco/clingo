@@ -385,12 +385,33 @@ auto is_signed_identifier(Term const &term) -> bool {
     return is_identifier(term);
 }
 
+namespace {
+
+//! Strip parentheses around a single term, which are not printed.
+auto strip_parens(Term const &term) -> Term const & {
+    auto const *res = &term;
+    for (auto const *tup = std::get_if<TermTuple>(res);
+         tup != nullptr && tup->pool().size() == 1 && std::holds_alternative<Term>(tup->pool().front());
+         tup = std::get_if<TermTuple>(res)) {
+        res = &std::get<Term>(tup->pool().front());
+    }
+    return *res;
+}
+
+} // namespace
+
 auto is_signature(Term const &term) -> bool {
-    auto const *bin = std::get_if<TermBinary>(&term);
-    if (bin == nullptr || bin->op() != BinaryOperator::div || !is_signed_identifier(*bin->lhs())) {
+    auto const *bin = std::get_if<TermBinary>(&strip_parens(term));
+    if (bin == nullptr || bin->op() != BinaryOperator::div) {
         return false;
     }
-    auto const *arity = std::get_if<TermSymbol>(&*bin->rhs());
+    auto const &lhs = strip_parens(*bin->lhs());
+    auto const *un = std::get_if<TermUnary>(&lhs);
+    if (un != nullptr ? un->op() != UnaryOperator::minus || !is_identifier(strip_parens(*un->rhs()))
+                      : !is_signed_identifier(lhs)) {
+        return false;
+    }
+    auto const *arity = std::get_if<TermSymbol>(&strip_parens(*bin->rhs()));
     return arity != nullptr && arity->value().type() == SymbolType::number && arity->value().num() >= 0;
 }
 
