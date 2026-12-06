@@ -142,6 +142,9 @@ TEST_CASE("logger_test") {
         REQUIRE(fail("p(2) | p(Y) : p(Y).").size() == 1);
         REQUIRE(fail("a : b | x : y :- c. b :- a. c. { y }.").size() == 1);
         REQUIRE(fail("a : c | b. c :- x. x :- b.").size() == 1);
+        // projected positions unify like fresh variables
+        REQUIRE(fail("p(X) : r(X,_) | r(X,1) :- q(X). q(1).").size() == 1);
+        REQUIRE(ground("p(X) : r(X,f(_),f(X)) | r(X,X,X) :- q(X). q(1).").empty());
         // negative dependencies and conditions from other components are fine
         REQUIRE(ground("a : c | b. c :- not a.").empty());
         REQUIRE(ground("a : not a | b.").empty());

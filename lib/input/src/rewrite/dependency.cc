@@ -230,6 +230,8 @@ class Unifier {
     explicit Unifier(SymbolStore &store) : store_{&store} {}
     auto unify(Term const &a, Term const &b) -> bool {
         ass_.clear();
+        projections_.clear();
+        terms_.clear();
         return unify_(a, b);
     }
 
@@ -253,12 +255,34 @@ class Unifier {
         return *res;
     }
 
+    //! Get the variable standing for the given projection.
+    //!
+    //! Each projection is a fresh variable, which has to be the same when the
+    //! projection is reached again via a binding. The names of the variables
+    //! cannot clash with the names of other variables.
+    auto projection_var_(Projection const &proj) -> Term const & {
+        auto [it, ins] = projections_.try_emplace(&proj, nullptr);
+        if (ins) {
+            auto name = store_->string_ref("*" + std::to_string(projections_.size()));
+            it.value() = &terms_.emplace_back(TermVariable{proj.loc(), name});
+        }
+        return *it->second;
+    }
+
+    //! Get the term of a tuple element using a fresh variable for projections.
+    auto element_term_(Argument const &elem) -> Term const & {
+        if (auto const *term = std::get_if<Term>(&elem); term != nullptr) {
+            return *term;
+        }
+        return projection_var_(std::get<Projection>(elem));
+    }
+
     auto occurs_check_(String name, ArgumentTuple const &tup) -> bool {
         return std::ranges::all_of(tup.elems(), [name, this](auto const &arg) {
-            if (auto const *term = std::get_if<Term>(&arg); term != nullptr) {
-                return occurs_check_(name, *term);
+            if (auto const *proj = std::get_if<Projection>(&arg); proj != nullptr && !projections_.contains(proj)) {
+                return true;
             }
-            return true;
+            return occurs_check_(name, element_term_(arg));
         });
     }
 
@@ -380,15 +404,7 @@ class Unifier {
             return false;
         }
         for (auto it = a.elems().begin(), jt = b.elems().begin(), ie = a.elems().end(); it != ie; ++it, ++jt) {
-            if (!std::visit(
-                    [this]<class EA, class EB>(EA const &a, EB const &b) {
-                        if constexpr (Util::matches<EA, Projection> || Util::matches<EB, Projection>) {
-                            return true;
-                        } else {
-                            return unify_(a, b);
-                        }
-                    },
-                    *it, *jt)) {
+            if (!unify_(element_term_(*it), element_term_(*jt))) {
                 return false;
             }
         }
@@ -620,6 +636,7 @@ class Unifier {
     }
 
     Assignment ass_;
+    Util::unordered_map<Projection const *, Term const *> projections_;
     std::deque<Term> terms_;
     SymbolStore *store_;
 };
