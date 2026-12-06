@@ -737,6 +737,29 @@ TEST_CASE("grounder_text") {
                                   "r(1,1) :- &a { 1 }.\n"
                                   "#show.\n");
         }
+        SECTION("bd_theory_rec_neg_later") {
+            // the rules form refined components of the same component, which
+            // only depend negatively on each other, so the conditions are
+            // evaluated once the atoms of both are complete
+            grd.parse(R"(
+                #show.
+                #theory t {
+                  t { + : 1, binary, left };
+                  &a/0: t, any
+                }.
+                d(1..2).
+                q(2) :- d(V); &a { W : d(W), not q(V) }.
+                q(1) :- d(V); &a { W : d(W), not q(V) }.
+                )");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "d(1).\n"
+                                  "d(2).\n"
+                                  "q(1) :- &a { 1: not q(1); 2: not q(1) }.\n"
+                                  "q(1) :- &a { 1: not q(2); 2: not q(2) }.\n"
+                                  "q(2) :- &a { 1: not q(1); 2: not q(1) }.\n"
+                                  "q(2) :- &a { 1: not q(2); 2: not q(2) }.\n"
+                                  "#show.\n");
+        }
         SECTION("bd_theory_sign") {
             grd.parse(R"(
                 #show.

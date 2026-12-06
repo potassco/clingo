@@ -187,6 +187,9 @@ class StateTheory : public Ground::State {
     void print(std::ostream &out);
     //! Output all previously output theory atoms.
     void output(Logger &log, SymbolStore &store, OutputStm &out) override;
+    //! Element conditions are evaluated as if they were stratified, which
+    //! requires that the atoms of all refined components are complete.
+    [[nodiscard]] auto output_last() const -> bool override { return true; }
     //! Get the global variables of the theory atom.
     [[nodiscard]] auto global() const -> VariableVec const &;
     //! Get the name of the theory atom.

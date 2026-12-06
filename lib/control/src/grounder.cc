@@ -74,6 +74,7 @@ class Builder : public Input::DependencyBuilder {
         auto head_cycles = false;
         for (auto const &ref_comps : comps) {
             CLINGO_REPORT(*log_, debug) << "  component";
+            auto last_states = Ground::UStateVec{};
             for (auto const &ref_comp : ref_comps) {
                 CLINGO_REPORT(*log_, debug) << "    refined component";
                 // A component is classified w.r.t. to previously accumulated
@@ -123,8 +124,15 @@ class Builder : public Input::DependencyBuilder {
                     return res;
                 }
                 for (auto &state : states) {
-                    state->output(*log_, *store_, *out_);
+                    if (state->output_last()) {
+                        last_states.emplace_back(std::move(state));
+                    } else {
+                        state->output(*log_, *store_, *out_);
+                    }
                 }
+            }
+            for (auto &state : last_states) {
+                state->output(*log_, *store_, *out_);
             }
             out_->flush();
         }

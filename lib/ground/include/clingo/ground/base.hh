@@ -471,6 +471,9 @@ class State {
     virtual ~State() = default;
     //! Output delayed literals.
     virtual void output(Logger &log, SymbolStore &store, OutputStm &out) = 0;
+    //! Whether the state has to be output once the strongly connected
+    //! component is complete instead of after its refined component.
+    [[nodiscard]] virtual auto output_last() const -> bool { return false; }
 };
 //! A unique pointer to a state.
 using UState = std::unique_ptr<State>;
