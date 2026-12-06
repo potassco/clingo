@@ -374,13 +374,9 @@ void StateHdAggr::propagate(OutputStm &out, Queue &queue) {
         if (state.propagate(guards, it.key() + global_.size())) {
             auto add_heads = [&](size_t elem_idx) {
                 for (auto &[sym, head, cond] : tuples_.nth(elem_idx).value()) {
-                    if (auto sig = sym.signature(); sig && head == 0) {
-                        auto it =
-                            std::ranges::lower_bound(bases_, *sig, std::less<>{},
-                                                     [](auto const &a) -> decltype(auto) { return std::get<0>(a); });
-                        assert(it != bases_.end());
-                        auto *base = std::get<1>(*it);
-                        head = base->add(sym, StateAtom::derived, [&out] { return out.uid(); }).first.value().id;
+                    if (sym.signature() && head == 0) {
+                        head =
+                            head_base_(sym).add(sym, StateAtom::derived, [&out] { return out.uid(); }).first.value().id;
                     }
                 }
             };
@@ -402,6 +398,20 @@ void StateHdAggr::propagate(OutputStm &out, Queue &queue) {
             }
         }
     }
+}
+
+auto StateHdAggr::head_base_(Symbol sym) -> AtomBase & {
+    auto sig = sym.signature();
+    assert(sig.has_value());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+    auto it = std::ranges::lower_bound(bases_, *sig, std::less<>{},
+                                       [](auto const &a) -> decltype(auto) { return std::get<0>(a); });
+    assert(it != bases_.end());
+    return *std::get<1>(*it);
+}
+
+auto StateHdAggr::head_is_fact_(Symbol sym) -> bool {
+    return sym.signature() && head_base_(sym).is_fact(sym);
 }
 
 void StateHdAggr::enqueue_(AtomMap::iterator it) {
@@ -442,7 +452,9 @@ void StateHdAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmH
         enqueue_(it);
 
         auto [cond_id, fact] = elem.get_cond_(ctx);
-        if (elem.head_ == nullptr && fact) {
+        // NOTE: elements whose condition and head are facts are counted for
+        // sure, which lets guards prune heads like in a constraint
+        if (fact && (elem.head_ == nullptr || head_is_fact_(sym))) {
             jt.key()->mark_fact();
         }
         auto &cond = jt.value();

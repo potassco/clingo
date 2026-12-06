@@ -256,6 +256,10 @@ class StateHdAggr : public State {
     //!
     //! This index also captures not yet derived atoms.
     auto atom_index_(AtomMap::iterator it) -> size_t;
+    //! Get the base of the given head atom.
+    auto head_base_(Symbol sym) -> AtomBase &;
+    //! Check if the given head atom is a fact.
+    auto head_is_fact_(Symbol sym) -> bool;
 
     BaseHdAggr base_;
     ElementMap tuples_;

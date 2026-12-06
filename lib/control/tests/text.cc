@@ -630,6 +630,26 @@ TEST_CASE("grounder_text") {
                                   "p(1) :- #max { 1: x; -1: p(0) } = -1.\n"
                                   "#show.\n");
         }
+        SECTION("hd_aggr_fact_heads") {
+            // elements whose heads are facts count for sure, so the guard stops the recursion
+            grd.parse(R"(
+                #show.
+                d(1..3).
+                q(1).
+                q(3).
+                1 { q(V8) : d(V8); q(V7+1) } 1 :- q(V7).
+                )");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() ==
+                    "q(1).\n"
+                    "q(3).\n"
+                    "d(1).\n"
+                    "d(2).\n"
+                    "d(3).\n"
+                    "1 <= #sum+ { 1,0,q(1): q(1); 1,0,q(2): q(2); 1,0,q(3): q(3) } <= 1.\n"
+                    "1 <= #sum+ { 1,0,q(1): q(1); 1,0,q(2): q(2); 1,0,q(3): q(3); 1,0,q(4): q(4) } <= 1.\n"
+                    "#show.\n");
+        }
         SECTION("bd_theory_elems") {
             grd.parse(R"(
                 #show.
