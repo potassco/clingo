@@ -396,7 +396,12 @@ auto get_atom(AtomBase &base, OutputStm &out, Sign sign, size_t index, Symbol sy
     if (sign == Sign::once && index == stratified_index) {
         return base.find(symbol);
     }
-    return base.add(symbol, StateAtom::unknown, [&out] { return out.uid(); }).first;
+    auto it = base.add(symbol, StateAtom::unknown, [&out] { return out.uid(); }).first;
+    // NOTE: like above, positive and doubly negated literals over facts are true
+    if (sign != Sign::once && it->second.state == StateAtom::fact) {
+        return std::nullopt;
+    }
+    return it;
 }
 
 } // namespace

@@ -200,6 +200,16 @@ TEST_CASE("grounder_text") {
                                   "p(2).\n"
                                   "#show.\n");
         }
+        SECTION("condlit_rec_fact") {
+            // doubly negated literals over facts are true, which makes the conditional literal false
+            grd.parse("#show. d(1..3). p(1). p(X+1) :- p(X); X < 3; not p(Y) : d(Y).");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "p(1).\n"
+                                  "d(1).\n"
+                                  "d(2).\n"
+                                  "d(3).\n"
+                                  "#show.\n");
+        }
         SECTION("condlit_bug") {
             grd.parse(R"(
                 #show.
