@@ -132,7 +132,12 @@ auto AtomAssignAggr::enqueue() -> bool {
 
 void AtomAssignAggr::dequeue() {
     assert(enqueued_);
-    std::visit([](auto &x) { std::ranges::sort(x); }, values_);
+    // NOTE: the symbols of minimum and maximum aggregates are always sorted
+    // w.r.t. the order of the aggregate function, which is descending for
+    // maximum aggregates, and must not be sorted ascending here
+    if (auto *vals = std::get_if<Util::small_vector<Number>>(&values_); vals != nullptr) {
+        std::ranges::sort(*vals);
+    }
     propagated_vals_ = num_values_();
     propagated_ = elems_.size();
     enqueued_ = false;

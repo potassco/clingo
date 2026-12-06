@@ -592,6 +592,22 @@ TEST_CASE("grounder_text") {
                                   "p(60,3) :- #sum { 1; 2; 3; 4; 5; 15: p(15,2); 30: p(30,2) } = 60.\n"
                                   "#show.\n");
         }
+        SECTION("assign_rec_max") {
+            // values of maximum aggregates are ordered descending
+            grd.parse(R"(
+                #show.
+                #external x.
+                p(K) :- K=0..1; W = #max { 1: x; -1: p(J), J<K }.
+                )");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "#external x. [false]\n"
+                                  "p(0) :- #max { 1: x } = 1.\n"
+                                  "p(0) :- #max { 1: x } = #inf.\n"
+                                  "p(1) :- #max { 1: x; -1: p(0) } = 1.\n"
+                                  "p(1) :- #max { 1: x; -1: p(0) } = #inf.\n"
+                                  "p(1) :- #max { 1: x; -1: p(0) } = -1.\n"
+                                  "#show.\n");
+        }
         SECTION("bd_theory_elems") {
             grd.parse(R"(
                 #show.
