@@ -1286,7 +1286,7 @@ class SimplifyLiteral {
 
         if (intersects(flags, SimplifyLiteralFlags::unfailable)) {
             sub_flags |= SimplifyTermFlags::matchable | SimplifyTermFlags::unfailable;
-        } else if (intersects(flags, SimplifyLiteralFlags::matchable) && (!head && lit.sign() == Sign::none)) {
+        } else if (intersects(flags, SimplifyLiteralFlags::matchable) && lit.sign() == Sign::none) {
             sub_flags |= SimplifyTermFlags::matchable;
         }
         auto [state, res] = simplify(sub_flags, *ctx_, lit.term());
@@ -1526,8 +1526,12 @@ class SimplifyLiteral {
 [[nodiscard]] auto simplify_condlit(RewriteContext &ctx, CondLit const &lit, bool conjunctive)
     -> SimplifyResult<CondLit> {
     auto guard = ctx.push();
-    auto [state_lit, res_lit] =
-        simplify(conjunctive ? SimplifyLiteralFlags::head : SimplifyLiteralFlags::matchable, ctx, lit.lit());
+    // NOTE: conclusions of conjunctive literals are matched against their
+    // domain when the literal is recursive, so they have to be matchable,
+    // while failing terms make them true like in the head
+    auto [state_lit, res_lit] = simplify(conjunctive ? SimplifyLiteralFlags::head | SimplifyLiteralFlags::matchable
+                                                     : SimplifyLiteralFlags::matchable,
+                                         ctx, lit.lit());
     auto [state_cond, res_cond] = simplify_litvec(ctx, lit.cond());
 
     auto state_fixed = conjunctive ? TruthValue::top : TruthValue::bot;

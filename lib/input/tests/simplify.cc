@@ -471,7 +471,7 @@ TEST_CASE("simplify_rule") {
     REQUIRE(simplify_statement("#false | #true: q(X+Y).") == "#true: q(1*__A_0+0), __A_0=X+Y., U");
     REQUIRE(simplify_statement("#false | #false: q(X+Y).") == " :- ., B");
     REQUIRE(simplify_statement("#true | p(X+Y): q(X+Y).") == "#true., T");
-    REQUIRE(simplify_statement("x :- p(X+Y): q(X+Y).") == "x :- p(X+Y): q(1*__A_0+0), __A_0=X+Y., U");
+    REQUIRE(simplify_statement("x :- p(X+Y): q(X+Y).") == "x :- p(1*__A_0+0): q(1*__A_1+0), __A_0=X+Y, __A_1=X+Y., U");
     REQUIRE(simplify_statement("x :- not p(X+Y): q(X+Y).") == "x :- not p(X+Y): q(1*__A_0+0), __A_0=X+Y., U");
     REQUIRE(simplify_statement("x :- #false: q(X+Y).") == "x :- #false: q(1*__A_0+0), __A_0=X+Y., U");
     REQUIRE(simplify_statement("x :- #true: q(X+Y).") == "x., U");

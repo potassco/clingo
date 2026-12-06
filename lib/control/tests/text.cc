@@ -200,6 +200,18 @@ TEST_CASE("grounder_text") {
                                   "p(2).\n"
                                   "#show.\n");
         }
+        SECTION("condlit_rec_unmatchable") {
+            // the conclusion is matched against the domain of p/1, so |K| has
+            // to be replaced by a variable assigned in the condition
+            grd.parse("#show. c(2). { p(1..3) }. p(1) :- c(K); p(|K|) : c(W).");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "c(2).\n"
+                                  "{ p(1) }.\n"
+                                  "{ p(2) }.\n"
+                                  "{ p(3) }.\n"
+                                  "p(1) :- p(2): .\n"
+                                  "#show.\n");
+        }
         SECTION("condlit_rec_fact") {
             // doubly negated literals over facts are true, which makes the conditional literal false
             grd.parse("#show. d(1..3). p(1). p(X+1) :- p(X); X < 3; not p(Y) : d(Y).");
