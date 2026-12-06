@@ -418,6 +418,24 @@ TEST_CASE("grounder_text") {
                                   "a :- not #sum+ { 1,1: b } >= 1.\n"
                                   "#show.\n");
         }
+        SECTION("full_index_shared") {
+            // the matchers of q(Z,Z) in both instantiators of the last rule
+            // share an index, which the first one fills past the atoms the
+            // second one has to consider in the next generation
+            grd.parse("q(1,2). q(Y,Y) :- q(Y,Z). r(W,Z) :- q(W,1); q(Z,Z). q(2,1) :- r(1,1).");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "q(1,2).\n"
+                                  "q(1,1).\n"
+                                  "r(1,1).\n"
+                                  "q(2,1).\n"
+                                  "q(2,2).\n"
+                                  "r(2,1).\n"
+                                  "r(1,2).\n"
+                                  "r(2,2).\n"
+                                  "#show q/2.\n"
+                                  "#show r/2.\n"
+                                  "#show.\n");
+        }
         SECTION("bd_aggr_dom") {
             auto param_a = Input::ProgramParamVec{{store->string("a"), {}}};
             auto param_b = Input::ProgramParamVec{{store->string("b"), {}}};

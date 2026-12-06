@@ -152,6 +152,29 @@ template <IsBase Base> class FullIndex {
     auto next(EvalContext const &ctx, Match const &m, VariableVec &free, MatcherType type, size_t &pos, size_t &cur,
               size_t &prev) -> bool {
         auto n = base_->end(type);
+        if (cur < imported_) {
+            // obtain a (guaranteed) match from the index
+            for (; pos < index_.size(); ++pos) {
+                // all atoms in the interval have been matched
+                cur = std::max(cur, index_[pos].first);
+                // the current index can no longer provide a match
+                if (cur >= n) {
+                    return false;
+                }
+                // match the next atom in the interval
+                if (cur < index_[pos].second) {
+                    prev = cur++;
+                    for (auto const &var : free) {
+                        ctx.ass()[var] = std::nullopt;
+                    }
+                    return m.match(ctx, base_->nth(prev).key());
+                }
+            }
+            // NOTE: the index is shared among matchers and another matcher
+            // might have imported atoms beyond the ones in the index, which
+            // do not match, so importing continues after them
+            cur = imported_;
+        }
         // populate the index if it does not yet hold enough elements
         // (this also adds elements from previous generations that cannot match)
         for (; imported_ <= cur; ++imported_) {
@@ -185,23 +208,7 @@ template <IsBase Base> class FullIndex {
                 ++cur;
             }
         }
-        // obtain a (guaranteed) match from the index
-        for (; pos < index_.size(); ++pos) {
-            // all atoms in the interval have been matched
-            cur = std::max(cur, index_[pos].first);
-            // the current index can no longer provide a match
-            if (cur >= n) {
-                return false;
-            }
-            // match the next atom in the interval
-            if (cur < index_[pos].second) {
-                prev = cur++;
-                for (auto const &var : free) {
-                    ctx.ass()[var] = std::nullopt;
-                }
-                return m.match(ctx, base_->nth(prev).key());
-            }
-        }
+        // NOTE: unreachable because the loop maintains `imported_ <= cur`
         return false;
     }
 
