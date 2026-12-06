@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <climits>
 #include <memory>
 #include <utility>
@@ -1038,6 +1039,31 @@ auto pow(Number const &a, Number &&b) -> Number {
 auto pow(Number &&a, Number &&b) -> Number {
     return Number::Impl::op_binary(mp_int_expt_full, mp_int_expt, mp_expt_int_value_inv, Util::check_pow, std::move(a),
                                    std::move(b));
+}
+
+auto huge_pow(Number const &a, Number const &b) -> bool {
+    // NOTE: computing and printing larger results takes seconds, and the
+    // time grows quadratically with the number of bits
+    constexpr uint64_t max_bits = uint64_t{1} << 18;
+    if (compare(b, 1) <= 0) {
+        return false;
+    }
+    uint64_t bits = 0;
+    if (repr_is_int(a.repr_)) {
+        auto x = static_cast<int64_t>(repr_to_int(a.repr_));
+        bits = std::bit_width(static_cast<uint64_t>(x < 0 ? -x : x));
+    } else {
+        bits = mp_int_count_bits(&repr_to_bigint(a.repr_)->num);
+    }
+    // NOTE: the result has about bits * b bits, and a positive big exponent
+    // exceeds the limit for all bases other than -1, 0, and 1
+    if (bits <= 1) {
+        return false;
+    }
+    if (!repr_is_int(b.repr_) || bits > max_bits) {
+        return true;
+    }
+    return bits * static_cast<uint64_t>(repr_to_int(b.repr_)) > max_bits;
 }
 
 // absolute

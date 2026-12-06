@@ -255,7 +255,9 @@ class IsFact {
         if (term.op() == BinaryOperator::dots) {
             return std::nullopt;
         }
-        if (auto lhs = (*this)(*term.lhs()), rhs = (*this)(*term.rhs()); lhs && rhs) {
+        // NOTE: huge powers are left to the rewriting, which informs about them
+        if (auto lhs = (*this)(*term.lhs()), rhs = (*this)(*term.rhs());
+            lhs && rhs && !is_huge_pow(*lhs, term.op(), *rhs)) {
             return evaluate(*store_, *lhs, term.op(), *rhs);
         }
         return std::nullopt;

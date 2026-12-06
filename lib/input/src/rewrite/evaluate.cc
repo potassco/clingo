@@ -250,7 +250,7 @@ class Evaluate {
         if (term.op() == BinaryOperator::dots || !lhs.has_value() || !rhs.has_value()) {
             return std::nullopt;
         }
-        auto res = evaluate(*store_, lhs.value(), term.op(), rhs.value());
+        auto res = evaluate(*log_, location(term), *store_, lhs.value(), term.op(), rhs.value());
         if (!res.has_value()) {
             auto const *lp = "";
             auto const *rp = "";
@@ -349,6 +349,21 @@ auto evaluate(SymbolStore &store, Symbol lhs, BinaryOperator op, Symbol rhs) -> 
         }
     }
     throw std::runtime_error("cannot evaluate intervals");
+}
+
+auto is_huge_pow(Symbol lhs, BinaryOperator op, Symbol rhs) -> bool {
+    return op == BinaryOperator::pow && lhs.type() == SymbolType::number && rhs.type() == SymbolType::number &&
+           huge_pow(lhs.num(), rhs.num());
+}
+
+auto evaluate(Logger &log, Location const &loc, SymbolStore &store, Symbol lhs, BinaryOperator op, Symbol rhs)
+    -> std::optional<Symbol> {
+    if (is_huge_pow(lhs, op, rhs) && log.check(MessageCode::info)) {
+        auto const *lp = lhs.num() < 0 ? "(" : "";
+        auto const *rp = lhs.num() < 0 ? ")" : "";
+        Report{log, MessageCode::info, loc}.out() << "computing huge power:\n  " << lp << lhs << rp << "**" << rhs;
+    }
+    return evaluate(store, lhs, op, rhs);
 }
 
 void evaluate_const(Logger &log, SymbolStore &store, std::vector<StmConst> const &stms, ConstMap &res) {

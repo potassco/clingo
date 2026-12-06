@@ -41,6 +41,11 @@ template <class F>
 [[nodiscard]] auto evaluate(SymbolStore &store, UnaryOperator op, Symbol rhs) -> std::optional<Symbol>;
 //! Evaluate the binary operator.
 [[nodiscard]] auto evaluate(SymbolStore &store, Symbol lhs, BinaryOperator op, Symbol rhs) -> std::optional<Symbol>;
+//! Evaluate the binary operator informing about huge powers before computing them.
+[[nodiscard]] auto evaluate(Logger &log, Location const &loc, SymbolStore &store, Symbol lhs, BinaryOperator op,
+                            Symbol rhs) -> std::optional<Symbol>;
+//! Check if the binary operator is a power with a huge result.
+[[nodiscard]] auto is_huge_pow(Symbol lhs, BinaryOperator op, Symbol rhs) -> bool;
 //! Evaluate the term.
 //!
 //! Note that this will fail if the term contains variables or external

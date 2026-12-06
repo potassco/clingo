@@ -56,6 +56,17 @@ TEST_CASE("logger_test") {
                 V{"<string>:1:9-25: info: operation undefined:\n  f\"<{a:d}|{a}>{{\""});
         REQUIRE(ground(R"(p(a). q(f"{X+1}") :- p(X).)") == V{"<string>:1:12-13: info: number expected (got a)"});
     }
+    SECTION("huge power") {
+        // computing huge powers might not terminate, which is reported before
+        REQUIRE(ground("#show. d(131073). x :- d(N), 2**N > 0.") ==
+                V{"<string>:1:30-34: info: computing huge power:\n  2**131073"});
+        REQUIRE(ground("#show. x :- (-2)**131073 < 0.") ==
+                V{"<string>:1:13-25: info: computing huge power:\n  (-2)**131073"});
+        REQUIRE(ground("#show. p(2**131073).") == V{"<string>:1:10-19: info: computing huge power:\n  2**131073"});
+        REQUIRE(ground("#const n = 2**131073. #show. x :- n > 0.") ==
+                V{"<string>:1:12-21: info: computing huge power:\n  2**131073"});
+        REQUIRE(ground("#show. d(131072). x :- d(N), 2**N > 0.").empty());
+    }
     SECTION("directive condition") {
         // conditions of directives are treated as true, which is reported once per statement
         REQUIRE(ground("{b(1..2)}. #project c(X): b(X). {c(1..2)}.") ==

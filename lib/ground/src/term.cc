@@ -827,6 +827,16 @@ auto small_binop(BinaryOperator op, int32_t a, int32_t b) -> std::optional<int32
     return std::nullopt;
 }
 
+//! Inform about a huge power before computing it, which might take very long.
+void report_huge_pow(Logger &log, Location const &loc, Symbol lhs, Symbol rhs, bool &logged) {
+    if (!logged && log.check(MessageCode::info)) {
+        logged = true;
+        auto const *lp = lhs.num() < 0 ? "(" : "";
+        auto const *rp = lhs.num() < 0 ? ")" : "";
+        Report{log, MessageCode::info, loc}.out() << "computing huge power:\n  " << lp << lhs << rp << "**" << rhs;
+    }
+}
+
 } // namespace
 
 auto TermBinary::do_eval(EvalContext const &ctx) const -> std::optional<Symbol> {
@@ -870,6 +880,9 @@ auto TermBinary::do_eval(EvalContext const &ctx) const -> std::optional<Symbol> 
                 case BinaryOperator::pow: {
                     if (rhs->num() >= 0 ||
                         expect(ctx, rhs_->loc(), logged_, "non-negative number expected (got ", *rhs, ")")) {
+                        if (huge_pow(lhs->num(), rhs->num())) {
+                            report_huge_pow(ctx.log(), loc(), *lhs, *rhs, logged_);
+                        }
                         return store.num_ref(pow(lhs->num(), rhs->num()));
                     }
                     break;

@@ -151,6 +151,19 @@ TEST_CASE("number_op") {
             Number("1881676372353657772546716040589641726257477229849409426207693797722198701224860897069000"));
     REQUIRE_THROWS(pow(big, Number(-3)));
     REQUIRE_THROWS(pow(Number(2), Number(-3)));
+    // huge powers have results with more than 2^18 bits (estimated by the bit width of the base times the exponent)
+    REQUIRE(!huge_pow(Number(2), Number(131072)));
+    REQUIRE(huge_pow(Number(2), Number(131073)));
+    REQUIRE(huge_pow(Number(-2), Number(131073)));
+    REQUIRE(!huge_pow(big, Number(2702)));
+    REQUIRE(huge_pow(big, Number(2703)));
+    REQUIRE(huge_pow(Number(2), big));
+    REQUIRE(!huge_pow(Number(-1), big));
+    REQUIRE(!huge_pow(Number(0), big));
+    REQUIRE(!huge_pow(Number(1), big));
+    REQUIRE(!huge_pow(big, Number(1)));
+    REQUIRE(!huge_pow(Number(2), Number(-3)));
+    REQUIRE(!huge_pow(Number(2), -big));
     // absolute value
     REQUIRE(abs(Number(3)) == 3);
     REQUIRE(abs(Number(-3)) == 3);

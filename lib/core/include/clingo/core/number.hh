@@ -232,6 +232,10 @@ class Number {
     friend auto pow(Number const &a, Number &&b) -> Number;
     //! Exponentiation of two numbers.
     friend auto pow(Number &&a, Number &&b) -> Number;
+    //! Check if the exponentiation of two numbers gives a huge number.
+    //!
+    //! Computing such a number takes very long and might exhaust memory.
+    friend auto huge_pow(Number const &a, Number const &b) -> bool;
 
     // absolute
 

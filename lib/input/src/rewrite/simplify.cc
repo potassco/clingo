@@ -861,7 +861,8 @@ class SimplifyTerm {
 
         // evaluate to symbol
         if (sym_lhs != nullptr && sym_rhs != nullptr) {
-            if (auto res = evaluate(ctx_->store(), *sym_lhs, term.op(), *sym_rhs); res.has_value()) {
+            if (auto res = evaluate(ctx_->logger(), term.loc(), ctx_->store(), *sym_lhs, term.op(), *sym_rhs);
+                res.has_value()) {
                 return *res;
             }
             return undefined_(term, rebuild());
