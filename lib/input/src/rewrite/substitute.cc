@@ -611,9 +611,16 @@ class BlockedTheoryVars final : public Visitor {
     using Visitor::do_visit;
 
     template <bool HasSign> void visit_theory_atom(TheoryAtom<HasSign> const &atom) const {
+        auto block = [&]([[maybe_unused]] Location const &loc, String const &var) { vars_->emplace(var); };
+        // NOTE: the tuples of elements are theory terms, too, and global
+        // variables occurring in them cannot be substituted either
+        for (auto const &elem : atom.elems()) {
+            for (auto const &term : elem.tuple()) {
+                visit_variables(term, block);
+            }
+        }
         if (auto const &rhs = atom.rhs()) {
-            visit_variables(rhs->term(),
-                            [&]([[maybe_unused]] Location const &loc, String const &var) { vars_->emplace(var); });
+            visit_variables(rhs->term(), block);
         }
     }
 

@@ -361,6 +361,15 @@ TEST_CASE("rewrite_substitute") {
                       "#program base.",
                       "&p { P: P=1, p(2) } <= R :- R=1; p(2).",
                   });
+    // global variables in theory element tuples are not substituted either
+    auto const *thy = "#theory t { t {}; &p/0 : t, any }.";
+    auto const *thy_out = "#theory t {\n  t { };\n  &p/0: t, any\n}.";
+    REQUIRE(rewrite_program({thy, "&p { S } :- p(S); S=2."}) ==
+            SV{thy_out, "#program base.", "&p { S } :- p(S); S=2."});
+    REQUIRE(rewrite_program({thy, "h :- &p { S }; p(S); S=2."}) ==
+            SV{thy_out, "#program base.", "h :- p(S); S=2; &p { S }."});
+    REQUIRE(rewrite_program({thy, "&p { S } :- p(S); T=S+1; T=2."}) ==
+            SV{thy_out, "#program base.", "&p { S } :- p(S); 1*S+1=2; S=1."});
     // assignments of terms whose evaluation can fail are kept as checks if
     // the variable occurs nowhere else outside of elements
     REQUIRE(rewrite_program({"q :- p(K); Z=K+1."}) == SV{"#program base.", "q :- p(K); Z=1*K+1."});
