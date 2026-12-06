@@ -206,6 +206,20 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitConjunction const &lit, Ground:
     if (has_conclusion) {
         conclusion.reserve(2);
         add_lit(conclusion, vars_lit, lit.lit().lit());
+        // NOTE: like in the single-pass case, elements whose conclusion is
+        // undefined are dropped
+        auto can_fail = std::vector<Input::Term>{};
+        if (auto const *sym = std::get_if<Input::LitSymbolic>(&lit.lit().lit()); sym != nullptr) {
+            Input::extract_can_fail(sym->term(), can_fail);
+        }
+        if (!can_fail.empty()) {
+            auto terms = Ground::UTermVec{};
+            terms.reserve(can_fail.size());
+            for (auto const &term : can_fail) {
+                terms.emplace_back(build_term(ctx.var_map(), term));
+            }
+            premise.emplace_back(std::make_unique<Ground::LitFailCheck>(std::move(terms)));
+        }
     }
 
     auto vars_body = Ground::VariableSet{};

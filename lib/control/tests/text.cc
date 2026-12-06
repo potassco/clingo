@@ -188,6 +188,18 @@ TEST_CASE("grounder_text") {
             // NOTE: looking up q(1) and q(2) does not construct symbols
             REQUIRE(std::get<2>(res) == 1);
         }
+        SECTION("condlit_rec_undefined") {
+            // elements with undefined conclusions are dropped like in the stratified case
+            grd.parse("#show. d(1..2). q(W) :- d(W); p(W*a) : d(W). p(X) :- q(X).");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "d(1).\n"
+                                  "d(2).\n"
+                                  "q(1).\n"
+                                  "q(2).\n"
+                                  "p(1).\n"
+                                  "p(2).\n"
+                                  "#show.\n");
+        }
         SECTION("condlit_bug") {
             grd.parse(R"(
                 #show.
