@@ -458,6 +458,22 @@ TEST_CASE("grounder_text") {
                                   "#show r/2.\n"
                                   "#show.\n");
         }
+        SECTION("projection_dependency") {
+            // the projected positions of s(_,_,_) are distinct variables, so
+            // s(1..2,2,1) unifies with it and p(X) has to wait for s/3
+            grd.parse("d(1..2). p(X) :- d(X); s(_,_,_). s(1..2,2,1) :- not q. q :- p(X), e.");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "d(1).\n"
+                                  "d(2).\n"
+                                  "s(1,2,1) :- not q.\n"
+                                  "s(2,2,1) :- not q.\n"
+                                  "p(1) :- s(*,*,*).\n"
+                                  "p(2) :- s(*,*,*).\n"
+                                  "#show d/1.\n"
+                                  "#show s/3.\n"
+                                  "#show p/1.\n"
+                                  "#show.\n");
+        }
         SECTION("bd_aggr_dom") {
             auto param_a = Input::ProgramParamVec{{store->string("a"), {}}};
             auto param_b = Input::ProgramParamVec{{store->string("b"), {}}};

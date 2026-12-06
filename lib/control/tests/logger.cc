@@ -156,6 +156,11 @@ TEST_CASE("logger_test") {
         // projected positions unify like fresh variables
         REQUIRE(fail("p(X) : r(X,_) | r(X,1) :- q(X). q(1).").size() == 1);
         REQUIRE(ground("p(X) : r(X,f(_),f(X)) | r(X,X,X) :- q(X). q(1).").empty());
+        // each projected position is a different variable
+        REQUIRE(
+            std::ranges::any_of(fail("r(X,Y,Z) :- q(X,Y); d(Z). r(W,W,W) : r(W,f(W),W) | r(1,W,W) : p(W). "
+                                     "r(1,2,2) | q(2,1) :- r(f(A),B,C)."),
+                                [](auto const &msg) { return msg.find("depends positively") != std::string::npos; }));
         // negative dependencies and conditions from other components are fine
         REQUIRE(ground("a : c | b. c :- not a.").empty());
         REQUIRE(ground("a : not a | b.").empty());

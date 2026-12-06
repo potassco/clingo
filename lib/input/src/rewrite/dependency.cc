@@ -10,6 +10,7 @@
 #include <clingo/util/unordered_map.hh>
 
 #include <deque>
+#include <functional>
 
 namespace CppClingo::Input {
 
@@ -636,7 +637,9 @@ class Unifier {
     }
 
     Assignment ass_;
-    Util::unordered_map<Projection const *, Term const *> projections_;
+    // NOTE: projections are identified by address, while the default hash
+    // compares pointees, which treats all projections as equal
+    Util::unordered_map<Projection const *, Term const *, std::hash<Projection const *>, std::equal_to<>> projections_;
     std::deque<Term> terms_;
     SymbolStore *store_;
 };
