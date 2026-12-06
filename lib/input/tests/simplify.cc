@@ -286,6 +286,11 @@ TEST_CASE("simplify_literal") {
     REQUIRE(simplify_literal("not X<1..3", head) == "X>=3, U");
     REQUIRE(simplify_literal("X=1..3", head) == "#false, B");
     REQUIRE(simplify_literal("X!=1..3", head) == "<unchanged>, U");
+    // a possibly undefined left-hand side differs from no value
+    REQUIRE(simplify_literal("X/Y!=1..3", flags) == "not 1=__A_0=3, __A_0=X/Y, U");
+    REQUIRE(simplify_literal("X+1!=1..3", flags) == "not 1=__A_0=3, __A_0=1*X+1, U");
+    REQUIRE(simplify_literal("not X/Y=1..3", flags) == "not 1=__A_0=3, __A_0=X/Y, U");
+    REQUIRE(simplify_literal("X/Y=1..3", head) == "1=__A_0=3, __A_0=X/Y, U");
     // other comparisons check that the interval is non-empty
     REQUIRE(simplify_literal("X<1..Y", flags) == "X<Y, Y=1..Y, U");
     REQUIRE(simplify_literal("X>=1..Y", flags) == "X>=1, 1=1..Y, U");

@@ -1336,9 +1336,10 @@ class SimplifyLiteral {
     //! written ones, so that simplifying the result again changes nothing.
     //!
     //! If the bounds are numbers, the interval is non-empty and the
-    //! comparisons with the bound suffice. Then, t != l..u is true because
-    //! the interval contains at least two values. Furthermore, if t is a
-    //! symbol, the comparison is decided.
+    //! comparisons with the bound suffice. Then, t != l..u holds whenever t
+    //! is defined because the interval contains at least two values, so it
+    //! is true if t has a unique value. Furthermore, if t is a symbol, the
+    //! comparison is decided.
     //!
     //! Returns nullopt if the interval simplifies to a number.
     [[nodiscard]] auto simplify_interval_(LitComparison const &lit, SimplifyLiteralFlags flags, bool disjunctive) const
@@ -1416,10 +1417,13 @@ class SimplifyLiteral {
                     Util::make_vec<Guard>(Guard{head ? complement(body_rel) : body_rel, std::move(interval)})});
             }
             case Relation::not_equal: {
-                if (constant) {
+                // NOTE: an undefined left-hand side does not differ from all values
+                if (constant && has_unique_value(lhs)) {
                     return fixed(lit, state(true));
                 }
-                check(*dots->rhs());
+                if (!constant) {
+                    check(*dots->rhs());
+                }
                 return simplify_res(LitComparison{lit.loc(), head ? Sign::none : Sign::once, *dots->lhs(),
                                                   Util::make_vec<Guard>(Guard{Relation::equal, std::move(lhs)},
                                                                         Guard{Relation::equal, *dots->rhs()})});
