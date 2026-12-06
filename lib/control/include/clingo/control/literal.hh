@@ -74,7 +74,7 @@ template <class F, bool stratify = false> class BuilderLit {
     void operator()(Input::LitSymbolic const &lit) const {
         auto has_projection = false;
         auto term = build_term(ctx_->var_map(), lit.term(), has_projection);
-        auto idx = stratify && lit.sign() == Sign::none ? Ground::stratified_index : ctx_->index(lit);
+        auto idx = stratify ? Ground::stratified_index : ctx_->index(lit);
         // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
         auto &base = ctx_->add_base(Input::signature(lit.term()).value());
         if (has_projection) {
@@ -102,7 +102,9 @@ template <class F> void build_lit(BuildContext &ctx, Input::Lit const &lit, F &&
 
 //! Translate input literals to their ground representation.
 //!
-//! Assumes that literals have been rewritten.
+//! The literals are grounded as if they were stratified, which requires that
+//! they are only grounded once their component is complete. Assumes that
+//! literals have been rewritten.
 template <class F> void build_stratified_lit(BuildContext &ctx, Input::Lit const &lit, F &&fun) {
     std::visit(Detail::BuilderLit<std::decay_t<F>, true>{ctx, std::forward<F>(fun)}, lit);
 }

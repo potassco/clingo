@@ -653,6 +653,25 @@ TEST_CASE("grounder_text") {
                                   "a :- &p { ((-1)+1); ((-2)+1); ((-3)+1); 1; 1: a; : ; : a } < 5.\n"
                                   "#show.\n");
         }
+        SECTION("bd_theory_rec_neg") {
+            // negative conditions are evaluated once the component is complete,
+            // so both theory atoms are the same
+            grd.parse(R"(
+                #show.
+                #theory t {
+                  t { + : 1, binary, left };
+                  &a/0: t, any
+                }.
+                d(1).
+                r(1,1) :- &a { 1 : not r(1,3) }.
+                r(1,X+1) :- d(X); &a { 1 : not r(1,3) }.
+                )");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "d(1).\n"
+                                  "r(1,2) :- &a { 1 }.\n"
+                                  "r(1,1) :- &a { 1 }.\n"
+                                  "#show.\n");
+        }
         SECTION("bd_theory_sign") {
             grd.parse(R"(
                 #show.
