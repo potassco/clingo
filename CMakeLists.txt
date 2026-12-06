@@ -118,8 +118,10 @@ if(CLINGO_PROFILE)
 endif()
 
 if(MSVC)
-    # NOTE: sources and string literals are UTF-8 independent of the code page
-    add_compile_options(/bigobj /utf-8)
+    # NOTE: sources and string literals are UTF-8 independent of the code page;
+    # the conforming preprocessor tokenizes raw string literals in macro
+    # arguments correctly, which older toolsets fail to do by default
+    add_compile_options(/bigobj /utf-8 /Zc:preprocessor)
 endif()
 
 find_package(RE2C "3.0" REQUIRED)
