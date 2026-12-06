@@ -373,6 +373,23 @@ TEST_CASE("grounder_text") {
                                   "c(5).\n"
                                   "#show.\n");
         }
+        SECTION("bd_aggr_neg_no_cond") {
+            // the aggregates have elements without conditions, which used to
+            // ignore the negation
+            grd.parse(R"(
+                #show.
+                d(1..3).
+                a :- d(Y), not #count { Y } = 1.
+                b :- d(Y), not #count { Y } != 1.
+                c :- d(Y), not 1 < #count { Y } < 3.)");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "d(1).\n"
+                                  "d(2).\n"
+                                  "d(3).\n"
+                                  "b.\n"
+                                  "c.\n"
+                                  "#show.\n");
+        }
         SECTION("aggr_rec") {
             grd.parse(R"(
                 #show.

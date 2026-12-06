@@ -255,12 +255,13 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
     }
     auto mon = Input::reduct_is_monotone(lit.lhs(), fun, lit.rhs());
 
-    if (!has_cond) {
+    // NOTE: the negation of an aggregate with two guards is a disjunction,
+    // which cannot be expressed with one literal per guard, so negated
+    // aggregates take the general path below
+    if (!has_cond && lit.sign() != Sign::once) {
         for (auto &guard : guards) {
-            auto cmp = guard.first;
-            if (lit.sign() != Sign::once) {
-                cmp = flip(cmp);
-            }
+            // the literal compares the guard term with the aggregate value
+            auto cmp = flip(guard.first);
             auto tuples = std::vector<Ground::UTermVec>{};
             for (auto const &elem : elems) {
                 tuples.emplace_back(Ground::copy_uvec(get<0>(elem)));
