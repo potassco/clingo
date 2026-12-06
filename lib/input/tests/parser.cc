@@ -568,6 +568,10 @@ TEST_CASE("parsev2") {
         // term and atom definitions can be given in any order
         REQUIRE(parse("#theory t { &p/0: a, any; a { }; &q/0: a, any }.") ==
                 "#theory t {\n  a { };\n  &p/0: a, any;\n  &q/0: a, any\n}.");
+        // the keyword not can be a theory operator
+        REQUIRE(parse("#theory t { a { not : 0, unary; not : 1, binary, left }; &p/0: a, {not}, a, any }.") ==
+                "#theory t {\n  a {\n    not : 0, unary;\n    not : 1, binary, left\n  };\n  &p/0: a, {not}, a, any\n}.");
+        REQUIRE(parse("&p { not 1; 1 not 2 } not 3.") == "&p { not 1; 1 not 2 } not 3.");
 
         // extra
         REQUIRE(parse("X=Y+Z=Z: cond.") == "X=Y+Z=Z: cond.");
@@ -790,6 +794,14 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("#theory t { a { } &p/0: a, any }.") ==
                 "<input>:1:19-20: error: expected one of ';' '}' but got '&'");
         REQUIRE(parse("#theory t { s { }; q }.") == "<input>:1:22-23: error: expected one of '{' but got '}'");
+        // the keyword not is no name of a theory, term definition, or atom definition
+        REQUIRE(parse("#theory not { }.") == "<input>:1:9-12: error: expected one of <identifier> but got not");
+        REQUIRE(parse("#theory t { not { } }.") ==
+                "<input>:1:13-16: error: expected one of <identifier> '&' but got not");
+        REQUIRE(parse("#theory t { a { }; &not/0: a, any }.") ==
+                "<input>:1:21-24: error: expected one of <identifier> but got not");
+        REQUIRE(parse("#theory t { a { }; &p/0: not, any }.") ==
+                "<input>:1:26-29: error: expected one of <identifier> but got not");
         // operators glued to the colon of their definition are hinted at
         REQUIRE(parse("#theory t { s { +: 0, unary } }.") ==
                 "<input>:1:20-21: error: expected one of ':' but got <number> (missing space in `+ :`?)");
