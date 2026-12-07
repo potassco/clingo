@@ -3,6 +3,8 @@
 
 #include <clingo/util/print.hh>
 
+#include <algorithm>
+#include <cmath>
 #include <ranges>
 
 namespace CppClingo::Ground {
@@ -279,11 +281,15 @@ auto Linearizer::order_(InstanceCallback &cb, std::vector<MatcherType> const &to
     auto analyzer = AssignmentAnalyzer{var_map_.size()};
     for (size_t k = 0, n = lits.size(); k < n; ++k) {
         auto const &[cur, dep, prv] = lit_map_[k];
-        // literals that provide no variables, like comparisons, cannot be used
-        // to propagate in the swapped direction
-        if (assign_ != AssignmentHeuristic::none && !dep.empty() && !prv.empty()) {
+        // literals that provide no variables, like comparisons, cannot be used to propagate
+        if (dep.empty() || prv.empty()) {
+            continue;
+        }
+        if (assign_.direction == AssignmentDirection::penalty) {
             // Note: variables are deliberately swapped, see (*)
             analyzer.add(prv, dep);
+        } else if (assign_.direction == AssignmentDirection::reward && lits[k]->functional()) {
+            analyzer.add(dep, prv);
         }
     }
     // Estimate not-yet-grounded recursive domains at the largest known domain size in the body, so a
@@ -322,13 +328,19 @@ auto Linearizer::order_(InstanceCallback &cb, std::vector<MatcherType> const &to
             auto const &[cur, dep, prv] = lit_map_[idx];
             if (!std::ranges::all_of(prv, [&bound](auto idx) { return bound[idx]; })) {
                 score = lits[idx]->score(bound, estimate);
-                if (score > 0) {
-                    auto extra = analyzer.propagate(prv);
-                    if (!extra.empty()) {
-                        // (*) each variable that is provided by an assignment increases the score
-                        score *= 1.0 + static_cast<double>(extra.size());
-                    }
+                if (score > 0 && assign_.direction != AssignmentDirection::none) {
+                    auto extra = static_cast<double>(analyzer.propagate(prv).size());
                     analyzer.backtrack();
+                    if (extra > 0 && assign_.direction == AssignmentDirection::penalty) {
+                        // (*) each variable an assignment depends on increases the score
+                        score *= 1.0 + extra;
+                    } else if (extra > 0 && score > 1) {
+                        // the score approximates the cost per newly bound variable, which
+                        // is spread over the variables assignments compute, too
+                        auto num =
+                            static_cast<double>(std::ranges::count_if(prv, [&bound](auto var) { return !bound[var]; }));
+                        score = std::pow(score, num / (num + extra));
+                    }
                 }
             }
         }
@@ -357,7 +369,7 @@ auto Linearizer::order_(InstanceCallback &cb, std::vector<MatcherType> const &to
         }
         auto const &[cur, dep, prv] = lit_map_[i];
         inst.add(std::move(matcher), make_depend(dep, prv));
-        if (assign_ == AssignmentHeuristic::dynamic) {
+        if (assign_.dynamic) {
             // the provided variables stay bound for the remaining choices
             std::ignore = analyzer.propagate(prv);
         }

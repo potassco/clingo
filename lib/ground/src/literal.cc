@@ -142,6 +142,10 @@ auto LitComparison::do_single_pass() const -> bool {
     return true;
 }
 
+auto LitComparison::do_functional() const -> bool {
+    return cmp_ == Relation::equal;
+}
+
 void LitComparison::do_vars(VariableSet &vars, VarSelectMode mode) const {
     if (cmp_ != Relation::equal) {
         mode = VarSelectMode::all;
@@ -827,6 +831,10 @@ auto LitSimpleAggr::do_domain() const -> bool {
 
 auto LitSimpleAggr::do_single_pass() const -> bool {
     return true;
+}
+
+auto LitSimpleAggr::do_functional() const -> bool {
+    return cmp_ == Relation::equal;
 }
 
 void LitSimpleAggr::do_vars(VariableSet &vars, VarSelectMode mode) const {

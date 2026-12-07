@@ -90,9 +90,16 @@ TEST_CASE("profile assignment order", "[cxx][profile]") {
     REQUIRE(matches("--assignment-heuristic=none") == std::vector<size_t>{17, 146});
     // binding q(Y) first lets the assignment compute X; binding b(X) after a(Y)
     // is penalized for Y and Z, so c(Z) is bound before it
-    REQUIRE(matches("--assignment-heuristic=static") == std::vector<size_t>{10, 64});
+    REQUIRE(matches("--assignment-heuristic=penalty") == std::vector<size_t>{10, 64});
+    REQUIRE(matches("--assignment-heuristic=penalty,static") == std::vector<size_t>{10, 64});
     // once a(Y) is bound, b(X) is only penalized for Z, which is not enough to prefer c(Z)
-    REQUIRE(matches("--assignment-heuristic=dynamic") == std::vector<size_t>{10, 146});
+    REQUIRE(matches("--assignment-heuristic=penalty,dynamic") == std::vector<size_t>{10, 146});
+    // q(Y) is rewarded for X; neither a(Y) nor c(Z) alone lets the assignment compute X
+    REQUIRE(matches("--assignment-heuristic=reward") == std::vector<size_t>{10, 146});
+    // once a(Y) is bound, c(Z) is rewarded for X
+    REQUIRE(matches("--assignment-heuristic=reward,dynamic") == std::vector<size_t>{10, 64});
+    // the default
+    REQUIRE(matches("0") == std::vector<size_t>{10, 64});
 }
 
 TEST_CASE_METHOD(Fixture, "profile sort literal", "[cxx][profile]") {

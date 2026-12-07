@@ -177,6 +177,27 @@ class ClingoOptions {
             }
             return true;
         };
+        auto parse_assign = [this](std::string_view str) {
+            auto &assign = solver_opts_.gopts.assign;
+            assign = AssignmentHeuristic{};
+            auto x = split(str, ",");
+            if (x.empty() || x.size() >= 3) {
+                return false;
+            }
+            if (x[0] == "none") {
+                assign.direction = AssignmentDirection::none;
+                return x.size() == 1;
+            }
+            if (x[0] == "penalty") {
+                assign.direction = AssignmentDirection::penalty;
+            } else if (x[0] == "reward") {
+                assign.direction = AssignmentDirection::reward;
+            } else {
+                return false;
+            }
+            assign.dynamic = x.size() >= 2 && x[1] == "dynamic";
+            return x.size() == 1 || assign.dynamic || x[1] == "static";
+        };
         auto parse_convert = [this](std::string_view str) {
             namespace Parse = Potassco::Parse;
             using namespace std::string_view_literals;
@@ -264,14 +285,13 @@ class ClingoOptions {
                                                                           {"all", EstimateSelector::all},
                                                                       })),
              "Use {predicate|all} literals in estimates [predicate]") //
-            ("@1,assignment-heuristic",
-             storeTo(solver_opts_.gopts.assign = AssignmentHeuristic::static_,
-                     values<AssignmentHeuristic>({
-                         {"none", AssignmentHeuristic::none},
-                         {"static", AssignmentHeuristic::static_},
-                         {"dynamic", AssignmentHeuristic::dynamic},
-                     })),
-             "Penalize binding the results of assignments first {none|static|dynamic} [static]") //
+            ("@1,assignment-heuristic", parse(parse_assign),
+             "Order bodies taking assignments into account\n"
+             "      %A: {none|penalty|reward}[,{static|dynamic}] [reward,dynamic]\n"
+             "        penalty: Penalize binding the variables assignments compute\n"
+             "        reward : Reward binding the variables assignments depend on\n"
+             "        static : Ignore the variables bound by already selected literals\n"
+             "        dynamic: Take the variables bound by already selected literals into account") //
             ("show", parse(parse_sigs).arg("<sigs>"),
              "Show comma-separated predicates %A") //
             ("profile", parse(parse_profile).implicit("detailed"),

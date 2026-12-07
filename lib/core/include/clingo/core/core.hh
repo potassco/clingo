@@ -202,16 +202,31 @@ enum class EstimateFunction : uint8_t {
     average, //!< Use the average of the estimates.
 };
 
-//! How to penalize literals that turn assignments into checks when ordering bodies.
-//!
-//! Binding the variable an assignment computes before the variables the
-//! assignment depends on turns it into a check. Such literals are penalized
-//! by the number of variables of the assignment that then have to be bound
-//! otherwise.
-enum class AssignmentHeuristic : uint8_t {
-    none,    //!< Do not penalize literals.
-    static_, //!< Count variables as if no other literal had been selected yet.
-    dynamic, //!< Count variables taking already selected literals into account.
+//! How assignments influence the order of bodies.
+enum class AssignmentDirection : uint8_t {
+    //! Ignore assignments.
+    none,
+    //! Penalize literals binding the variables assignments compute.
+    //!
+    //! Binding the variables an assignment computes before the variables it
+    //! depends on turns the assignment into a check. The score of such a
+    //! literal is multiplied by one plus the number of variables the
+    //! assignment depends on.
+    penalty,
+    //! Reward literals binding the variables assignments depend on.
+    //!
+    //! Binding the variables an assignment depends on lets it compute further
+    //! variables. The score of such a literal, which approximates the cost per
+    //! bound variable, is spread over these variables, too.
+    reward,
+};
+
+//! Configure how assignments influence the order of bodies.
+struct AssignmentHeuristic {
+    //! Whether to penalize or reward literals.
+    AssignmentDirection direction = AssignmentDirection::reward;
+    //! Whether to take the variables bound by already selected literals into account.
+    bool dynamic = true;
 };
 
 //! Selector for which estimates to consider.

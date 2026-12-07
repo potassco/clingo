@@ -57,6 +57,11 @@ class Lit {
     //!
     //! Such literals always have a complete state ready to be output.
     [[nodiscard]] auto single_pass() const -> bool { return do_single_pass(); }
+    //! Returns true if the literal provides at most one assignment for each
+    //! assignment of the variables it depends on.
+    //!
+    //! For example, an equality comparison computing a variable from others.
+    [[nodiscard]] auto functional() const -> bool { return do_functional(); }
     //! Create a matcher for the literal given the already bound variables.
     //!
     //! The type selects whether a recursive literal is matched against the
@@ -106,6 +111,7 @@ class Lit {
     virtual void do_vars(VariableSet &vars, VarSelectMode mode) const = 0;
     [[nodiscard]] virtual auto do_domain() const -> bool = 0;
     [[nodiscard]] virtual auto do_single_pass() const -> bool { return false; }
+    [[nodiscard]] virtual auto do_functional() const -> bool { return false; }
     [[nodiscard]] virtual auto do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type,
                                           std::vector<bool> const &bound)
         -> std::pair<UMatcher, std::optional<size_t>> = 0;
@@ -128,6 +134,7 @@ class LitComparison : public Lit {
     void do_vars(VariableSet &vars, VarSelectMode mode) const override;
     [[nodiscard]] auto do_domain() const -> bool override;
     [[nodiscard]] auto do_single_pass() const -> bool override;
+    [[nodiscard]] auto do_functional() const -> bool override;
     [[nodiscard]] auto do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type,
                                   std::vector<bool> const &bound)
         -> std::pair<UMatcher, std::optional<size_t>> override;
@@ -430,6 +437,7 @@ class LitSimpleAggr : public Lit {
     void do_vars(VariableSet &vars, VarSelectMode mode) const override;
     [[nodiscard]] auto do_domain() const -> bool override;
     [[nodiscard]] auto do_single_pass() const -> bool override;
+    [[nodiscard]] auto do_functional() const -> bool override;
     [[nodiscard]] auto do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type,
                                   std::vector<bool> const &bound)
         -> std::pair<UMatcher, std::optional<size_t>> override;
