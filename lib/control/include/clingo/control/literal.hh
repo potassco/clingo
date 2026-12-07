@@ -15,6 +15,8 @@
 
 #include <clingo/util/algorithm.hh>
 
+#include <stdexcept>
+
 namespace CppClingo::Control {
 
 //! @addtogroup control
@@ -24,19 +26,30 @@ namespace Detail {
 
 //! Translate input literals to their ground representation.
 //!
-//! Assumes that literals have been rewritten.
+//! Assumes that literals have been rewritten. Literals that rewriting removes
+//! are rejected with a logic error.
 template <class F, bool stratify = false> class BuilderLit {
   public:
     //! Construct the translator.
     BuilderLit(BuildContext &ctx, F cb) : cb_{std::move(cb)}, ctx_{&ctx} {}
-    //! Translate Boolean literals.
-    //!
-    //! @note: This should never be called on rewritten programs.
-    void operator()(Input::LitBool const &lit) const { cb_(std::make_unique<Ground::LitBool>(lit.value())); }
+    //! Reject Boolean literals, which rewriting removes.
+    void operator()([[maybe_unused]] Input::LitBool const &lit) const {
+        throw std::logic_error("unexpected Boolean literal");
+    }
     //! Translate comparison literals.
     //!
-    //! This function also handles intervals and external functions.
+    //! Rewriting removes negation and splits comparison chains, so the literal
+    //! has exactly one guard. If the guard is an interval or an external
+    //! function call, the relation is an equality, which binds the left-hand
+    //! side.
     void operator()(Input::LitComparison const &lit) const {
+        if (lit.sign() != Sign::none || lit.rhs().size() != 1) {
+            throw std::logic_error("unexpected comparison");
+        }
+        auto special = Input::is_interval(lit.rhs().front().second) || Input::is_external(lit.rhs().front().second);
+        if (special && lit.rhs().front().first != Relation::equal) {
+            throw std::logic_error("unexpected comparison");
+        }
         if (Input::is_interval(lit.rhs().front().second)) {
             auto lhs = build_term(ctx_->var_map(), lit.lhs());
             auto const &rng = std::get<Input::TermBinary>(lit.rhs().front().second);
@@ -50,6 +63,10 @@ template <class F, bool stratify = false> class BuilderLit {
             }
             auto lhs = build_term(ctx_->var_map(), lit.lhs());
             auto const &rng = std::get<Input::TermFunction>(lit.rhs().front().second);
+            // NOTE: rewriting unpools the arguments of external function calls
+            if (rng.pool().size() != 1) {
+                throw std::logic_error("unexpected pool in external function call");
+            }
             auto args = CppClingo::Util::to_vec(rng.pool().front().elems(), [this](auto const &elem) {
                 return build_term(ctx_->var_map(), std::get<Input::Term>(elem));
             });
@@ -65,6 +82,9 @@ template <class F, bool stratify = false> class BuilderLit {
             auto const &rhs = lit.rhs().front().second;
             auto rel = lit.rhs().front().first;
             add_cmp(lhs, rel, rhs);
+            // NOTE: an equality whose right-hand side can bind variables is added in both
+            // directions; the body order then drops the one that is not needed (see the
+            // equality of Ground::LitComparison)
             if (rel == Relation::equal && Input::is_matchable(rhs) && !Input::is_symbol(rhs)) {
                 add_cmp(rhs, rel, lhs);
             }

@@ -341,10 +341,6 @@ auto LitMatchTheory::do_equal_to(Lit const &other) const -> bool {
     return this == &other;
 }
 
-auto LitMatchTheory::do_compare_to(Lit const &other) const -> std::weak_ordering {
-    return this <=> &other;
-}
-
 // definition of StmTheoryElement
 
 auto StmTheoryElement::do_body() const -> ULitVec const & {
@@ -457,10 +453,6 @@ auto LitBdTheory::do_hash() const -> size_t {
 
 auto LitBdTheory::do_equal_to(Lit const &other) const -> bool {
     return &other == this;
-}
-
-auto LitBdTheory::do_compare_to(Lit const &other) const -> std::weak_ordering {
-    return &other <=> this;
 }
 
 // definition of StmHdTheory

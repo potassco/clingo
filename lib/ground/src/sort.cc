@@ -440,10 +440,6 @@ auto LitSortAggr::do_equal_to(Lit const &other) const -> bool {
     return this == &other;
 }
 
-auto LitSortAggr::do_compare_to(Lit const &other) const -> std::weak_ordering {
-    return this <=> &other;
-}
-
 // definition of LitSortAggr
 
 auto StmSortAggrElem::do_body() const -> ULitVec const & {
@@ -644,10 +640,6 @@ auto LitSortAggrStrat::do_hash() const -> size_t {
 
 auto LitSortAggrStrat::do_equal_to(Lit const &other) const -> bool {
     return this == &other;
-}
-
-auto LitSortAggrStrat::do_compare_to(Lit const &other) const -> std::weak_ordering {
-    return this <=> &other;
 }
 
 } // namespace CppClingo::Ground

@@ -266,7 +266,6 @@ class LitMatchTheory : public Lit, private MatchTheory {
     [[nodiscard]] auto do_copy() const -> ULit override;
     [[nodiscard]] auto do_hash() const -> size_t override;
     [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
-    [[nodiscard]] auto do_compare_to(Lit const &other) const -> std::weak_ordering override;
 
     size_t offset_ = invalid_offset;
 };
@@ -317,7 +316,6 @@ class LitBdTheory : public Lit {
     [[nodiscard]] auto do_copy() const -> ULit override;
     [[nodiscard]] auto do_hash() const -> size_t override;
     [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
-    [[nodiscard]] auto do_compare_to(Lit const &other) const -> std::weak_ordering override;
 
     StateTheory *state_;
     Symbol name_;

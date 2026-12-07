@@ -725,10 +725,6 @@ void StmHeuristic::init_() {
 
         [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override { return this == &other; }
 
-        [[nodiscard]] auto do_compare_to(Lit const &other) const -> std::weak_ordering override {
-            return this <=> &other;
-        }
-
         StmHeuristic *stm_;
     };
     body_.emplace_back(std::make_unique<LitAtom>(*this));
@@ -966,10 +962,6 @@ void StmProject::init_() {
         [[nodiscard]] auto do_hash() const -> size_t override { return std::hash<LitProject const *>{}(this); }
 
         [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override { return this == &other; }
-
-        [[nodiscard]] auto do_compare_to(Lit const &other) const -> std::weak_ordering override {
-            return this <=> &other;
-        }
 
         StmProject *stm_;
     };

@@ -4,8 +4,6 @@
 #include <clingo/util/compiler.hh>
 #include <clingo/util/print.hh>
 
-#include <typeindex>
-
 namespace CppClingo::Ground {
 
 static constexpr double score_fast = -1.0;
@@ -122,14 +120,6 @@ auto LitInterval::do_equal_to(Lit const &other) const -> bool {
     return false;
 }
 
-auto LitInterval::do_compare_to(Lit const &other) const -> std::weak_ordering {
-    auto const *x = dynamic_cast<LitInterval const *>(&other);
-    if (x != nullptr) {
-        return std::tie(*lhs_, *lower_, *upper_) <=> std::tie(*x->lhs_, *x->lower_, *x->upper_);
-    }
-    return std::type_index(typeid(*this)) <=> std::type_index(typeid(other));
-}
-
 // LitComparison
 
 void LitComparison::do_print(std::ostream &out) const {
@@ -191,10 +181,7 @@ auto LitComparison::do_score([[maybe_unused]] std::vector<bool> const &bound, [[
     return score_fast;
 }
 
-auto LitComparison::do_domain_size(EstimateSelector sel) const -> std::optional<double> {
-    if (sel != EstimateSelector::all) {
-        return std::nullopt;
-    }
+auto LitComparison::do_domain_size([[maybe_unused]] EstimateSelector sel) const -> std::optional<double> {
     return std::nullopt;
 }
 
@@ -215,17 +202,6 @@ auto LitComparison::do_equal_to(Lit const &other) const -> bool {
         return std::tie(*lhs_, cmp_, *rhs_) == std::tie(*x->lhs_, x->cmp_, *x->rhs_);
     }
     return false;
-}
-
-auto LitComparison::do_compare_to(Lit const &other) const -> std::weak_ordering {
-    auto const *x = dynamic_cast<LitComparison const *>(&other);
-    if (x != nullptr) {
-        if (cmp_ == Relation::equal && x->cmp_ == Relation::equal && ((*rhs_ < *lhs_) != (*x->rhs_ < *x->lhs_))) {
-            return std::tie(*lhs_, *rhs_) <=> std::tie(*x->rhs_, *x->lhs_);
-        }
-        return std::tie(*lhs_, cmp_, *rhs_) <=> std::tie(*x->lhs_, x->cmp_, *x->rhs_);
-    }
-    return std::type_index(typeid(*this)) <=> std::type_index(typeid(other));
 }
 
 // LitExternal
@@ -292,7 +268,7 @@ auto LitExternal::do_matcher([[maybe_unused]] std::pmr::monotonic_buffer_resourc
     class ExternalMatcher : public Matcher {
       public:
         ExternalMatcher(LitExternal &lit, VariableVec free) : lit_{&lit}, free_{std::move(free)} {
-            syms_.resize(lit_->args_.size());
+            syms_.reserve(lit_->args_.size());
         }
 
       private:
@@ -362,10 +338,6 @@ auto LitExternal::do_hash() const -> size_t {
 
 auto LitExternal::do_equal_to(Lit const &other) const -> bool {
     return this == &other;
-}
-
-auto LitExternal::do_compare_to(Lit const &other) const -> std::weak_ordering {
-    return this <=> &other;
 }
 
 // LitSymbolic
@@ -504,10 +476,6 @@ auto LitSymbolic::do_equal_to(Lit const &other) const -> bool {
     return this == &other;
 }
 
-auto LitSymbolic::do_compare_to(Lit const &other) const -> std::weak_ordering {
-    return this <=> &other;
-}
-
 void LitProject::do_print(std::ostream &out) const {
     out << sign_ << *atom_;
     if (index_ != stratified_index) {
@@ -635,10 +603,6 @@ auto LitProject::do_equal_to(Lit const &other) const -> bool {
     return this == &other;
 }
 
-auto LitProject::do_compare_to(Lit const &other) const -> std::weak_ordering {
-    return this <=> &other;
-}
-
 // definition of LitTuple
 
 namespace {
@@ -734,13 +698,6 @@ auto LitTuple::do_equal_to(Lit const &other) const -> bool {
     return lit != nullptr && vars_ == lit->vars_ && syms_ == lit->syms_;
 }
 
-auto LitTuple::do_compare_to(Lit const &other) const -> std::weak_ordering {
-    if (auto const *x = dynamic_cast<LitTuple const *>(&other); x != nullptr) {
-        return std::tie(vars_, syms_) <=> std::tie(x->vars_, x->syms_);
-    }
-    return std::type_index(typeid(*this)) <=> std::type_index(typeid(other));
-}
-
 // LitCheck
 
 auto LitCheck::do_single_pass() const -> bool {
@@ -773,8 +730,7 @@ auto LitCheck::do_matcher([[maybe_unused]] std::pmr::monotonic_buffer_resource &
 
 auto LitCheck::do_score([[maybe_unused]] std::vector<bool> const &bound, [[maybe_unused]] double estimate) const
     -> double {
-    // we give a high score here because most of these checks will match anyway
-    // their purpose is mostly to set the member storing the evaluation result
+    // NOTE: checks come last because they bind no variables and most of them succeed
     return std::numeric_limits<double>::max();
 }
 
@@ -789,27 +745,6 @@ auto LitCheck::do_hash() const -> size_t {
 
 auto LitCheck::do_equal_to(Lit const &other) const -> bool {
     return this == &other;
-}
-
-auto LitCheck::do_compare_to(Lit const &other) const -> std::weak_ordering {
-    return this <=> &other;
-}
-
-// definition of LitBool
-
-void LitBool::do_print(std::ostream &out) const {
-    out << (value_ ? "#true" : "#false");
-}
-
-auto LitBool::do_copy() const -> ULit {
-    return std::make_unique<LitBool>(value_);
-}
-
-void LitBool::do_vars([[maybe_unused]] VariableSet &vars, [[maybe_unused]] VarSelectMode mode) const {
-}
-
-auto LitBool::do_check([[maybe_unused]] EvalContext const &ctx) -> bool {
-    return value_;
 }
 
 // LitFactCheck
@@ -917,6 +852,9 @@ void LitSimpleAggr::do_vars(VariableSet &vars, VarSelectMode mode) const {
             //       then all of them can be provided.
             VariableSet provide;
             lhs_->vars(provide, true);
+            if (provide.empty()) {
+                lhs_->vars(vars);
+            }
             for (auto const &tuple : tuples_) {
                 for (auto const &term : tuple) {
                     term->vars(vars);
@@ -1035,10 +973,6 @@ auto LitSimpleAggr::do_hash() const -> size_t {
 
 auto LitSimpleAggr::do_equal_to(Lit const &other) const -> bool {
     return this == &other;
-}
-
-auto LitSimpleAggr::do_compare_to(Lit const &other) const -> std::weak_ordering {
-    return this <=> &other;
 }
 
 } // namespace CppClingo::Ground

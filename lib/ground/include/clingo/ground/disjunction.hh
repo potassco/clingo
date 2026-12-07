@@ -289,8 +289,6 @@ class LitDisjunction : public Lit, private MatchDisjunction {
 
     [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
 
-    [[nodiscard]] auto do_compare_to(Lit const &other) const -> std::weak_ordering override;
-
     size_t offset_ = invalid_offset;
 };
 

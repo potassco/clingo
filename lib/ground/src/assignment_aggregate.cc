@@ -555,10 +555,6 @@ auto LitAssignAggr::do_equal_to(Lit const &other) const -> bool {
     return this == &other;
 }
 
-auto LitAssignAggr::do_compare_to(Lit const &other) const -> std::weak_ordering {
-    return this <=> &other;
-}
-
 // definition of LitAssignAggr
 
 auto StmAssignAggrElem::do_body() const -> ULitVec const & {
@@ -758,10 +754,6 @@ auto LitAssignAggrStrat::do_hash() const -> size_t {
 
 auto LitAssignAggrStrat::do_equal_to(Lit const &other) const -> bool {
     return this == &other;
-}
-
-auto LitAssignAggrStrat::do_compare_to(Lit const &other) const -> std::weak_ordering {
-    return this <=> &other;
 }
 
 } // namespace CppClingo::Ground

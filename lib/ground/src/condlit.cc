@@ -5,8 +5,6 @@
 
 #include <clingo/util/print.hh>
 
-#include <typeindex>
-
 namespace CppClingo::Ground {
 
 // StateAtomCondLit
@@ -405,13 +403,6 @@ auto LitCondLit::do_equal_to(Lit const &other) const -> bool {
     return x != nullptr && std::make_tuple(type(), &state()) == std::make_tuple(x->type(), &x->state());
 }
 
-auto LitCondLit::do_compare_to(Lit const &other) const -> std::weak_ordering {
-    if (auto const *x = dynamic_cast<LitCondLit const *>(&other); x != nullptr) {
-        return std::make_tuple(type(), &state()) <=> std::make_tuple(x->type(), &x->state());
-    }
-    return std::type_index(typeid(*this)) <=> std::type_index(typeid(other));
-}
-
 // LitCondLitStrat
 
 namespace {
@@ -550,13 +541,6 @@ auto LitCondLitStrat::do_hash() const -> size_t {
 auto LitCondLitStrat::do_equal_to(Lit const &other) const -> bool {
     auto const *x = dynamic_cast<LitCondLitStrat const *>(&other);
     return x != nullptr && state_ == x->state_;
-}
-
-auto LitCondLitStrat::do_compare_to(Lit const &other) const -> std::weak_ordering {
-    if (auto const *x = dynamic_cast<LitCondLitStrat const *>(&other); x != nullptr) {
-        return state_ <=> x->state_;
-    }
-    return std::type_index(typeid(*this)) <=> std::type_index(typeid(other));
 }
 
 // StmCondLit

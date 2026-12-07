@@ -451,7 +451,6 @@ class LitCondLit : public Lit, private MatchCondLit {
     [[nodiscard]] auto do_copy() const -> ULit override;
     [[nodiscard]] auto do_hash() const -> size_t override;
     [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
-    [[nodiscard]] auto do_compare_to(Lit const &other) const -> std::weak_ordering override;
 
     size_t index_;
     size_t offset_ = 0;
@@ -480,7 +479,6 @@ class LitCondLitStrat : public Lit, private InstanceCallback {
     [[nodiscard]] auto do_copy() const -> ULit override;
     [[nodiscard]] auto do_hash() const -> size_t override;
     [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
-    [[nodiscard]] auto do_compare_to(Lit const &other) const -> std::weak_ordering override;
     [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return node_; }
 
     // cb interface

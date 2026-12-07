@@ -10,12 +10,16 @@
 #include <clingo/ground/script.hh>
 #include <clingo/ground/term.hh>
 
-#include <clingo/util/ordered_map.hh>
-
 #include <algorithm>
+#include <cstddef>
 #include <functional>
+#include <limits>
+#include <memory>
 #include <memory_resource>
+#include <optional>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 namespace CppClingo::Ground {
 
@@ -44,16 +48,22 @@ class Lit {
     //! Get the variables in the predicate.
     void vars(VariableSet &vars, VarSelectMode mode) const { do_vars(vars, mode); }
 
-    //! Returns true if matching literals are always fact.
+    //! Returns true if matching literals are always facts.
     //!
     //! For example, symbolic literals are domain if there are no negative
     //! cycles through them and their (current) base is domain.
     [[nodiscard]] auto domain() const -> bool { return do_domain(); }
     //! Returns true if the literal can be grounded in a single pass.
     //!
-    //! Such literals are always have a complete state ready to be output.
+    //! Such literals always have a complete state ready to be output.
     [[nodiscard]] auto single_pass() const -> bool { return do_single_pass(); }
-    //! Returns true if the base of the literal is complete at the time of grounding.
+    //! Create a matcher for the literal given the already bound variables.
+    //!
+    //! The type selects whether a recursive literal is matched against the
+    //! atoms added in the previous generation, the ones before, or all atoms.
+    //! If a recursive literal is matched against the new atoms, its index is
+    //! returned as well; the statement queues the resulting instantiator
+    //! under this index.
     [[nodiscard]] auto matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type,
                                std::vector<bool> const &bound) -> std::pair<UMatcher, std::optional<size_t>> {
         return do_matcher(mbr, type, bound);
@@ -68,8 +78,8 @@ class Lit {
     }
     //! The size of the literal's domain.
     //!
-    //! This function only returns a value that matche the given selector and
-    //! that have know sizes.
+    //! Returns nullopt if the literal does not match the given selector or
+    //! its size is not known.
     [[nodiscard]] auto domain_size(EstimateSelector sel) const -> std::optional<double> { return do_domain_size(sel); }
 
     //! Output the literal.
@@ -86,8 +96,6 @@ class Lit {
 
     //! Compare two literals.
     friend auto operator==(Lit const &a, Lit const &b) -> bool { return a.do_equal_to(b); }
-    //! Compare two literals.
-    friend auto operator<=>(Lit const &a, Lit const &b) -> std::weak_ordering { return a.do_compare_to(b); }
     //! Print the literal.
     friend auto operator<<(std::ostream &out, Lit const &lit) -> std::ostream & {
         lit.do_print(out);
@@ -108,7 +116,6 @@ class Lit {
     [[nodiscard]] virtual auto do_copy() const -> ULit = 0;
     [[nodiscard]] virtual auto do_hash() const -> size_t = 0;
     [[nodiscard]] virtual auto do_equal_to(Lit const &other) const -> bool = 0;
-    [[nodiscard]] virtual auto do_compare_to(Lit const &other) const -> std::weak_ordering = 0;
 };
 
 //! A literal representing a comparison.
@@ -135,7 +142,6 @@ class LitComparison : public Lit {
 
     [[nodiscard]] auto do_hash() const -> size_t override;
     [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
-    [[nodiscard]] auto do_compare_to(Lit const &other) const -> std::weak_ordering override;
 
     UTerm lhs_;
     UTerm rhs_;
@@ -167,7 +173,6 @@ class LitExternal : public Lit {
 
     [[nodiscard]] auto do_hash() const -> size_t override;
     [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
-    [[nodiscard]] auto do_compare_to(Lit const &other) const -> std::weak_ordering override;
 
     //! Check if the function is callable reporting it once if not.
     [[nodiscard]] auto callable_(EvalContext const &ctx) -> bool;
@@ -206,7 +211,6 @@ class LitInterval : public Lit {
 
     [[nodiscard]] auto do_hash() const -> size_t override;
     [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
-    [[nodiscard]] auto do_compare_to(Lit const &other) const -> std::weak_ordering override;
 
     UTerm lhs_;
     UTerm lower_;
@@ -241,7 +245,6 @@ class LitSymbolic : public Lit {
 
     [[nodiscard]] auto do_hash() const -> size_t override;
     [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
-    [[nodiscard]] auto do_compare_to(Lit const &other) const -> std::weak_ordering override;
 
     AtomBase *base_;
     UTerm atom_;
@@ -288,7 +291,6 @@ class LitProject : public Lit {
 
     [[nodiscard]] auto do_hash() const -> size_t override;
     [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
-    [[nodiscard]] auto do_compare_to(Lit const &other) const -> std::weak_ordering override;
 
     ProjectState *state_;
     UTerm atom_;
@@ -325,13 +327,14 @@ class LitTuple : public Lit {
     [[nodiscard]] auto do_copy() const -> ULit override;
     [[nodiscard]] auto do_hash() const -> size_t override;
     [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
-    [[nodiscard]] auto do_compare_to(Lit const &other) const -> std::weak_ordering override;
 
     VariableVec vars_;
     SymbolVec *syms_;
 };
 
-//! A literal ensuring that a list of terms evaluates.
+//! The base class of literals that only check the current assignment.
+//!
+//! Such literals neither bind variables nor produce output.
 class LitCheck : public Lit {
   private:
     [[nodiscard]] virtual auto do_check(EvalContext const &ctx) -> bool = 0;
@@ -349,27 +352,12 @@ class LitCheck : public Lit {
 
     [[nodiscard]] auto do_hash() const -> size_t override;
     [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
-    [[nodiscard]] auto do_compare_to(Lit const &other) const -> std::weak_ordering override;
-};
-
-//! A literal representing a Boolean.
-class LitBool : public LitCheck {
-  public:
-    //! Construct the literal.
-    explicit LitBool(bool value) : value_{value} {}
-
-  private:
-    [[nodiscard]] auto do_check(EvalContext const &ctx) -> bool override;
-    void do_vars(VariableSet &vars, VarSelectMode mode) const override;
-    void do_print(std::ostream &out) const override;
-    [[nodiscard]] auto do_copy() const -> ULit override;
-
-    bool value_;
 };
 
 //! Simple literal that discards whenever it matches to a fact.
 //!
 //! It is meant to prune rules whose heads have already been derived as facts.
+//! The evaluated head atom is stored in the given target symbol.
 class LitFactCheck : public LitCheck {
   public:
     //! Construct the literal.
@@ -390,9 +378,6 @@ class LitFactCheck : public LitCheck {
 class LitFailCheck : public LitCheck {
   public:
     //! Construct the literal.
-    //!
-    //! Additionally, the first num terms are required to be numbers.
-    //! The result of the evaluation is stored in the optional result vector.
     explicit LitFailCheck(UTermVec terms) : terms_{std::move(terms)} {}
 
   private:
@@ -459,7 +444,6 @@ class LitSimpleAggr : public Lit {
 
     [[nodiscard]] auto do_hash() const -> size_t override;
     [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
-    [[nodiscard]] auto do_compare_to(Lit const &other) const -> std::weak_ordering override;
 
     UTerm lhs_;
     std::vector<UTermVec> tuples_;

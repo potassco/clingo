@@ -354,8 +354,6 @@ class LitBdAggr : public Lit, private MatchBdAggr {
 
     [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
 
-    [[nodiscard]] auto do_compare_to(Lit const &other) const -> std::weak_ordering override;
-
     size_t offset_ = invalid_offset;
     Symbol const *symbol_ = nullptr;
     Sign sign_;
@@ -451,7 +449,6 @@ class LitBdAggrStrat : public Lit {
     [[nodiscard]] auto do_copy() const -> ULit override;
     [[nodiscard]] auto do_hash() const -> size_t override;
     [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
-    [[nodiscard]] auto do_compare_to(Lit const &other) const -> std::weak_ordering override;
 
     StateBdAggr *state_;
     std::vector<StmBdAggrElem> elems_;

@@ -475,8 +475,4 @@ auto LitDisjunction::do_equal_to(Lit const &other) const -> bool {
     return this == &other;
 }
 
-auto LitDisjunction::do_compare_to(Lit const &other) const -> std::weak_ordering {
-    return this <=> &other;
-}
-
 } // namespace CppClingo::Ground
