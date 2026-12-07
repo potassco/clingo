@@ -79,8 +79,8 @@ class RewriteUnpooled {
     //!
     //! Simplification leaves its own result unchanged, so only unpooling
     //! relations and substituting assignments continue the recursion.
-    //! Unpooling relations splits statements into simpler ones, and each
-    //! substitution reduces the number of variables (see substitute).
+    //! Unpooling relations splits statements into simpler ones, and
+    //! substitution removes assignments (see substitute).
     //!
     //! Once nothing changes, bounds are computed if requested, and the
     //! result is normalized again without computing bounds. Bound

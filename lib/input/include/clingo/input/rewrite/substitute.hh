@@ -52,9 +52,10 @@ void collect_ids(Stm const &stm, StringSet &ids);
 //! introduce relations that have to be unpooled, only one round of
 //! substitutions is applied.
 //!
-//! Each substitution reduces the number of variables counted per scope
-//! (global variables plus local variables of each element). Hence,
-//! repeatedly substituting and simplifying terminates.
+//! Only assignments of matchable terms are substituted. Auxiliary variables
+//! introduced by simplifying the result stand for terms that are not
+//! matchable or are kept as checks, so they are only substituted again after
+//! unpooling or simplification changed the literals they occur in.
 auto substitute(RewriteContext &ctx, Stm const &stm) -> Util::ResultState<Stm, TruthValue>;
 
 //! @}
