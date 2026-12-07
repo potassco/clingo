@@ -43,6 +43,7 @@ struct LitInfo {
     size_t clause = invalid_id; //!< associated clause index
     prg_lit_t neg = 0;          //!< associated negative literal
     EQType type = EQType::none; //!< equivalence type of the associated clause
+    bool edges = false;         //!< whether the edges of the associated clause have been recorded
 };
 
 //! Convert a uid to an integer literal.
@@ -275,6 +276,7 @@ class BuilderBase {
             info.clause = invalid_id;
             info.type = EQType::none;
             info.scc = 0;
+            info.edges = false;
         }
         clauses_.clear();
     }
@@ -329,8 +331,14 @@ class BuilderBase {
         if (ins) {
             it.value() = next_lit();
             info(it.value()).clause = std::distance(clauses_.begin(), it);
+        }
+        // NOTE: clauses are shared, so the edges have to be added once a
+        // clause is used where dependencies are recorded, even if it was
+        // created before without recording them
+        if (auto &li = info(it.value()); add_edges && record_ && !li.edges) {
+            li.edges = true;
             for (auto const &lit : it->first.first) {
-                if (add_edges && lit > 0) {
+                if (lit > 0) {
                     add_edge(it.value(), lit);
                 }
             }
