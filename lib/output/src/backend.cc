@@ -489,7 +489,8 @@ template <class Sym> class BuilderMinMax {
     //! The sequences TF, FT, FTF correspond to monotone, antimonotone, and
     //! convex aggregates, respectively.
     //!
-    //! Edges have to be added for all literals in T.
+    //! Edges have to be added for all literals in T. For nonmonotone
+    //! aggregates, they are also added for the literals in F.
     //!
     //! Nonmonotone aggregates are delayed for later translation. Otherwise,
     //! aggregates are translated right away.
@@ -521,24 +522,18 @@ template <class Sym> class BuilderMinMax {
         for (auto const &clit : lits_) {
             bld.mark(clit, EQType::implication);
         }
-        auto get_span = [this](auto it) {
-            return std::span{std::next(lits_.begin(), *it), std::next(lits_.begin(), *(it + 1))};
-        };
         if (ids_.size() <= 2 || (ids_.size() == 3 && !start)) {
             // translate constant, monotone, antimontone, and convex cases
             tr_(bld, lit, start, lits_, ids_, false);
         } else {
             // delay nonmonotone case
-            bool state = start;
-            for (auto it = ids_.begin(), ie = ids_.end(); it + 1 != ie; ++it) {
-                if (state) {
-                    for (auto const &clit : get_span(it)) {
-                        if (clit > 0) {
-                            bld.add_edge(lit, clit);
-                        }
-                    }
+            // NOTE: literals in F that follow a T are only translated with
+            // their own rules if they are in a cycle with the aggregate, which
+            // requires edges for them too (like for nonmonotone sums)
+            for (auto const &clit : lits_) {
+                if (clit > 0) {
+                    bld.add_edge(lit, clit);
                 }
-                state = !state;
             }
             delayed_.emplace_back(lit, start, lits_, ids_);
         }
