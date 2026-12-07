@@ -171,6 +171,22 @@ class BuildContext {
     [[nodiscard]] auto gcomp() const -> Ground::Component & { return *gcomp_; }
     //! Get the current statement body.
     [[nodiscard]] auto body() const -> Ground::ULitVec & { return *body_; }
+    //! Mark the variables of the given term as bound outside of the body.
+    //!
+    //! The atoms of #heuristic and #project directives bind variables that
+    //! their conditions can use.
+    void bind(Ground::Term const &term) { term.vars(bound_); }
+    //! Get the variables bound by the (current) body or outside of it.
+    //!
+    //! Variables of nested literals, like conditional literals or aggregates,
+    //! that occur here are global.
+    [[nodiscard]] auto body_vars() const -> Ground::VariableSet {
+        auto vars = bound_;
+        for (auto const &lit : *body_) {
+            lit->vars(vars, Ground::VarSelectMode::all);
+        }
+        return vars;
+    }
 
     //! Add a new state object for a body aggregate literal.
     template <class T, class... Args> [[nodiscard]] auto state(Args &&...args) -> T & {
@@ -246,6 +262,7 @@ class BuildContext {
     Ground::Component *gcomp_;
     Util::unordered_map<String, size_t> *var_map_;
     Ground::ULitVec *body_;
+    Ground::VariableSet bound_;
     Ground::UStateVec *states_;
     Ground::ScriptCallback *context_;
     ProfileProgram *profile_;

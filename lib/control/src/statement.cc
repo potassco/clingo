@@ -15,10 +15,7 @@ namespace {
 
 void build_sort(BuildContext &ctx, Input::BdLitSort const &lit, Ground::ProfileNodeInternal *node) {
     auto vars_global = Ground::VariableSet{};
-    auto vars_body = Ground::VariableSet{};
-    for (auto const &lit : ctx.body()) {
-        lit->vars(vars_body, Ground::VarSelectMode::all);
-    }
+    auto vars_body = ctx.body_vars();
     auto lhs = build_term(ctx.var_map(), lit.lhs());
 
     auto dom = true;      // all literals in conditions are domain
@@ -197,8 +194,9 @@ class BuilderStm {
 
     void operator()(Input::StmHeuristic const &stm, Ground::ProfileNodeInternal *node) const {
         // NOLINTBEGIN(bugprone-unchecked-optional-access)
-        build_body_(stm.body(), node);
         auto atom = build_term_(stm.atom());
+        ctx_->bind(*atom);
+        build_body_(stm.body(), node);
         auto &base = ctx_->add_base(*signature(stm.atom()));
         auto prio = build_term_(stm.prio());
         auto weight = build_term_(stm.weight());
@@ -235,8 +233,9 @@ class BuilderStm {
     }
 
     void operator()(Input::StmProject const &stm, Ground::ProfileNodeInternal *node) const {
-        build_body_(stm.body(), node);
         auto atom = build_term_(stm.atom());
+        ctx_->bind(*atom);
+        build_body_(stm.body(), node);
         // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
         auto &base = ctx_->add_base(*signature(stm.atom()));
         ctx_->gcomp().add(

@@ -32,11 +32,8 @@ namespace {
 template <bool HasSign>
 auto build_state(BuildContext &ctx, Input::TheoryAtom<HasSign> const &lit, Ground::ProfileNodeInternal *node)
     -> Ground::StateTheory & {
-    auto vars_body = Ground::VariableSet{};
+    auto vars_body = ctx.body_vars();
     auto vars_global = Ground::VariableSet{};
-    for (auto const &lit : ctx.body()) {
-        lit->vars(vars_body, Ground::VarSelectMode::all);
-    }
 
     Ground::ProfileNodeInternal *sub_node = nullptr;
     auto get_node = [&]() -> Ground::ProfileNodeInternal * {

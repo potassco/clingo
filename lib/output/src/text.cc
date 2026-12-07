@@ -334,7 +334,7 @@ class OutputText : public OutputStm, OutputTheory {
         } else {
             body_.buf() << ".\n";
             body_.delay();
-            *out_ << "#edge (" << src << "," << dst << "): ";
+            body_.buf() << "#edge (" << src << "," << dst << "): ";
             body_.prepend();
         }
     }

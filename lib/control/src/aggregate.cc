@@ -14,10 +14,7 @@ namespace CppClingo::Control {
 namespace {
 
 auto init_vars(BuildContext &ctx) {
-    auto vars_body = Ground::VariableSet{};
-    for (auto const &lit : ctx.body()) {
-        lit->vars(vars_body, Ground::VarSelectMode::all);
-    }
+    auto vars_body = ctx.body_vars();
     return vars_body;
 }
 

@@ -961,6 +961,42 @@ TEST_CASE("grounder_text") {
                                   "#edge (3,4): p(3).\n"
                                   "#show.\n");
         }
+        SECTION("edge_delayed") {
+            // the condition is output after the edges that do not depend on
+            // the conditional literal
+            grd.parse(R"(
+                #show.
+                {p(1..2)}.
+                d(1..2).
+                #edge (Z+1,Z) : d(Z), d(X), p(W) : d(W), W < X.)");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "{ p(1) }.\n"
+                                  "{ p(2) }.\n"
+                                  "d(1).\n"
+                                  "d(2).\n"
+                                  "#edge (2,1).\n"
+                                  "#edge (3,2).\n"
+                                  "#edge (2,1): #false: not p(1).\n"
+                                  "#edge (3,2): #false: not p(1).\n"
+                                  "#show.\n");
+        }
+        SECTION("directive_atom_binds") {
+            // the atoms of heuristic and project directives bind variables
+            // that conditional literals in their conditions use
+            grd.parse(R"(
+                #show.
+                {p(1..2)}.
+                #heuristic p(X): p(Y) : Y < X, p(Y). [X,level]
+                #project p(X): #count { Y : p(Y), Y < X } = 0.)");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "{ p(1) }.\n"
+                                  "{ p(2) }.\n"
+                                  "#heuristic p(1). [1,level]\n"
+                                  "#heuristic p(2): #false: p(1), not p(1). [2,level]\n"
+                                  "#project p(1).\n"
+                                  "#project p(2): #sum+ { 1,1: p(1) } = 0.\n"
+                                  "#show.\n");
+        }
         SECTION("external") {
             grd.parse(R"(#show.
                          {a(1..2)}.

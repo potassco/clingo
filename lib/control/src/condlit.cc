@@ -32,10 +32,7 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitDisjunction const &lit, Ground:
         throw ground_error();
     }
 
-    auto vars_body = Ground::VariableSet{};
-    for (auto const &lit : ctx.body()) {
-        lit->vars(vars_body, Ground::VarSelectMode::all);
-    }
+    auto vars_body = ctx.body_vars();
 
     auto vars_global = Ground::VariableSet{};
 
@@ -222,10 +219,7 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitConjunction const &lit, Ground:
         }
     }
 
-    auto vars_body = Ground::VariableSet{};
-    for (auto const &lit : ctx.body()) {
-        lit->vars(vars_body, Ground::VarSelectMode::all);
-    }
+    auto vars_body = ctx.body_vars();
 
     // initialize base
     auto vars_local = Ground::VariableVec{};
