@@ -321,7 +321,11 @@ class ResultAsTerm {
     Term const *term_;
 };
 
-//! Convert results for terms of form V and -V where V is a variable to linear results.
+//! Convert results for terms of form V, -V, --V, ... where V is a variable to
+//! linear results.
+//!
+//! The terms are operands of arithmetic operations, which are only defined
+//! for numbers, and for numbers --V is V.
 //!
 //! The given term is the original term used for unchanged results.
 [[nodiscard]] auto var_to_linear(Term const &term, TermResult res) -> TermResult {
@@ -331,14 +335,18 @@ class ResultAsTerm {
     } else if (!std::holds_alternative<TermResultUnchanged>(res)) {
         return res;
     }
-    if (is_variable(*cur)) {
-        return TermResultLinear{*cur, Number(1), Number(0)};
+    auto m = Number(1);
+    while (true) {
+        if (is_variable(*cur)) {
+            return TermResultLinear{*cur, std::move(m), Number(0)};
+        }
+        auto const *unary = std::get_if<TermUnary>(cur);
+        if (unary == nullptr || unary->op() != UnaryOperator::minus) {
+            return res;
+        }
+        m = -std::move(m);
+        cur = &unary->rhs().get();
     }
-    if (auto const *unary = std::get_if<TermUnary>(cur);
-        unary != nullptr && unary->op() == UnaryOperator::minus && is_variable(*unary->rhs())) {
-        return TermResultLinear{unary->rhs(), Number(-1), Number(0)};
-    }
-    return res;
 }
 
 //! Result indicating a changed tuple.

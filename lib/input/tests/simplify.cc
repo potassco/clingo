@@ -125,6 +125,10 @@ TEST_CASE("simplify_binary") {
     REQUIRE(simplify_term("X") == "<unchanged>, U");
     // variable to linear
     REQUIRE(simplify_term("X+0") == "1*X+0, U");
+    // operands of arithmetic operations are numbers, so --X is X
+    REQUIRE(simplify_term("2*(-X)") == "-2*X+0, U");
+    REQUIRE(simplify_term("2*(-(-X))") == "2*X+0, U");
+    REQUIRE(simplify_term("-(-(-X))+1") == "-1*X+1, U");
     // linear + constant
     REQUIRE(simplify_term("(2*X+3)+2") == "2*X+5, U");
     REQUIRE(simplify_term("(2*X+3)-2") == "2*X+1, U");

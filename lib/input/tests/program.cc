@@ -415,6 +415,10 @@ TEST_CASE("rewrite_substitute") {
             SV{"#program base.", " :- p(1,Y,Z,W); __A_0=@g(Z*W); Y<__A_0."});
     REQUIRE(rewrite_program({"h(X) :- p(@g(X+1)); q(X)."}) ==
             SV{"#program base.", "h(X) :- p(__A_0); q(X); __A_0=@g(1*X+1)."});
+    // substituted terms of form --K are linear in arithmetic operations
+    REQUIRE(rewrite_program({"x :- c(K); q(W+W): d(W), -(-K)=W."}) ==
+            SV{"#program base.", "x :- c(K); q(2*K+0): d(-(-K))."});
+    REQUIRE(rewrite_program({"p(X) :- d(2*(-(-X)))."}) == SV{"#program base.", "p(X) :- d(2*X+0)."});
 }
 
 } // namespace CppClingo::Input::Test
