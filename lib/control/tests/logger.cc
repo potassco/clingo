@@ -102,6 +102,15 @@ TEST_CASE("logger_test") {
         REQUIRE(msgs == V{"<string>:1:33-38: info: function not found `@g/1`",
                           "<string>:1:51-53: info: function not found `@f/0`"});
         REQUIRE(buf.view().starts_with("p(1).\np(2).\nq(1).\nq(2).\n#show"));
+        // an argument failing to evaluate after a successful call yields no matches
+        msgs.clear();
+        auto buf_fail = Util::OutputBuffer{};
+        auto out_fail = Output::make_text_output(buf_fail);
+        Control::Grounder grd_fail{log, *store, opts, gopts, *out_fail};
+        grd_fail.parse("d(1). d(a). q(Y) :- d(X), Y=@f(X+1).");
+        REQUIRE(grd_fail.ground(params, &cb) == GroundResult::ok);
+        REQUIRE(msgs == V{"<string>:1:32-33: info: number expected (got a)"});
+        REQUIRE(buf_fail.view().starts_with("d(1).\nd(a).\nq(2).\n#show"));
     }
     SECTION("aggregate") {
         // head

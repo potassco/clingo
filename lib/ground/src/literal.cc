@@ -300,8 +300,9 @@ auto LitExternal::do_matcher([[maybe_unused]] std::pmr::monotonic_buffer_resourc
         void do_match(EvalContext const &ctx) override {
             syms_.clear();
             matches_.clear();
+            // NOTE: the early returns below must not leave the iterator pointing into the previous matches
+            cur_ = matches_.begin();
             if (!lit_->callable_(ctx)) {
-                cur_ = matches_.begin();
                 return;
             }
             for (auto const &arg : lit_->args_) {
