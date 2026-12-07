@@ -130,7 +130,7 @@ class StmRule : public Stm {
     RuleType type_;
 };
 
-//! A statement capturing normal rules and integrity constraints.
+//! A statement capturing external directives.
 class StmExternal : public Stm {
   public:
     //! Construct the statement.
@@ -160,14 +160,12 @@ class StmExternal : public Stm {
 
     Location loc_;
     UTerm type_;
-    //! The head of the rule.
-    //!
-    //! Note that this unique pointer is zero in case of constraints.
+    //! The external atom.
     UTerm atom_;
     AtomBase *base_;
     //! A list of indices.
     //!
-    //! Recursive body literals that unify with the rule head have matching indices.
+    //! Recursive body literals that unify with the external atom have matching indices.
     //! This allows for updating the indices of these literals while grounding.
     std::vector<size_t> indices_;
     ULitVec body_;
@@ -251,7 +249,7 @@ class StmHeuristic : public Stm {
     HeuristicType res_type_ = HeuristicType::level;
 };
 
-//! A statement edge directives.
+//! A statement capturing edge directives.
 class StmEdge : public Stm {
   public:
     //! Construct the statement.

@@ -38,7 +38,6 @@ class AssignmentAnalyzer {
             auto &var = vars_[trail_[cur]];
             std::erase_if(var.nodes, [&, this](auto node_idx) {
                 auto &node = nodes_[node_idx];
-                auto dep = node.dep;
                 if (auto var_idx = update_(node)) {
                     assert(trail_[cur] != *var_idx);
                     vars_[*var_idx].nodes.emplace_back(node_idx);
@@ -116,6 +115,64 @@ void output_condition(EvalContext const &ctx, ULitVec const &body, Location cons
             << "condition is not a fact:\n  the condition of the " << name << " directive is treated as true";
     }
 }
+
+//! Check whether the symbol is the positive constant with the given name.
+auto is_constant(Symbol const &sym, std::string_view name) -> bool {
+    return sym.type() == SymbolType::function && sym.args().empty() && !sym.has_classical_sign() && sym.name() == name;
+}
+
+//! A literal binding the variables of a directive's atom to the atoms in its domain.
+//!
+//! The literal only binds variables and outputs nothing.
+class LitDirectiveAtom : public Lit {
+  public:
+    LitDirectiveAtom(Term const &atom, AtomBase &base, size_t &offset) : atom_{&atom}, base_{&base}, offset_{&offset} {}
+
+  private:
+    void do_print(std::ostream &out) const override { out << *atom_; }
+
+    [[nodiscard]] auto do_output([[maybe_unused]] EvalContext const &ctx, [[maybe_unused]] OutputLit &out) const
+        -> bool override {
+        return false;
+    }
+
+    [[nodiscard]] auto do_copy() const -> ULit override {
+        return std::make_unique<LitDirectiveAtom>(*atom_, *base_, *offset_);
+    }
+
+    [[nodiscard]] auto do_domain() const -> bool override { return true; }
+
+    [[nodiscard]] auto do_single_pass() const -> bool override { return true; }
+
+    void do_vars(VariableSet &vars, VarSelectMode mode) const override {
+        if (mode != VarSelectMode::depend) {
+            atom_->vars(vars);
+        }
+    }
+
+    [[nodiscard]] auto do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type,
+                                  std::vector<bool> const &bound)
+        -> std::pair<UMatcher, std::optional<size_t>> override {
+        return {make_atom_matcher(mbr, bound, *base_, *atom_, type, *offset_), std::nullopt};
+    }
+
+    [[nodiscard]] auto do_score(std::vector<bool> const &bound, [[maybe_unused]] double estimate) const
+        -> double override {
+        return atom_->score(static_cast<double>(base_->size()), bound);
+    }
+
+    [[nodiscard]] auto do_domain_size([[maybe_unused]] EstimateSelector sel) const -> std::optional<double> override {
+        return static_cast<double>(base_->size());
+    }
+
+    [[nodiscard]] auto do_hash() const -> size_t override { return std::hash<LitDirectiveAtom const *>{}(this); }
+
+    [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override { return this == &other; }
+
+    Term const *atom_;
+    AtomBase *base_;
+    size_t *offset_;
+};
 
 } // namespace
 
@@ -222,7 +279,9 @@ auto Linearizer::order_(InstanceCallback &cb, std::vector<MatcherType> const &to
     auto analyzer = AssignmentAnalyzer{var_map_.size()};
     for (size_t k = 0, n = lits.size(); k < n; ++k) {
         auto const &[cur, dep, prv] = lit_map_[k];
-        if (!dep.empty()) {
+        // literals that provide no variables, like comparisons, cannot be used
+        // to propagate in the swapped direction
+        if (!dep.empty() && !prv.empty()) {
             // Note: variables are deliberately swapped, see (*)
             analyzer.add(prv, dep);
         }
@@ -242,7 +301,7 @@ auto Linearizer::order_(InstanceCallback &cb, std::vector<MatcherType> const &to
             if (fun_ == EstimateFunction::maximum) {
                 estimate = std::max(estimate, *size);
             } else if (fun_ == EstimateFunction::minimum) {
-                estimate = std::min(estimate, *size);
+                estimate = num_selected == 1 ? *size : std::min(estimate, *size);
             } else if (fun_ == EstimateFunction::average) {
                 estimate += *size;
             }
@@ -403,21 +462,20 @@ void StmExternal::init_() {
                 return false;
             }
             if (stm_->type_) {
-                if (auto type = stm_->type_->eval(ctx); type && type->type() == SymbolType::function &&
-                                                        type->args().empty() && !type->has_classical_sign()) {
-                    if (type->name() == "true") {
-                        stm_->res_type_ = ExternalType::true_;
-                    } else if (type->name() == "false") {
-                        stm_->res_type_ = ExternalType::false_;
-                    } else if (type->name() == "free") {
-                        stm_->res_type_ = ExternalType::free;
-                    } else if (type->name() == "release") {
-                        stm_->res_type_ = ExternalType::release;
-                    } else {
-                        return expect(ctx, stm_->type_->loc(), logged_, "unexpected external type (got ", *type, ")");
-                    }
-                } else {
+                auto type = stm_->type_->eval(ctx);
+                if (!type) {
                     return false;
+                }
+                if (is_constant(*type, "true")) {
+                    stm_->res_type_ = ExternalType::true_;
+                } else if (is_constant(*type, "false")) {
+                    stm_->res_type_ = ExternalType::false_;
+                } else if (is_constant(*type, "free")) {
+                    stm_->res_type_ = ExternalType::free;
+                } else if (is_constant(*type, "release")) {
+                    stm_->res_type_ = ExternalType::release;
+                } else {
+                    return expect(ctx, stm_->type_->loc(), logged_, "unexpected external type (got ", *type, ")");
                 }
             } else {
                 stm_->res_type_ = ExternalType::false_;
@@ -612,7 +670,7 @@ void StmWeakConstraint::do_propagate([[maybe_unused]] SymbolStore &store, [[mayb
                                      [[maybe_unused]] Queue &queue) {
 }
 
-// definitition of StmHeuristic
+// definition of StmHeuristic
 
 void StmHeuristic::init_() {
     class LitHeuristicCheck : public LitCheck {
@@ -637,25 +695,24 @@ void StmHeuristic::init_() {
                     return false;
                 }
             }
-            if (auto type = stm_->type_->eval(ctx);
-                type && type->type() == SymbolType::function && type->args().empty() && !type->has_classical_sign()) {
-                if (type->name() == "factor") {
-                    stm_->res_type_ = HeuristicType::factor;
-                } else if (type->name() == "false") {
-                    stm_->res_type_ = HeuristicType::false_;
-                } else if (type->name() == "init") {
-                    stm_->res_type_ = HeuristicType::init;
-                } else if (type->name() == "level") {
-                    stm_->res_type_ = HeuristicType::level;
-                } else if (type->name() == "sign") {
-                    stm_->res_type_ = HeuristicType::sign;
-                } else if (type->name() == "true") {
-                    stm_->res_type_ = HeuristicType::true_;
-                } else {
-                    return expect(ctx, stm_->type_->loc(), logged_, "unexpected heuristic modifier (got ", *type, ")");
-                }
-            } else {
+            auto type = stm_->type_->eval(ctx);
+            if (!type) {
                 return false;
+            }
+            if (is_constant(*type, "factor")) {
+                stm_->res_type_ = HeuristicType::factor;
+            } else if (is_constant(*type, "false")) {
+                stm_->res_type_ = HeuristicType::false_;
+            } else if (is_constant(*type, "init")) {
+                stm_->res_type_ = HeuristicType::init;
+            } else if (is_constant(*type, "level")) {
+                stm_->res_type_ = HeuristicType::level;
+            } else if (is_constant(*type, "sign")) {
+                stm_->res_type_ = HeuristicType::sign;
+            } else if (is_constant(*type, "true")) {
+                stm_->res_type_ = HeuristicType::true_;
+            } else {
+                return expect(ctx, stm_->type_->loc(), logged_, "unexpected heuristic modifier (got ", *type, ")");
             }
             return true;
         }
@@ -671,7 +728,7 @@ void StmHeuristic::init_() {
         void do_print(std::ostream &out) const override {
             out << "#check(" << *stm_->weight_;
             if (stm_->prio_) {
-                out << "," << *stm_->prio_;
+                out << "@" << *stm_->prio_;
             }
             out << "," << *stm_->type_ << ")";
         }
@@ -681,53 +738,7 @@ void StmHeuristic::init_() {
         bool logged_ = false;
     };
 
-    class LitAtom : public Lit {
-      public:
-        explicit LitAtom(StmHeuristic &stm) : stm_{&stm} {}
-
-      private:
-        void do_print(std::ostream &out) const override { out << *stm_->atom_; }
-
-        [[nodiscard]] auto do_output([[maybe_unused]] EvalContext const &ctx, [[maybe_unused]] OutputLit &out) const
-            -> bool override {
-            return false;
-        }
-
-        [[nodiscard]] auto do_copy() const -> ULit override { return std::make_unique<LitAtom>(*stm_); }
-
-        [[nodiscard]] auto do_domain() const -> bool override { return true; }
-
-        [[nodiscard]] auto do_single_pass() const -> bool override { return true; }
-
-        void do_vars(VariableSet &vars, VarSelectMode mode) const override {
-            if (mode != VarSelectMode::depend) {
-                stm_->atom_->vars(vars);
-            }
-        }
-
-        [[nodiscard]] auto do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type,
-                                      std::vector<bool> const &bound)
-            -> std::pair<UMatcher, std::optional<size_t>> override {
-            return {make_atom_matcher(mbr, bound, *stm_->base_, *stm_->atom_, type, stm_->offset_), std::nullopt};
-        }
-
-        [[nodiscard]] auto do_score(std::vector<bool> const &bound, [[maybe_unused]] double estimate) const
-            -> double override {
-            return stm_->atom_->score(static_cast<double>(stm_->base_->size()), bound);
-        }
-
-        [[nodiscard]] auto do_domain_size([[maybe_unused]] EstimateSelector sel) const
-            -> std::optional<double> override {
-            return static_cast<double>(stm_->base_->size());
-        }
-
-        [[nodiscard]] auto do_hash() const -> size_t override { return std::hash<LitAtom const *>{}(this); }
-
-        [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override { return this == &other; }
-
-        StmHeuristic *stm_;
-    };
-    body_.emplace_back(std::make_unique<LitAtom>(*this));
+    body_.emplace_back(std::make_unique<LitDirectiveAtom>(*atom_, *base_, offset_));
     body_.emplace_back(std::make_unique<LitHeuristicCheck>(*this));
 }
 
@@ -777,7 +788,7 @@ void StmHeuristic::do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_unu
                                 [[maybe_unused]] Queue &queue) {
 }
 
-// definitition of StmEdge
+// definition of StmEdge
 
 void StmEdge::init_() {
     class LitEdgeCheck : public LitCheck {
@@ -852,7 +863,7 @@ void StmEdge::do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_unused]]
                            [[maybe_unused]] Queue &queue) {
 }
 
-// definitition of StmShow
+// definition of StmShow
 
 void StmShow::init_() {
     class LitShowCheck : public LitCheck {
@@ -916,56 +927,10 @@ void StmShow::do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_unused]]
                            [[maybe_unused]] Queue &queue) {
 }
 
-// definitition of StmProject
+// definition of StmProject
 
 void StmProject::init_() {
-    class LitProject : public Lit {
-      public:
-        explicit LitProject(StmProject &stm) : stm_{&stm} {}
-
-      private:
-        void do_print(std::ostream &out) const override { out << *stm_->atom_; }
-
-        [[nodiscard]] auto do_output([[maybe_unused]] EvalContext const &ctx, [[maybe_unused]] OutputLit &out) const
-            -> bool override {
-            return false;
-        }
-
-        [[nodiscard]] auto do_copy() const -> ULit override { return std::make_unique<LitProject>(*stm_); }
-
-        [[nodiscard]] auto do_domain() const -> bool override { return true; }
-
-        [[nodiscard]] auto do_single_pass() const -> bool override { return true; }
-
-        void do_vars(VariableSet &vars, VarSelectMode mode) const override {
-            if (mode != VarSelectMode::depend) {
-                stm_->atom_->vars(vars);
-            }
-        }
-
-        [[nodiscard]] auto do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type,
-                                      std::vector<bool> const &bound)
-            -> std::pair<UMatcher, std::optional<size_t>> override {
-            return {make_atom_matcher(mbr, bound, *stm_->base_, *stm_->atom_, type, stm_->offset_), std::nullopt};
-        }
-
-        [[nodiscard]] auto do_score(std::vector<bool> const &bound, [[maybe_unused]] double estimate) const
-            -> double override {
-            return stm_->atom_->score(static_cast<double>(stm_->base_->size()), bound);
-        }
-
-        [[nodiscard]] auto do_domain_size([[maybe_unused]] EstimateSelector sel) const
-            -> std::optional<double> override {
-            return static_cast<double>(stm_->base_->size());
-        }
-
-        [[nodiscard]] auto do_hash() const -> size_t override { return std::hash<LitProject const *>{}(this); }
-
-        [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override { return this == &other; }
-
-        StmProject *stm_;
-    };
-    body_.emplace_back(std::make_unique<LitProject>(*this));
+    body_.emplace_back(std::make_unique<LitDirectiveAtom>(*atom_, *base_, offset_));
 }
 
 void StmProject::do_print(std::ostream &out) const {

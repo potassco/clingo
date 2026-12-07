@@ -136,7 +136,17 @@ TEST_CASE("logger_test") {
                 V{"<string>:1:25-28: info: number expected (got foo)"});
         REQUIRE(ground("p(1). #heuristic p(X). [1@bar,true]") ==
                 V{"<string>:1:27-30: info: number expected (got bar)"});
+        REQUIRE(ground("p(1). #heuristic p(X). [1,f(x)]") ==
+                V{"<string>:1:27-31: info: unexpected heuristic modifier (got f(x))"});
+        REQUIRE(ground("p(1). #heuristic p(X). [1,-level]") ==
+                V{"<string>:1:27-33: info: unexpected heuristic modifier (got -level)"});
+        REQUIRE(ground("p(1). #heuristic p(X). [1,2]") ==
+                V{"<string>:1:27-28: info: unexpected heuristic modifier (got 2)"});
         REQUIRE(ground("#external a. [snarf]") == V{"<string>:1:15-20: info: unexpected external type (got snarf)"});
+        REQUIRE(ground("#external a. [1]") == V{"<string>:1:15-16: info: unexpected external type (got 1)"});
+        REQUIRE(ground("#external a. [-true]") == V{"<string>:1:15-20: info: unexpected external type (got -true)"});
+        REQUIRE(ground("#external a. [\"true\"]") ==
+                V{"<string>:1:15-21: info: unexpected external type (got \"true\")"});
         REQUIRE(ground("p(a). #minimize { X: p(X) }.") == V{"<string>:1:19-20: info: number expected (got a)"});
         REQUIRE(ground("p(a). #minimize { 1@X: p(X) }.") == V{"<string>:1:21-22: info: number expected (got a)"});
     }
