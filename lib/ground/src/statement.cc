@@ -281,7 +281,7 @@ auto Linearizer::order_(InstanceCallback &cb, std::vector<MatcherType> const &to
         auto const &[cur, dep, prv] = lit_map_[k];
         // literals that provide no variables, like comparisons, cannot be used
         // to propagate in the swapped direction
-        if (!dep.empty() && !prv.empty()) {
+        if (assign_ != AssignmentHeuristic::none && !dep.empty() && !prv.empty()) {
             // Note: variables are deliberately swapped, see (*)
             analyzer.add(prv, dep);
         }
@@ -357,6 +357,10 @@ auto Linearizer::order_(InstanceCallback &cb, std::vector<MatcherType> const &to
         }
         auto const &[cur, dep, prv] = lit_map_[i];
         inst.add(std::move(matcher), make_depend(dep, prv));
+        if (assign_ == AssignmentHeuristic::dynamic) {
+            // the provided variables stay bound for the remaining choices
+            std::ignore = analyzer.propagate(prv);
+        }
         for (auto var : prv) {
             if (bound[var]) {
                 continue;

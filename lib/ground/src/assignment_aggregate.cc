@@ -698,7 +698,7 @@ auto LitAssignAggrStrat::do_single_pass() const -> bool {
 auto LitAssignAggrStrat::do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type,
                                     std::vector<bool> const &bound) -> std::pair<UMatcher, std::optional<size_t>> {
     offset_ = invalid_offset;
-    auto lin = Linearizer{mbr, EstimateFunction::average, EstimateSelector::pred};
+    auto lin = Linearizer{mbr, EstimateFunction::average, EstimateSelector::pred, AssignmentHeuristic::static_};
     auto queue = Queue{};
     lin.start(queue);
     for (auto &elem : elems_) {

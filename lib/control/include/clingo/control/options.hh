@@ -30,6 +30,8 @@ struct GroundOptions {
     EstimateFunction fun = EstimateFunction::average;
     //! Selector to choose what kind of literals to use for recursive domains.
     EstimateSelector sel = EstimateSelector::pred;
+    //! How to penalize literals that turn assignments into checks.
+    AssignmentHeuristic assign = AssignmentHeuristic::static_;
 };
 
 //! Stop condition for incremental mode.

@@ -209,7 +209,7 @@ void StateTheory::output(Logger &log, SymbolStore &store, OutputStm &out) {
         CLINGO_REPORT(log, debug) << "      " << *stm;
     }
     auto ass = Assignment{};
-    auto lin = Linearizer{*mbr_, EstimateFunction::average, EstimateSelector::pred};
+    auto lin = Linearizer{*mbr_, EstimateFunction::average, EstimateSelector::pred, AssignmentHeuristic::static_};
     auto queue = Queue{};
     lin.start(queue);
     for (auto &elem : elems_) {

@@ -264,6 +264,14 @@ class ClingoOptions {
                                                                           {"all", EstimateSelector::all},
                                                                       })),
              "Use {predicate|all} literals in estimates [predicate]") //
+            ("@1,assignment-heuristic",
+             storeTo(solver_opts_.gopts.assign = AssignmentHeuristic::static_,
+                     values<AssignmentHeuristic>({
+                         {"none", AssignmentHeuristic::none},
+                         {"static", AssignmentHeuristic::static_},
+                         {"dynamic", AssignmentHeuristic::dynamic},
+                     })),
+             "Penalize binding the results of assignments first {none|static|dynamic} [static]") //
             ("show", parse(parse_sigs).arg("<sigs>"),
              "Show comma-separated predicates %A") //
             ("profile", parse(parse_profile).implicit("detailed"),

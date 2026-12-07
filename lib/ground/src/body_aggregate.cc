@@ -795,7 +795,7 @@ auto LitBdAggrStrat::do_single_pass() const -> bool {
 auto LitBdAggrStrat::do_matcher(std::pmr::monotonic_buffer_resource &mbr, [[maybe_unused]] MatcherType type,
                                 [[maybe_unused]] std::vector<bool> const &bound)
     -> std::pair<UMatcher, std::optional<size_t>> {
-    auto lin = Linearizer{mbr, EstimateFunction::average, EstimateSelector::pred};
+    auto lin = Linearizer{mbr, EstimateFunction::average, EstimateSelector::pred, AssignmentHeuristic::static_};
     auto queue = Queue{};
     lin.start(queue);
     for (auto &elem : elems_) {

@@ -202,6 +202,18 @@ enum class EstimateFunction : uint8_t {
     average, //!< Use the average of the estimates.
 };
 
+//! How to penalize literals that turn assignments into checks when ordering bodies.
+//!
+//! Binding the variable an assignment computes before the variables the
+//! assignment depends on turns it into a check. Such literals are penalized
+//! by the number of variables of the assignment that then have to be bound
+//! otherwise.
+enum class AssignmentHeuristic : uint8_t {
+    none,    //!< Do not penalize literals.
+    static_, //!< Count variables as if no other literal had been selected yet.
+    dynamic, //!< Count variables taking already selected literals into account.
+};
+
 //! Selector for which estimates to consider.
 enum class EstimateSelector : uint8_t {
     pred, //!< Only consider predicates.

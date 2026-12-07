@@ -54,8 +54,9 @@ using UStmVec = std::vector<UStm>;
 class Linearizer {
   public:
     //! Construct the linearizer.
-    Linearizer(std::pmr::monotonic_buffer_resource &mbr, EstimateFunction fun, EstimateSelector sel)
-        : mbr_{&mbr}, fun_{fun}, sel_{sel} {}
+    Linearizer(std::pmr::monotonic_buffer_resource &mbr, EstimateFunction fun, EstimateSelector sel,
+               AssignmentHeuristic assign)
+        : mbr_{&mbr}, fun_{fun}, sel_{sel}, assign_{assign} {}
     //! Indicate that a new domain is being prepared.
     void start(Queue &queue);
     //! Prepare a statement for grounding.
@@ -79,6 +80,7 @@ class Linearizer {
     std::vector<std::vector<size_t>> var_map_;
     EstimateFunction fun_;
     EstimateSelector sel_;
+    AssignmentHeuristic assign_;
 };
 
 //! Enumeration of available rule types.

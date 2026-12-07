@@ -2,6 +2,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <vector>
+
 namespace Clingo::Test {
 
 namespace {
@@ -64,6 +66,33 @@ TEST_CASE_METHOD(Fixture, "profile", "[cxx][profile]") {
     REQUIRE(leaf.matches >= 570);
     REQUIRE(leaf.time_instantiate >= 0);
     REQUIRE(leaf.time_propagate >= 0);
+}
+
+TEST_CASE("profile assignment order", "[cxx][profile]") {
+    // binding the result of an assignment first turns it into a check
+    auto matches = [](char const *mode) {
+        auto lib = Library{};
+        auto ctl = Control{lib, {"--profile", mode}};
+        ctl.parse_string("p(1..3). q(1..4). s(X,Y) :- p(X), q(Y), X = Y*Y.\n"
+                         "a(1..2). b(1..5). c(1..12). t(X,Y,Z) :- a(Y), b(X), c(Z), X = Y*Z.");
+        ctl.ground();
+        auto res = std::vector<size_t>{};
+        for (auto const &node : ctl.profile()) {
+            if (auto const *rule = std::get_if<ProfileNodeInternal>(&node);
+                rule != nullptr && (rule->key.starts_with("s(") || rule->key.starts_with("t("))) {
+                REQUIRE(std::holds_alternative<ProfileNodeLeaf>(rule->children.front()));
+                res.emplace_back(std::get<ProfileNodeLeaf>(rule->children.front()).matches);
+            }
+        }
+        return res;
+    };
+    // without the heuristic, p(X) and b(X) are bound first because their domains are smaller
+    REQUIRE(matches("--assignment-heuristic=none") == std::vector<size_t>{17, 146});
+    // binding q(Y) first lets the assignment compute X; binding b(X) after a(Y)
+    // is penalized for Y and Z, so c(Z) is bound before it
+    REQUIRE(matches("--assignment-heuristic=static") == std::vector<size_t>{10, 64});
+    // once a(Y) is bound, b(X) is only penalized for Z, which is not enough to prefer c(Z)
+    REQUIRE(matches("--assignment-heuristic=dynamic") == std::vector<size_t>{10, 146});
 }
 
 TEST_CASE_METHOD(Fixture, "profile sort literal", "[cxx][profile]") {

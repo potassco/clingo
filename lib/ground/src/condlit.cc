@@ -489,7 +489,7 @@ auto LitCondLitStrat::do_single_pass() const -> bool {
 auto LitCondLitStrat::do_matcher(std::pmr::monotonic_buffer_resource &mbr, [[maybe_unused]] MatcherType type,
                                  [[maybe_unused]] std::vector<bool> const &bound)
     -> std::pair<UMatcher, std::optional<size_t>> {
-    auto lin = Linearizer{mbr, EstimateFunction::average, EstimateSelector::pred};
+    auto lin = Linearizer{mbr, EstimateFunction::average, EstimateSelector::pred, AssignmentHeuristic::static_};
     auto queue = Queue{};
     lin.start(queue);
     lin.prepare(static_cast<InstanceCallback &>(*this), premise_, state_->vars(true));
