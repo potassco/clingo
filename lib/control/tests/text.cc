@@ -390,6 +390,40 @@ TEST_CASE("grounder_text") {
                                   "c.\n"
                                   "#show.\n");
         }
+        SECTION("bd_aggr_no_cond") {
+            // aggregates whose elements have no conditions are evaluated
+            // directly: sums ignore duplicate tuples and non-numeric weights,
+            // sum+ ignores negative weights, and elements with undefined
+            // weights are dropped
+            grd.parse(R"(
+                #show.
+                d(1..3). d(a).
+                s1(X) :- d(X), X < #sum { 1,a; 2,b; X,c }.
+                s2(X) :- d(X), #sum+ { -X,a; X,b; 1,c } = 3.
+                s3(X) :- d(X), #count { a; b; X } >= 3.
+                s4(X) :- d(X), #sum { X,a; 1,b } != 2.
+                s5(X) :- d(X), #sum { X,a; 1,a } = 1.
+                s6(X) :- d(X), #sum { X+1,b; 1,c } < 3.)");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "d(a).\n"
+                                  "d(1).\n"
+                                  "d(2).\n"
+                                  "d(3).\n"
+                                  "s1(1).\n"
+                                  "s1(2).\n"
+                                  "s1(3).\n"
+                                  "s2(2).\n"
+                                  "s3(1).\n"
+                                  "s3(2).\n"
+                                  "s3(3).\n"
+                                  "s4(a).\n"
+                                  "s4(2).\n"
+                                  "s4(3).\n"
+                                  "s5(a).\n"
+                                  "s5(1).\n"
+                                  "s6(a).\n"
+                                  "#show.\n");
+        }
         SECTION("aggr_rec") {
             grd.parse(R"(
                 #show.
