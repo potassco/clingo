@@ -31,13 +31,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # NOTE: x86_64 packages for macOS are built natively on the Intel
+        # runner, which keeps the scarce arm64 runners for arm64 packages
+        os: [ubuntu-latest, macos-latest, macos-15-intel, windows-latest]
         python-version: ["3.12", "3.13", "3.14", "3.15"]
         arch: [x86_64, arm64]
         exclude:
           - os: ubuntu-latest
             arch: arm64
           - os: windows-latest
+            arch: arm64
+          - os: macos-latest
+            arch: x86_64
+          - os: macos-15-intel
             arch: arm64
     runs-on: ${{ matrix.os }}
     env:
@@ -57,15 +63,6 @@ jobs:
           channels: potassco/label/${{ needs.meta.outputs.channel-label }},conda-forge
           channel-priority: strict
           auto-update-conda: true
-
-      - name: Install macos SDK
-        if: ${{ matrix.os == 'macos-latest' }}
-        shell: pwsh
-        run: |
-          Invoke-WebRequest -Uri 'https://github.com/phracker/MacOSX-SDKs/releases/download/11.3/MacOSX10.9.sdk.tar.xz' -OutFile 'MacOSX10.9.sdk.tar.xz'
-          sudo tar xf MacOSX10.9.sdk.tar.xz -C /opt
-          Invoke-WebRequest -Uri 'https://github.com/phracker/MacOSX-SDKs/releases/download/11.3/MacOSX11.3.sdk.tar.xz' -OutFile 'MacOSX11.3.sdk.tar.xz'
-          sudo tar xf MacOSX11.3.sdk.tar.xz -C /opt
 
       - name: Write git hash
         run: python scripts/config.py write-git-hash
@@ -91,19 +88,9 @@ jobs:
               find /artifacts -mindepth 1 -exec chmod a+rwX {} +
             "
 
-      - name: Build (macos_x86_64)
+      - name: Build (windows/macos)
         shell: bash -e -o pipefail -l {0}
-        if: ${{ runner.os == 'macos' && matrix.arch == 'x86_64' }}
-        run: |
-          set -x
-          conda create --platform osx-64 -n build conda-build
-          conda run -n build --no-capture-output arch -x86_64 conda-build scripts/conda \
-            --output-folder ./artifacts \
-            --python "${{ matrix.python-version }}"
-
-      - name: Build (windows/macos_arm64)
-        shell: bash -e -o pipefail -l {0}
-        if: ${{ runner.os != 'linux' && (runner.os != 'macos' || matrix.arch != 'x86_64') }}
+        if: ${{ runner.os != 'linux' }}
         run: |
           set -x
           conda create -n build conda-build
