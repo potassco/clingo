@@ -39,7 +39,10 @@ auto StateAtomCondLit::unblock() -> bool {
 }
 
 auto StateAtomCondLit::enqueue() -> bool {
-    if (enqueued_ == 0 && propagated_ == 0 && blocked_ == 0 && false_ == 0) {
+    // NOTE: false elements are blocked and never unblocked, so false atoms
+    // always have blocked elements
+    assert(false_ == 0 || blocked_ > 0);
+    if (enqueued_ == 0 && propagated_ == 0 && blocked_ == 0) {
         enqueued_ = 1;
         return true;
     }
@@ -49,7 +52,8 @@ auto StateAtomCondLit::enqueue() -> bool {
 auto StateAtomCondLit::propagate() -> bool {
     assert(propagated_ == 0 && enqueued_ != 0);
     enqueued_ = 0;
-    if (blocked_ == 0 && false_ == 0) {
+    assert(false_ == 0 || blocked_ > 0);
+    if (blocked_ == 0) {
         propagated_ = 1;
     }
     return propagated_ != 0;
