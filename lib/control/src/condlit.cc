@@ -87,7 +87,7 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitDisjunction const &lit, Ground:
             if (vars_body.contains(var)) {
                 vars_global.emplace(var);
             }
-        };
+        }
         // append element
         elems.emplace_back(std::move(head->first), head->second, std::move(cond));
     }
@@ -147,7 +147,9 @@ namespace {
     auto sp_premise = intersects(ctx.type(), Input::ComponentType::single_pass) ||
                       std::ranges::all_of(lit.cond(), [&](auto const &lit) { return ctx.single_pass(lit); });
     auto sp_conclusion = ctx.single_pass(lit.lit());
-    if (has_conclusion && !sp_premise) {
+    // NOTE: a single-pass conclusion is shifted into the premise and only
+    // positive conclusions need cycle information in the backend
+    if (has_conclusion && !sp_premise && !sp_conclusion) {
         ctx.require_cycles();
     }
 
@@ -247,6 +249,8 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitConjunction const &lit, Ground:
     // handle the single-pass case
     if (sp_conclusion && sp_premise) {
         assert(!has_conclusion);
+        // NOTE: the index has to be 1 because MatcherCondLitStrat marks the
+        // atom it just added as new by updating the base from 0 to 1
         premise.insert(premise.begin(), std::make_unique<Ground::LitCondLit>(Ground::LitCondLitType::empty, base, 1));
         ctx.body().emplace_back(std::make_unique<Ground::LitCondLitStrat>(base, std::move(premise), get_node(true)));
     }

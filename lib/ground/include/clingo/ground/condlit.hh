@@ -36,12 +36,12 @@ auto operator<<(std::ostream &out, LitCondLitType type) -> std::ostream &;
 enum class TruthConclusion : uint64_t {
     true_ = 0,   //!< The conclusion is true.
     false_ = 1,  //!< The conclusion is false.
-    derived = 2, //!< There is rule that can derived the conclusion.
+    derived = 2, //!< There is a rule that can derive the conclusion.
     unknown = 3, //!< There is no rule yet that could derive the conclusion.
 };
 
 //! Capture (the state of) an element of a conditional literal.
-struct StateCondLitElem {
+class StateCondLitElem {
   public:
     //! Initialize the element.
     StateCondLitElem(size_t premise, bool premise_is_fact, bool has_conclusion)
@@ -69,13 +69,13 @@ struct StateCondLitElem {
     [[nodiscard]] auto is_false() const {
         return premise_is_fact_ != 0 && conclusion_truth_ == TruthConclusion::false_;
     }
-    //! Check if the index of the element has already been set.
+    //! Check if the element has already been added to the premise base.
     [[nodiscard]] auto has_offset() const -> bool { return offset_ > 0; }
-    //! Set the index of the element.
+    //! Set the index of the element in the premise base.
     void set_offset(size_t offset) { offset_ = offset + 1; }
-    //! The index of the element in the vector of derived elements.
+    //! The index of the element in the premise base.
     //!
-    //! The index is set once an element is propagated and added to the set of derived elements
+    //! The index is set once the element is added to the premise base.
     [[nodiscard]] auto offset() const -> size_t { return offset_ - 1; }
 
     //! Get the premise of the element.
@@ -88,7 +88,7 @@ struct StateCondLitElem {
   private:
     size_t conclusion_ = invalid_offset;
     size_t premise_;
-    uint64_t offset_ : 61 = 1;
+    uint64_t offset_ : 61 = 0;
     TruthConclusion conclusion_truth_ : 2;
     uint64_t premise_is_fact_ : 1;
 };
@@ -128,14 +128,25 @@ class StateAtomCondLit {
   public:
     StateAtomCondLit() = default;
     //! Add an element with the given index to the atom.
-    void add_elem(size_t index) { elems_.emplace_back(index); }
-    //! Enqueue the atom for grounding.
     //!
-    //! Atom that are already enqueued or have already been propagated are not enqueued.
-    //! As a consequence, an atom that has been propagated cannot be marked as false later on.
-    [[nodiscard]] auto enqueue(MapElemCondLit const &elems) -> bool;
+    //! A false element marks the atom as false unless it has already been
+    //! propagated.
+    void add_elem(size_t index, StateCondLitElem const &elem);
+    //! Mark one of the blocked elements as no longer blocked.
+    //!
+    //! Returns true if the atom has to be enqueued for propagation.
+    [[nodiscard]] auto unblock() -> bool;
+    //! Enqueue the atom for propagation.
+    //!
+    //! Atoms that are already enqueued or have already been propagated are
+    //! not enqueued, and neither are atoms with blocked elements or false
+    //! atoms. As a consequence, an atom that has been propagated cannot be
+    //! marked as false later on.
+    [[nodiscard]] auto enqueue() -> bool;
     //! Propagate a previously enqueued atom.
-    [[nodiscard]] auto propagate(MapElemCondLit const &elems) -> bool;
+    //!
+    //! Returns true if no element of the atom is blocked.
+    [[nodiscard]] auto propagate() -> bool;
     //! Check if all elements of the atom are facts.
     //!
     //! Note that this is not sufficient to check whether the atom is fact in
@@ -168,7 +179,7 @@ class StateAtomCondLit {
 
   private:
     std::vector<size_t> elems_;
-    uint64_t elems_propagated_ : 61 = 0;
+    uint64_t blocked_ : 61 = 0;
     uint64_t propagated_ : 1 = 0;
     uint64_t enqueued_ : 1 = 0;
     uint64_t false_ : 1 = 0;
@@ -216,10 +227,8 @@ class BaseCondLitPremise : public BaseImpl<Symbol const *, BaseCondLitPremise> {
     //! to the view using the add method.
     explicit BaseCondLitPremise(MapElemCondLit &elems) : elems_{&elems} {}
 
-    //! Add a blocked element to the base.
+    //! Add an element to the base.
     void add(MapElemCondLit::iterator it) {
-        // Note: see note in add_premise
-        // assert(it.value().is_blocked());
         it.value().set_offset(base_.size());
         base_.emplace_back(std::distance(elems_->begin(), it));
     }
@@ -363,9 +372,6 @@ class StateCondLit : public State {
     //! local and global variables are bound. Returns an end iterator if the
     //! atom does not exist.
     [[nodiscard]] auto elem_find(Assignment const &ass, MapAtomCondLit::iterator it) -> MapElemCondLit::iterator;
-
-    //! Turn an iterator into an element index.
-    [[nodiscard]] auto elem_index(MapElemCondLit::const_iterator it) const -> size_t;
 
     //! Output the now complete conditional literal.
     void output(Logger &log, SymbolStore &store, OutputStm &out) override;

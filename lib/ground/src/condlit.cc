@@ -7,32 +7,52 @@
 
 namespace CppClingo::Ground {
 
+namespace {
+
+void print_vars(std::ostream &out, VariableVec const &vars) {
+    for (auto var : vars) {
+        out << ",X_" << var;
+    }
+}
+
+} // namespace
+
 // StateAtomCondLit
 
-[[nodiscard]] auto StateAtomCondLit::enqueue(MapElemCondLit const &elems) -> bool {
-    if (enqueued_ == 0 && propagated_ == 0 &&
-        (elems_propagated_ == elems_.size() || !elems.nth(elems_[elems_propagated_]).value().is_blocked())) {
+void StateAtomCondLit::add_elem(size_t index, StateCondLitElem const &elem) {
+    elems_.emplace_back(index);
+    if (elem.is_blocked()) {
+        ++blocked_;
+    }
+    // NOTE: grounding is monotonic, so an atom that has already been
+    // propagated must not be marked false; the false element still makes its
+    // output false
+    if (elem.is_false() && propagated_ == 0) {
+        false_ = 1;
+    }
+}
+
+auto StateAtomCondLit::unblock() -> bool {
+    assert(blocked_ > 0);
+    --blocked_;
+    return enqueue();
+}
+
+auto StateAtomCondLit::enqueue() -> bool {
+    if (enqueued_ == 0 && propagated_ == 0 && blocked_ == 0 && false_ == 0) {
         enqueued_ = 1;
         return true;
     }
     return false;
 }
 
-[[nodiscard]] auto StateAtomCondLit::propagate(MapElemCondLit const &elems) -> bool {
+auto StateAtomCondLit::propagate() -> bool {
     assert(propagated_ == 0 && enqueued_ != 0);
     enqueued_ = 0;
-    for (auto n = elems_.size(); elems_propagated_ < n; ++elems_propagated_) {
-        auto const elem_it = elems.nth(elems_[elems_propagated_]);
-        auto const &elem = elem_it.value();
-        if (elem.is_blocked()) {
-            if (elem.is_false()) {
-                false_ = 1;
-            }
-            return false;
-        }
+    if (blocked_ == 0 && false_ == 0) {
+        propagated_ = 1;
     }
-    propagated_ = 1;
-    return true;
+    return propagated_ != 0;
 }
 
 [[nodiscard]] auto StateAtomCondLit::is_fact(MapElemCondLit const &elems) const -> bool {
@@ -75,7 +95,7 @@ auto StateCondLit::add_empty(Assignment const &ass) -> std::pair<MapAtomCondLit:
     auto [it, ins] = atoms_.try_emplace(syms_atom_);
     if (ins) {
         syms_atom_ = nullptr;
-        if (it.value().enqueue(elems_)) {
+        if (it.value().enqueue()) {
             propagate_.emplace_back(std::distance(atoms_.begin(), it));
         }
     }
@@ -105,18 +125,15 @@ auto StateCondLit::add_premise(EvalContext const &ctx, ULitVec const &premise) -
     // an element can only be added once
     assert(ins);
 
-    auto &atom = it.value();
-    auto &elem = jt.value();
-
-    atom.add_elem(std::distance(elems_.begin(), jt));
-    // Note: in principle, we only need to ground if the conclusion is a fact.
-    // We still add to the base here to gather the conclusion for the output.
+    it.value().add_elem(std::distance(elems_.begin(), jt), jt.value());
+    // NOTE: in principle, only elements whose premise is a fact have to be
+    // grounded further. All elements are added to the base anyway to gather
+    // their conclusions for the output.
     if (has_conclusion_) {
         base_premise_.add(jt);
     }
-    if (!elem.is_blocked() && atom.enqueue(elems_)) {
-        propagate_.emplace_back(atom_index(it));
-    }
+    // NOTE: the atom does not have to be enqueued here because adding an
+    // element never unblocks it
     return has_conclusion_ || !fact;
 }
 
@@ -124,8 +141,10 @@ void StateCondLit::add_conclusion(Assignment const &ass, MapAtomCondLit::iterato
     assert(it != atoms_.end());
     auto jt = elem_find(ass, it);
     assert(jt != elems_.end());
-    jt.value().set_conclusion(conclusion, fact);
-    if (it.value().enqueue(elems_)) {
+    auto &elem = jt.value();
+    auto blocked = elem.is_blocked();
+    elem.set_conclusion(conclusion, fact);
+    if (blocked && it.value().unblock()) {
         propagate_.emplace_back(atom_index(it));
     }
 }
@@ -134,7 +153,7 @@ auto StateCondLit::propagate() -> bool {
     bool res = false;
     for (auto atom_index : propagate_) {
         auto it = atoms_.nth(atom_index);
-        if (it.value().propagate(elems_)) {
+        if (it.value().propagate()) {
             base_lit_.add(it);
             res = true;
         }
@@ -182,10 +201,6 @@ auto StateCondLit::atom_index(MapAtomCondLit::const_iterator it) const -> size_t
     return std::distance(atoms_.begin(), it);
 }
 
-auto StateCondLit::elem_index(MapElemCondLit::const_iterator it) const -> size_t {
-    return std::distance(elems_.begin(), it);
-}
-
 auto StateCondLit::atom_find(Assignment const &ass) -> MapAtomCondLit::iterator {
     temp_syms_.clear();
     for (auto var : global_) {
@@ -230,7 +245,7 @@ auto MatchCondLit::vars() const -> VariableSet {
 auto MatchCondLit::signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind) const -> VariableVec {
     static_cast<void>(this);
     return {bound.begin(), bound.end()};
-};
+}
 
 auto MatchCondLit::match(EvalContext const &ctx, Symbol const *sym) const -> bool {
     if (type_ == LitCondLitType::premise) {
@@ -239,7 +254,7 @@ auto MatchCondLit::match(EvalContext const &ctx, Symbol const *sym) const -> boo
                match_(ctx.ass(), std::next(sym), state_->vars_local());
     }
     return match_(ctx.ass(), sym, state_->vars_global());
-};
+}
 
 auto MatchCondLit::eval(EvalContext const &ctx) const -> std::optional<Symbol const *> {
     eval_.clear();
@@ -256,17 +271,13 @@ auto MatchCondLit::eval(EvalContext const &ctx) const -> std::optional<Symbol co
         eval_.emplace_back(ctx.ass()[var].value());
     }
     return eval_.data();
-};
+}
 
 auto operator<<(std::ostream &out, MatchCondLit const &m) -> std::ostream & {
     out << "#cond_lit(" << m.type_;
-    for (auto var : m.state_->vars_global()) {
-        out << ",X_" << var;
-    }
+    print_vars(out, m.state_->vars_global());
     if (m.type_ == LitCondLitType::premise) {
-        for (auto var : m.state_->vars_local()) {
-            out << ",X_" << var;
-        }
+        print_vars(out, m.state_->vars_local());
     }
     out << ")";
     return out;
@@ -331,7 +342,7 @@ auto LitCondLit::do_single_pass() const -> bool {
 auto LitCondLit::do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type, std::vector<bool> const &bound)
     -> std::pair<UMatcher, std::optional<size_t>> {
     auto index = std::optional<size_t>{};
-    if (index_ != std::numeric_limits<size_t>::max() && type == MatcherType::new_atoms) {
+    if (index_ != stratified_index && type == MatcherType::new_atoms) {
         index = index_;
     }
     auto &match = static_cast<MatchCondLit &>(*this);
@@ -354,18 +365,7 @@ auto LitCondLit::do_domain_size([[maybe_unused]] EstimateSelector sel) const -> 
 }
 
 void LitCondLit::do_print(std::ostream &out) const {
-    out << "#cond_lit(" << type();
-    for (auto var : state().vars_global()) {
-        out << ","
-            << "X_" << var;
-    }
-    if (type() == LitCondLitType::premise) {
-        for (auto var : state().vars_local()) {
-            out << ","
-                << "X_" << var;
-        }
-    }
-    out << ")";
+    out << static_cast<MatchCondLit const &>(*this);
     if (index_ != stratified_index) {
         out << "[" << index_ << "]";
     }
@@ -422,10 +422,7 @@ class MatcherCondLitStrat : public OnceMatcher {
     }
     void do_print(std::ostream &out) const override {
         out << "#cond_lit(lit";
-        for (auto var : state_->vars_global()) {
-            out << ","
-                << "X_" << var;
-        }
+        print_vars(out, state_->vars_global());
         out << ")";
     }
 
@@ -448,18 +445,12 @@ auto LitCondLitStrat::do_priority() const -> size_t {
 
 void LitCondLitStrat::do_print_head(std::ostream &out) const {
     out << "#cond_lit(premise";
-    for (auto var : state_->vars_global()) {
-        out << ","
-            << "X_" << var;
-    }
-    for (auto var : state_->vars_local()) {
-        out << ","
-            << "X_" << var;
-    }
+    print_vars(out, state_->vars_global());
+    print_vars(out, state_->vars_local());
     out << ")";
 }
 
-void LitCondLitStrat::do_vars(VariableSet &vars, [[maybe_unused]] VarSelectMode mode) const {
+void LitCondLitStrat::do_vars(VariableSet &vars, VarSelectMode mode) const {
     if (mode != VarSelectMode::provide) {
         state_->vars(vars, false);
     }
@@ -496,10 +487,7 @@ auto LitCondLitStrat::do_domain_size([[maybe_unused]] EstimateSelector sel) cons
 
 void LitCondLitStrat::do_print(std::ostream &out) const {
     out << "#cond_lit(lit";
-    for (auto var : state_->vars_global()) {
-        out << ","
-            << "X_" << var;
-    }
+    print_vars(out, state_->vars_global());
     out << ")";
 }
 
@@ -552,15 +540,9 @@ auto operator<<(std::ostream &out, StmCondLitType type) -> std::ostream & {
 
 void StmCondLit::do_print_head(std::ostream &out) const {
     out << "#cond_lit(" << type_;
-    for (auto var : state_->vars_global()) {
-        out << ","
-            << "X_" << var;
-    }
+    print_vars(out, state_->vars_global());
     if (type_ != StmCondLitType::empty) {
-        for (auto var : state_->vars_local()) {
-            out << ","
-                << "X_" << var;
-        }
+        print_vars(out, state_->vars_local());
     }
     out << ")";
 }
@@ -648,11 +630,8 @@ void StmCondLit::do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_unuse
             break;
         }
         case StmCondLitType::conclusion: {
-            if (state_->base_lit().has_update() && (index_ != stratified_index)) {
-                queue.propagate(index_);
-            }
-
-            // propagate further conditional literals
+            // NOTE: the base of conditional literals only grows in
+            // StateCondLit::propagate, which signals its own updates
             if (state_->propagate() && state_->index() != stratified_index) {
                 queue.propagate(state_->index());
             }

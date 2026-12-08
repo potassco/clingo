@@ -222,6 +222,44 @@ TEST_CASE("grounder_text") {
                                   "d(3).\n"
                                   "#show.\n");
         }
+        SECTION("condlit_rec_false") {
+            // c(2) makes the conditional literal false while the recursive
+            // premise still produces elements, which are no longer gathered
+            grd.parse(R"(
+                #show.
+                d(1..4). { e }.
+                c(1) :- e. c(2). c(X+1) :- c(X), d(X+1).
+                c(4) :- ok.
+                ok :- #false : c(X), X < 10.)");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "c(2).\n"
+                                  "d(1).\n"
+                                  "d(2).\n"
+                                  "d(3).\n"
+                                  "d(4).\n"
+                                  "{ e }.\n"
+                                  "c(1) :- e.\n"
+                                  "c(3).\n"
+                                  "c(4).\n"
+                                  "#show.\n");
+        }
+        SECTION("condlit_rec_false_late") {
+            // the conditional literal is propagated before c(3) adds a false
+            // element; grounding is monotonic, so the literal is kept and its
+            // output becomes false
+            grd.parse(R"(
+                #show.
+                c(1). c(X+1) :- c(X), X < 3.
+                c(9) :- ok.
+                ok :- #false : c(X), X = 3.)");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "c(1).\n"
+                                  "c(2).\n"
+                                  "c(3).\n"
+                                  "c(9) :- ok.\n"
+                                  "ok :- #false: .\n"
+                                  "#show.\n");
+        }
         SECTION("condlit_bug") {
             grd.parse(R"(
                 #show.
