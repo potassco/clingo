@@ -2,6 +2,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <vector>
 
 namespace Clingo::Test {
@@ -146,6 +147,31 @@ TEST_CASE_METHOD(Fixture, "profile conditional literal", "[cxx][profile]") {
 
     auto const &leaf = std::get<ProfileNodeLeaf>(cond.children.front());
     REQUIRE(leaf.instances == 2);
+}
+
+TEST_CASE_METHOD(Fixture, "profile multi-pass conditional literal order", "[cxx][profile]") {
+    // the conditional literal binds H only by scanning its atoms, so the
+    // lookup r(H,B) with B bound has to come first
+    ctl.parse_string(R"(
+        #const n=20.
+        #defined c/1.
+        r(H,n(H)) :- H=1..n.
+        { t(n(B)) } :- B=1..n.
+        t(n(1)) :- bot.
+        bot :- r(H,B), t(B), bot : c(H).)");
+    ctl.ground();
+
+    auto profile = ctl.profile();
+    auto it = std::ranges::find_if(profile, [](auto const &node) {
+        return std::holds_alternative<ProfileNodeInternal>(node) &&
+               std::get<ProfileNodeInternal>(node).key == "bot :- r(H,B); t(B); bot: c(H).";
+    });
+    REQUIRE(it != profile.end());
+    auto const &rule = std::get<ProfileNodeInternal>(*it);
+    REQUIRE(std::holds_alternative<ProfileNodeLeaf>(rule.children.back()));
+    auto const &leaf = std::get<ProfileNodeLeaf>(rule.children.back());
+    REQUIRE(leaf.instances == 20);
+    REQUIRE(leaf.matches == 120);
 }
 
 } // namespace Clingo::Test

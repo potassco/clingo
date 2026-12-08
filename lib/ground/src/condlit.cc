@@ -6,6 +6,7 @@
 #include <clingo/util/print.hh>
 
 #include <algorithm>
+#include <cmath>
 
 namespace CppClingo::Ground {
 
@@ -472,9 +473,43 @@ auto LitCondLit::do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherTyp
     return {make_atom_matcher(mbr, bound, state().base_lit(), match, type, offset_), index};
 }
 
-auto LitCondLit::do_score([[maybe_unused]] std::vector<bool> const &bound, [[maybe_unused]] double estimate) const
-    -> double {
-    return 1;
+auto LitCondLit::do_score(std::vector<bool> const &bound, double estimate) const -> double {
+    // NOTE: the literal is scored like an atom whose arguments are its
+    // variables (see TermTuple::do_score); its base is usually still empty at
+    // linearization time, so the estimate is used for its size
+    auto &state = this->state();
+    auto size = 0.0;
+    switch (type()) {
+        case LitCondLitType::empty: {
+            size = static_cast<double>(state.base_empty().size());
+            break;
+        }
+        case LitCondLitType::premise: {
+            size = static_cast<double>(state.base_premise().size());
+            break;
+        }
+        case LitCondLitType::lit: {
+            size = static_cast<double>(state.base_lit().size());
+            break;
+        }
+    }
+    if (!single_pass()) {
+        size = std::max(size, estimate);
+    }
+    auto const &global = state.vars_global();
+    auto const &local = state.vars_local();
+    auto num = global.size() + (type() == LitCondLitType::premise ? local.size() : 0);
+    if (num == 0) {
+        return 0;
+    }
+    auto len = static_cast<double>(num);
+    auto root = std::max(1.0, std::pow(size, 1.0 / len));
+    auto unbound = [&bound](auto var) { return !bound[var]; };
+    auto score = static_cast<double>(std::ranges::count_if(global, unbound));
+    if (type() == LitCondLitType::premise) {
+        score += static_cast<double>(std::ranges::count_if(local, unbound));
+    }
+    return score * root / len;
 }
 
 auto LitCondLit::do_domain_size([[maybe_unused]] EstimateSelector sel) const -> std::optional<double> {
