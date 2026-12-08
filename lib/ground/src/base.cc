@@ -33,8 +33,13 @@ void ProjectState::init(InstantiationContext const &ctx, size_t gen) {
                     // if the atom is a fact we can simply use its uid here
                     return atom.value().state == StateAtom::fact ? atom.value().id : ctx.out().uid();
                 });
-                // add projection rules (if not previously derived as a fact)
-                if (res == AtomUpdate::changed || it.value().state != StateAtom::fact) {
+                // NOTE: a freshly added fact reuses the uid of the fact it is
+                // projected from and needs no rule; an atom that has already
+                // been added before (e.g., as unknown by a negative literal)
+                // keeps its own uid and needs a projection rule even if it
+                // becomes a fact now
+                auto fresh_fact = res == AtomUpdate::added && it.value().id == atom.value().id;
+                if (!fresh_fact && (res != AtomUpdate::unchanged || it.value().state != StateAtom::fact)) {
                     renew(it, ctx.out());
                     ctx.out().project_atom(it.value().id, atom.value().id);
                 }
