@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace CppClingo::Util::Test {
@@ -76,7 +77,10 @@ TEST_CASE("output stream", "[base]") {
         REQUIRE(stream.buffer().view() == expected);
     }
     SECTION("output to a file") {
-        auto file = std::unique_ptr<FILE, decltype(&std::fclose)>{std::tmpfile(), &std::fclose};
+        // NOTE: a pointer to std::fclose as deleter loses its attributes (-Wignored-attributes)
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+        auto close = [](FILE *file) { std::ignore = std::fclose(file); };
+        auto file = std::unique_ptr<FILE, decltype(close)>{std::tmpfile(), close};
         REQUIRE(file != nullptr);
         auto expected = std::string{};
         {
