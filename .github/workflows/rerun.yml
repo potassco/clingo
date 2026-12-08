@@ -4,19 +4,13 @@ name: Rerun unacquired jobs
 # no runner picks them up; such runs are restarted a limited number of times
 # when every job that did not succeed failed this way
 #
-# NOTE: workflow_run triggers only fire from the default branch, so the list
-# contains the workflow names of all branches whose runs should be restarted
+# NOTE: workflow_run triggers only fire from the default branch and match the
+# name GitHub registered for a workflow file, which can differ from the name in
+# the file on the current branch; matching all names avoids keeping a list
 
 on:
   workflow_run:
-    workflows:
-      - CI
-      - CI tests
-      - Deploy conda packages
-      - PyPI
-      - Build and upload to PyPI
-      - PPA/Cloudsmith
-      - Deploy ppa package
+    workflows: ["*", "!Rerun unacquired jobs"]
     types: [completed]
 
 permissions:
