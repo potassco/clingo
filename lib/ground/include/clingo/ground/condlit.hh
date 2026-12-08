@@ -15,6 +15,7 @@
 #include <clingo/util/hash.hh>
 #include <clingo/util/ordered_map.hh>
 
+#include <memory_resource>
 #include <span>
 
 namespace CppClingo::Ground {
@@ -289,13 +290,15 @@ class BaseCondLit : public BaseImpl<Symbol const *, BaseCondLit> {
     std::vector<size_t> base_;
 };
 
-//! State to capture a set of conditional literals.
+//! State to capture a set of multi-pass conditional literals.
+//!
+//! A conditional literal is multi-pass if its premise or conclusion is
+//! recursive. Single-pass conditional literals use StateCondLitStrat.
 class StateCondLit : public State {
   public:
     //! Construct an empty state.
-    StateCondLit(std::pmr::monotonic_buffer_resource &mbr, VariableVec local, VariableVec global, size_t index,
-                 bool has_conclusion, bool sp_premise, bool domain)
-        : local_{std::move(local)}, global_{std::move(global)}, mbr_{&mbr},
+    StateCondLit(VariableVec local, VariableVec global, size_t index, bool has_conclusion, bool sp_premise, bool domain)
+        : local_{std::move(local)}, global_{std::move(global)},
           atoms_{0, Util::array_hash{global_.size()}, Util::array_equal_to{global_.size()}},
           elems_{0, CondLitElemHash{local_.size() + 1}, Util::array_equal_to{local_.size() + 1}}, base_empty_{atoms_},
           base_premise_{elems_}, base_lit_{atoms_}, index_{index}, has_conclusion_{has_conclusion},
@@ -319,12 +322,10 @@ class StateCondLit : public State {
     [[nodiscard]] auto index() const -> size_t;
 
     //! Add a new cond lit atom.
-    auto add_empty(Assignment const &ass) -> std::pair<MapAtomCondLit::iterator, bool>;
+    void add_empty(Assignment const &ass);
 
     //! Add a new cond lit element with the given premise.
-    //!
-    //! If the function returns false the corresponding conditional literal is false.
-    auto add_premise(EvalContext const &ctx, ULitVec const &premise) -> bool;
+    void add_premise(EvalContext const &ctx, ULitVec const &premise);
 
     //! Add a conclusion to an element.
     void add_conclusion(Assignment const &ass, MapAtomCondLit::iterator it, size_t conclusion, bool fact);
@@ -380,7 +381,8 @@ class StateCondLit : public State {
     VariableVec local_;
     VariableVec global_;
     std::vector<Symbol> mutable temp_syms_;
-    std::pmr::monotonic_buffer_resource *mbr_;
+    // NOTE: the keys of atoms and elements live as long as the state
+    std::pmr::monotonic_buffer_resource mbr_;
     Symbol *syms_atom_ = nullptr;
     MapAtomCondLit atoms_;
     MapElemCondLit elems_;
@@ -462,12 +464,109 @@ class LitCondLit : public Lit, private MatchCondLit {
     size_t offset_ = 0;
 };
 
+//! The state of a single-pass conditional literal for one assignment of its
+//! global variables.
+//!
+//! Single-pass conditional literals have no conclusion because it is shifted
+//! into the premise. Thus, an element is false if its premise is a fact and
+//! the literal is a fact if it has no elements.
+class StateAtomCondLitStrat {
+  public:
+    //! Add an element whose premise is not a fact.
+    void add_elem(size_t premise) { premises_.emplace_back(premise); }
+    //! Mark the literal as false.
+    void set_false() {
+        false_ = true;
+        premises_ = {};
+    }
+    //! Check if the literal is false.
+    [[nodiscard]] auto is_false() const -> bool { return false_; }
+    //! Check if the literal is a fact.
+    [[nodiscard]] auto is_fact() const -> bool { return !false_ && premises_.empty(); }
+    //! Get the premises of the elements.
+    [[nodiscard]] auto premises() const -> std::span<size_t const> { return premises_; }
+    //! Get the unique id of the literal.
+    //!
+    //! This id is used by the output to uniquely identify conditional literals.
+    [[nodiscard]] auto uid() const -> std::optional<size_t> {
+        return uid_ != invalid_offset ? std::make_optional(uid_) : std::nullopt;
+    }
+    //! Set the unique id of the literal.
+    void uid(size_t uid) {
+        assert(uid_ == invalid_offset || uid_ == uid);
+        uid_ = uid;
+    }
+
+  private:
+    std::vector<size_t> premises_;
+    size_t uid_ = invalid_offset;
+    bool false_ = false;
+};
+
+//! State to capture a set of single-pass conditional literals.
+//!
+//! The condition of a literal is grounded once per assignment of the global
+//! variables by a nested instantiation.
+class StateCondLitStrat : public State {
+  public:
+    //! Construct an empty state.
+    StateCondLitStrat(VariableVec local, VariableVec global, bool domain)
+        : local_{std::move(local)}, global_{std::move(global)},
+          atoms_{0, Util::array_hash{global_.size()}, Util::array_equal_to{global_.size()}}, domain_{domain} {
+        temp_syms_.reserve(global_.size());
+    }
+
+    //! Get the variables occurring in the conditional literal.
+    void vars(VariableSet &res, bool all) const;
+    //! Get the variables occurring in the conditional literal.
+    [[nodiscard]] auto vars(bool all) const -> VariableSet;
+    //! Get the global variables of the literal.
+    [[nodiscard]] auto vars_global() const -> VariableVec const &;
+    //! Get the local variables of the literal.
+    [[nodiscard]] auto vars_local() const -> VariableVec const &;
+    //! Return true if all contained literals are domain.
+    [[nodiscard]] auto domain() const -> bool;
+
+    //! Add the literal for the global variables in the assignment and make
+    //! it the current one.
+    //!
+    //! Returns true if the literal has not been added before.
+    [[nodiscard]] auto add(Assignment const &ass) -> bool;
+    //! Get the current literal.
+    [[nodiscard]] auto current() -> StateAtomCondLitStrat &;
+    //! Bind the global variables to the values of the current literal.
+    void bind(Assignment &ass) const;
+    //! Find the literal for the global variables in the assignment.
+    //!
+    //! The literal must have been added before.
+    [[nodiscard]] auto find(Assignment const &ass) -> StateAtomCondLitStrat &;
+    //! Add an element with the given premise to the current literal.
+    //!
+    //! Returns false if the literal is false afterward.
+    [[nodiscard]] auto add_premise(EvalContext const &ctx, std::span<ULit const> premise) -> bool;
+
+    //! Output the conditional literals.
+    void output(Logger &log, SymbolStore &store, OutputStm &out) override;
+
+  private:
+    using AtomMap = Util::ordered_map<Symbol const *, StateAtomCondLitStrat, Util::array_hash, Util::array_equal_to>;
+
+    // NOTE: the keys of the literals live as long as the state
+    std::pmr::monotonic_buffer_resource mbr_;
+    VariableVec local_;
+    VariableVec global_;
+    std::vector<Symbol> temp_syms_;
+    Symbol *syms_atom_ = nullptr;
+    AtomMap atoms_;
+    size_t current_ = 0;
+    bool domain_;
+};
+
 //! Helper literal to ground stratified conditional literals.
 class LitCondLitStrat : public Lit, private InstanceCallback {
   public:
     //! Construct the literal.
-    LitCondLitStrat(StateCondLit &state, ULitVec premise, ProfileNodeInternal *node)
-        : state_{&state}, premise_{std::move(premise)}, node_{node} {}
+    LitCondLitStrat(StateCondLitStrat &state, ULitVec premise, ProfileNodeInternal *node);
 
   private:
     // lit interface
@@ -492,8 +591,9 @@ class LitCondLitStrat : public Lit, private InstanceCallback {
     [[nodiscard]] auto do_priority() const -> size_t override;
     void do_print_head(std::ostream &out) const override;
 
-    StateCondLit *state_;
-    ULitVec premise_;
+    StateCondLitStrat *state_;
+    // NOTE: the first literal binds the global variables
+    ULitVec body_;
     ProfileNodeInternal *node_;
 };
 

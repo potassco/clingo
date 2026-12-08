@@ -234,9 +234,6 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitConjunction const &lit, Ground:
         }
     }
 
-    auto &base = ctx.state<Ground::StateCondLit>(ctx.mbr(), std::move(vars_local), std::move(vars_global), lit_index,
-                                                 has_conclusion, sp_premise, domain);
-
     Ground::ProfileNodeInternal *sub_node = nullptr;
     auto get_node = [&](bool nested) {
         if (node != nullptr && sub_node == nullptr) {
@@ -249,13 +246,14 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitConjunction const &lit, Ground:
     // handle the single-pass case
     if (sp_conclusion && sp_premise) {
         assert(!has_conclusion);
-        // NOTE: the index has to be 1 because MatcherCondLitStrat marks the
-        // atom it just added as new by updating the base from 0 to 1
-        premise.insert(premise.begin(), std::make_unique<Ground::LitCondLit>(Ground::LitCondLitType::empty, base, 1));
-        ctx.body().emplace_back(std::make_unique<Ground::LitCondLitStrat>(base, std::move(premise), get_node(true)));
+        auto &state = ctx.state<Ground::StateCondLitStrat>(std::move(vars_local), std::move(vars_global), domain);
+        ctx.body().emplace_back(std::make_unique<Ground::LitCondLitStrat>(state, std::move(premise), get_node(true)));
     }
     // handle the multi-pass case
     else {
+        auto &base = ctx.state<Ground::StateCondLit>(std::move(vars_local), std::move(vars_global), lit_index,
+                                                     has_conclusion, sp_premise, domain);
+
         // convert body
         auto body = Ground::copy_uvec(ctx.body());
 
