@@ -28,7 +28,7 @@ void StateAtomCondLit::add_elem(size_t index, bool blocked, bool is_false) {
     // NOTE: grounding is monotonic, so an atom that has already been
     // propagated must not be marked false; the false element still makes its
     // output false
-    if (is_false && propagated_ == 0) {
+    if (is_false && !is_propagated()) {
         false_ = 1;
     }
 }
@@ -43,7 +43,7 @@ auto StateAtomCondLit::enqueue() -> bool {
     // NOTE: false elements are blocked and never unblocked, so false atoms
     // always have blocked elements
     assert(false_ == 0 || blocked_ > 0);
-    if (enqueued_ == 0 && propagated_ == 0 && blocked_ == 0) {
+    if (enqueued_ == 0 && !is_propagated() && blocked_ == 0) {
         enqueued_ = 1;
         return true;
     }
@@ -51,13 +51,10 @@ auto StateAtomCondLit::enqueue() -> bool {
 }
 
 auto StateAtomCondLit::propagate() -> bool {
-    assert(propagated_ == 0 && enqueued_ != 0);
+    assert(!is_propagated() && enqueued_ != 0);
     enqueued_ = 0;
     assert(false_ == 0 || blocked_ > 0);
-    if (blocked_ == 0) {
-        propagated_ = 1;
-    }
-    return propagated_ != 0;
+    return blocked_ == 0;
 }
 
 [[nodiscard]] auto StateAtomCondLit::is_fact(MapElemCondLit const &elems) const -> bool {
@@ -338,10 +335,12 @@ auto MatchCondLit::signature(VariableSet const &bound, [[maybe_unused]] Variable
 auto MatchCondLit::match(EvalContext const &ctx, Symbol const *sym) const -> bool {
     if (type_ == LitCondLitType::premise) {
         auto it = state_->atom_nth(Symbol::to_rep(*sym));
-        return match_(ctx.ass(), it.key(), state_->vars_global()) &&
-               match_(ctx.ass(), std::next(sym), state_->vars_local());
+        match_(ctx.ass(), it.key(), state_->vars_global());
+        match_(ctx.ass(), std::next(sym), state_->vars_local());
+    } else {
+        match_(ctx.ass(), sym, state_->vars_global());
     }
-    return match_(ctx.ass(), sym, state_->vars_global());
+    return true;
 }
 
 auto MatchCondLit::eval(EvalContext const &ctx) const -> std::optional<Symbol const *> {
@@ -379,18 +378,14 @@ auto MatchCondLit::type() const -> LitCondLitType {
     return type_;
 }
 
-auto MatchCondLit::match_(Assignment &ass, Symbol const *sym, VariableVec const &vars) -> bool {
+void MatchCondLit::match_(Assignment &ass, Symbol const *sym, VariableVec const &vars) {
+    // NOTE: the matchers unbind all variables of the literal before matching
+    // and global and local variables are disjoint
     for (auto var : vars) {
-        if (auto &opt = ass[var]; opt) {
-            if (*opt != *sym) {
-                return false;
-            }
-        } else {
-            ass[var] = *sym;
-        }
+        assert(!ass[var].has_value());
+        ass[var] = *sym;
         sym = std::next(sym);
     }
-    return true;
 }
 
 // LitCondLit

@@ -119,25 +119,26 @@ class StateAtomCondLit {
     //! atoms. As a consequence, an atom that has been propagated cannot be
     //! marked as false later on.
     [[nodiscard]] auto enqueue() -> bool;
-    //! Propagate a previously enqueued atom.
+    //! Dequeue a previously enqueued atom.
     //!
-    //! Returns true if no element of the atom is blocked.
+    //! Returns true if no element of the atom is blocked, in which case the
+    //! atom has to be added to the base of propagated atoms.
     [[nodiscard]] auto propagate() -> bool;
     //! Check if all elements of the atom are facts.
-    //!
-    //! Note that this is not sufficient to check whether the atom is fact in
-    //! case the premise is multipass.
     [[nodiscard]] auto is_fact(MapElemCondLit const &elems) const -> bool;
     //! Check if the atom has been marked false.
     [[nodiscard]] auto is_false() const -> bool { return false_ != 0; }
-    //! Check if the atom has been derived.
-    [[nodiscard]] auto has_offset() const -> bool { return offset_ > 0; }
-    //! Mark the atom as derived setting its derived index.
+    //! Check if the atom has been propagated.
+    [[nodiscard]] auto is_propagated() const -> bool { return offset_ > 0; }
+    //! Mark the atom as propagated setting its index in the base of propagated atoms.
     void set_offset(size_t offset) { offset_ = offset + 1; }
-    //! The index of the atom in the vector of derived atoms.
+    //! The index of the atom in the base of propagated atoms.
     //!
-    //! The index is set once an atom is propagated and added to the set of derived atoms.
-    [[nodiscard]] auto offset() const -> size_t { return offset_ - 1; }
+    //! Only valid if the atom has been propagated.
+    [[nodiscard]] auto offset() const -> size_t {
+        assert(is_propagated());
+        return offset_ - 1;
+    }
 
     //! Get the unique id of the atom.
     //!
@@ -155,8 +156,7 @@ class StateAtomCondLit {
 
   private:
     std::vector<size_t> elems_;
-    uint64_t blocked_ : 61 = 0;
-    uint64_t propagated_ : 1 = 0;
+    uint64_t blocked_ : 62 = 0;
     uint64_t enqueued_ : 1 = 0;
     uint64_t false_ : 1 = 0;
     size_t uid_ = invalid_offset;
@@ -214,7 +214,7 @@ class BaseCondLit : public BaseImpl<Symbol const *, BaseCondLit> {
 
     //! Map a key to its index in the base.
     [[nodiscard]] auto index(Key const &key) const -> size_t {
-        if (auto it = atoms_->find(key); it != atoms_->end() && it->second.has_offset()) {
+        if (auto it = atoms_->find(key); it != atoms_->end() && it->second.is_propagated()) {
             return it->second.offset();
         }
         return size();
@@ -308,7 +308,11 @@ class StateCondLit : public State {
 
     //! Check if the given atom is a fact.
     //!
-    //! Note that it is not sufficient to check the fact state of the atom.
+    //! This is the case if all elements of the atom are facts and the premise
+    //! is single-pass. With a single-pass premise, all elements of an atom are
+    //! grounded in the generation the atom is first encountered. With a
+    //! multi-pass premise, further elements might be added after the atom has
+    //! been output, so the atom is never a fact.
     [[nodiscard]] auto atom_is_fact(MapAtomCondLit::iterator it) -> bool;
 
     //! Get an iterator to an element given an assignment.
@@ -375,7 +379,8 @@ class MatchCondLit {
     [[nodiscard]] auto type() const -> LitCondLitType;
 
   private:
-    [[nodiscard]] static auto match_(Assignment &ass, Symbol const *sym, VariableVec const &vars) -> bool;
+    //! Bind the given variables to the given symbols.
+    static void match_(Assignment &ass, Symbol const *sym, VariableVec const &vars);
 
     std::vector<Symbol> mutable eval_;
     StateCondLit *state_;
