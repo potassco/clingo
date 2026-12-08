@@ -68,15 +68,17 @@ namespace CppClingo::Ground {
 //! counts its blocked elements and is propagated once the count drops to
 //! zero; a conclusion unblocks its element. Without a conclusion, a blocked
 //! element can never be unblocked, and the atom is marked false right away.
-//! Only atoms without a conclusion can become false. Grounding is
-//! monotonic: once an atom has been propagated, it is never retracted, and
-//! rules may already have matched it. Elements arriving later (recursive
-//! premises) are still added. A false element marks the atom false even
-//! then: it replaces all other elements, which makes the output of the atom
-//! false, and no further elements are gathered. For the same reason, an atom
-//! can only be a fact if its premise is single-pass. The atoms are
-//! output by StateCondLit::output at the end of the component, each element
-//! with its premise and, if derived, its conclusion.
+//! Grounding is monotonic: once an atom has been propagated, it is never
+//! retracted, and rules may already have matched it. Elements arriving
+//! later (recursive premises) are still added. Without a conclusion, a false
+//! element marks the atom false even then: it replaces all other elements,
+//! which makes the output of the atom false, and no further elements are
+//! gathered. With a conclusion, a late element with a fact premise whose
+//! conclusion is never derived also makes the output false, but the other
+//! elements are kept. For the same reason, an atom can only be a fact if
+//! its premise is single-pass. The atoms are output by StateCondLit::output
+//! after each refined component, each element with its premise and, if
+//! derived, its conclusion.
 //!
 //! **Example.** In the program
 //!
@@ -407,7 +409,7 @@ class StateCondLit : public State {
     //!
     //! Assumes that the given atom iterator points to a valid atom and all
     //! local and global variables are bound. Returns an end iterator if the
-    //! atom does not exist.
+    //! element does not exist.
     [[nodiscard]] auto elem_find(Assignment const &ass, MapAtomCondLit::iterator it) -> MapElemCondLit::iterator;
 
     //! Output the now complete conditional literal.
@@ -440,16 +442,15 @@ class MatchCondLit {
 
     //! Construct the matcher.
     MatchCondLit(StateCondLit &state, LitCondLitType type) : state_{&state}, type_{type} {
-        eval_.reserve(type_ == LitCondLitType::premise
-                          ? std::max(state_->vars_global().size(), state_->vars_local().size() + 1)
-                          : state_->vars_global().size());
+        eval_.reserve(type_ == LitCondLitType::premise ? state_->vars_local().size() + 1
+                                                       : state_->vars_global().size());
     }
 
     //! Get the variables of the matcher.
     [[nodiscard]] auto vars() const -> VariableSet;
 
     //! Get the signature of the matcher.
-    [[nodiscard]] auto signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind) const
+    [[nodiscard]] static auto signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind)
         -> VariableVec;
 
     //! Match a span of symbols representing an atom or element with the assignment.
@@ -498,7 +499,7 @@ class LitCondLit : public Lit, private MatchCondLit {
     [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
 
     size_t index_;
-    size_t offset_ = 0;
+    size_t offset_ = invalid_offset;
 };
 
 //! The state of a single-pass conditional literal for one assignment of its

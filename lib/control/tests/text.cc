@@ -282,6 +282,29 @@ TEST_CASE("grounder_text") {
                                   "ok :- #false: .\n"
                                   "#show.\n");
         }
+        SECTION("condlit_rec_conclusion_false_late") {
+            // the conditional literal is propagated with the element for
+            // c(2); the element for c(3) has a fact premise but its
+            // conclusion is never derived, so it alone is output
+            grd.parse(R"(
+                #show.
+                { f(2) }. f(3).
+                c(1). c(X+1) :- c(X), X < 4.
+                c(9) :- ok.
+                g(X) :- f(X), c(X), X < 3.
+                ok :- g(X) : c(X), X >= 2.)");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "f(3).\n"
+                                  "c(1).\n"
+                                  "{ f(2) }.\n"
+                                  "c(2).\n"
+                                  "c(9) :- ok.\n"
+                                  "c(3).\n"
+                                  "g(2) :- f(2).\n"
+                                  "c(4).\n"
+                                  "ok :- #false: .\n"
+                                  "#show.\n");
+        }
         SECTION("condlit_dedup") {
             // Z only occurs in facts, so all elements are equal and output once
             grd.parse(R"(

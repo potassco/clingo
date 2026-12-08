@@ -137,19 +137,37 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitDisjunction const &lit, Ground:
 
 namespace {
 
+//! The result of analyzing a conditional literal.
+struct CondLitInfo {
+    //! Whether the conclusion is shifted into the premise.
+    bool shift;
+    //! Whether there is a conclusion that is not shifted.
+    bool has_conclusion;
+    //! Whether the conclusion is single-pass.
+    bool sp_conclusion;
+    //! Whether the premise is single-pass.
+    bool sp_premise;
+    //! The index of the statement gathering the empty atoms.
+    size_t empty_index;
+    //! The index of the statement gathering the premises.
+    size_t premise_index;
+    //! The index of the conditional literal.
+    size_t lit_index;
+};
+
 //! Analyze the given conditional literal and return the required indices for grounding.
-[[nodiscard]] auto analyze(BuildContext &ctx, Input::CondLit const &lit)
-    -> std::tuple<bool, bool, bool, size_t, size_t, size_t> {
+[[nodiscard]] auto analyze(BuildContext &ctx, Input::CondLit const &lit) -> CondLitInfo {
     assert(!Input::is_fixed(lit.lit()).value_or(false));
 
-    auto has_conclusion = !Input::is_fixed(lit.lit()).has_value();
     auto sp_body = ctx.single_pass_body();
     auto sp_premise = intersects(ctx.type(), Input::ComponentType::single_pass) ||
                       std::ranges::all_of(lit.cond(), [&](auto const &lit) { return ctx.single_pass(lit); });
     auto sp_conclusion = ctx.single_pass(lit.lit());
-    // NOTE: a single-pass conclusion is shifted into the premise and only
-    // positive conclusions need cycle information in the backend
-    if (has_conclusion && !sp_premise && !sp_conclusion) {
+    // NOTE: a single-pass conclusion is shifted into the premise
+    auto shift = sp_conclusion && !Input::is_fixed(lit.lit()).has_value();
+    auto has_conclusion = !sp_conclusion && !Input::is_fixed(lit.lit()).has_value();
+    // NOTE: only positive conclusions need cycle information in the backend
+    if (has_conclusion && !sp_premise) {
         ctx.require_cycles();
     }
 
@@ -167,13 +185,14 @@ namespace {
         lit_index = has_conclusion ? ctx.next_index() : premise_index;
     }
 
-    return {has_conclusion, sp_conclusion, sp_premise, empty_index, premise_index, lit_index};
+    return {shift, has_conclusion, sp_conclusion, sp_premise, empty_index, premise_index, lit_index};
 }
 
 } // namespace
 
 void build_bd_lit(BuildContext &ctx, Input::BdLitConjunction const &lit, Ground::ProfileNodeInternal *node) {
-    auto [has_conclusion, sp_conclusion, sp_premise, empty_index, premise_index, lit_index] = analyze(ctx, lit.lit());
+    auto [shift, has_conclusion, sp_conclusion, sp_premise, empty_index, premise_index, lit_index] =
+        analyze(ctx, lit.lit());
     bool domain = true;
     auto add_lit = [&](auto &body, auto &vars, auto const &lit) {
         build_lit(ctx, lit,
@@ -188,7 +207,6 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitConjunction const &lit, Ground:
     };
 
     // convert conclusion and premise
-    bool shift = sp_conclusion && has_conclusion;
     auto vars_lit = Ground::VariableSet{};
     auto premise = Ground::ULitVec{};
     premise.reserve(lit.lit().cond().size() + 1 + static_cast<size_t>(shift));
@@ -197,7 +215,6 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitConjunction const &lit, Ground:
     }
 
     if (shift) {
-        has_conclusion = false;
         add_lit(premise, vars_lit, Input::negate(lit.lit().lit()));
     }
 
@@ -207,10 +224,12 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitConjunction const &lit, Ground:
         add_lit(conclusion, vars_lit, lit.lit().lit());
         // NOTE: like in the single-pass case, elements whose conclusion is
         // undefined are dropped
+        // NOTE: only positive symbolic literals can be multi-pass, all
+        // other conclusions are shifted
+        auto const *sym = std::get_if<Input::LitSymbolic>(&lit.lit().lit());
+        assert(sym != nullptr && sym->sign() == Sign::none);
         auto can_fail = std::vector<Input::Term>{};
-        if (auto const *sym = std::get_if<Input::LitSymbolic>(&lit.lit().lit()); sym != nullptr) {
-            Input::extract_can_fail(sym->term(), can_fail);
-        }
+        Input::extract_can_fail(sym->term(), can_fail);
         if (!can_fail.empty()) {
             auto terms = Ground::UTermVec{};
             terms.reserve(can_fail.size());
@@ -251,33 +270,34 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitConjunction const &lit, Ground:
     }
     // handle the multi-pass case
     else {
-        auto &base = ctx.state<Ground::StateCondLit>(std::move(vars_local), std::move(vars_global), lit_index,
-                                                     has_conclusion, sp_premise, domain);
+        auto &state = ctx.state<Ground::StateCondLit>(std::move(vars_local), std::move(vars_global), lit_index,
+                                                      has_conclusion, sp_premise, domain);
 
         // convert body
         auto body = Ground::copy_uvec(ctx.body());
 
         // create: empty(clit(G)) :- B1.
-        ctx.gcomp().add(std::make_unique<Ground::StmCondLit>(Ground::StmCondLitType::empty, base, std::move(body),
+        ctx.gcomp().add(std::make_unique<Ground::StmCondLit>(Ground::StmCondLitType::empty, state, std::move(body),
                                                              ctx.inc_priority(), empty_index, get_node(false)));
 
         // create: premise(clit(G),L) :- empty(clit(G)), P.
         premise.insert(premise.begin(),
-                       std::make_unique<Ground::LitCondLit>(Ground::LitCondLitType::empty, base, empty_index));
-        ctx.gcomp().add(std::make_unique<Ground::StmCondLit>(Ground::StmCondLitType::premise, base, std::move(premise),
+                       std::make_unique<Ground::LitCondLit>(Ground::LitCondLitType::empty, state, empty_index));
+        ctx.gcomp().add(std::make_unique<Ground::StmCondLit>(Ground::StmCondLitType::premise, state, std::move(premise),
                                                              ctx.inc_priority(), premise_index, get_node(false)));
 
         // create: conclusion(clit(G),L) :- premise(clit(G),L), C.
         if (has_conclusion) {
             conclusion.insert(conclusion.begin(), std::make_unique<Ground::LitCondLit>(Ground::LitCondLitType::premise,
-                                                                                       base, premise_index));
-            ctx.gcomp().add(std::make_unique<Ground::StmCondLit>(Ground::StmCondLitType::conclusion, base,
+                                                                                       state, premise_index));
+            ctx.gcomp().add(std::make_unique<Ground::StmCondLit>(Ground::StmCondLitType::conclusion, state,
                                                                  std::move(conclusion), ctx.inc_priority(), lit_index,
                                                                  get_node(false)));
         }
 
         // create: H :- B1, clit(G), B2.
-        ctx.body().emplace_back(std::make_unique<Ground::LitCondLit>(Ground::LitCondLitType::lit, base, base.index()));
+        ctx.body().emplace_back(
+            std::make_unique<Ground::LitCondLit>(Ground::LitCondLitType::lit, state, state.index()));
     }
 }
 

@@ -246,7 +246,15 @@ void StateCondLit::output([[maybe_unused]] Logger &log, [[maybe_unused]] SymbolS
         if (auto uid = atom.uid(); uid) {
             elems.clear();
             for (auto const &elem_idx : atom.elems()) {
-                auto const &[tuple, elem] = *elems_.nth(elem_idx);
+                auto const &elem = elems_.nth(elem_idx)->second;
+                // NOTE: an element whose premise is a fact and whose
+                // conclusion has not been derived is false and makes the
+                // whole conditional literal false
+                if (elem.is_blocked()) {
+                    elems.clear();
+                    elems.emplace_back(elem.conclusion(), elem.premise());
+                    break;
+                }
                 if (!elem.is_fact()) {
                     elems.emplace_back(elem.conclusion(), elem.premise());
                 }
@@ -353,8 +361,7 @@ auto MatchCondLit::vars() const -> VariableSet {
     return state_->vars(type_ == LitCondLitType::premise);
 }
 
-auto MatchCondLit::signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind) const -> VariableVec {
-    static_cast<void>(this);
+auto MatchCondLit::signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind) -> VariableVec {
     return {bound.begin(), bound.end()};
 }
 
@@ -427,7 +434,7 @@ auto operator<<(std::ostream &out, LitCondLitType type) -> std::ostream & {
             break;
         }
         case LitCondLitType::lit: {
-            out << "condlit";
+            out << "lit";
             break;
         }
     }
@@ -455,6 +462,7 @@ auto LitCondLit::do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherTyp
         index = index_;
     }
     auto &match = static_cast<MatchCondLit &>(*this);
+    offset_ = invalid_offset;
     if (this->type() == LitCondLitType::empty) {
         return {make_atom_matcher(mbr, bound, state().base_empty(), match, type, offset_), index};
     }
@@ -480,9 +488,12 @@ void LitCondLit::do_print(std::ostream &out) const {
     }
 }
 
-auto LitCondLit::do_output(EvalContext const &ctx, OutputLit &out) const -> bool {
+auto LitCondLit::do_output([[maybe_unused]] EvalContext const &ctx, OutputLit &out) const -> bool {
     if (type() == LitCondLitType::lit) {
-        auto it = state().atom_find(ctx.ass());
+        // NOTE: the literal has been matched and the matcher stores the
+        // index of the atom in the base
+        assert(offset_ != invalid_offset);
+        auto it = state().base_lit().nth(offset_);
         if (state().atom_is_fact(it)) {
             return false;
         }
@@ -573,7 +584,11 @@ auto LitCondLitStrat::do_matcher(std::pmr::monotonic_buffer_resource &mbr, [[may
     auto lin = Linearizer{mbr, EstimateFunction::average, EstimateSelector::pred, AssignmentHeuristic{}};
     auto queue = Queue{};
     lin.start(queue);
-    lin.prepare(static_cast<InstanceCallback &>(*this), premise_, state_->vars(true), state_->vars_global());
+    // NOTE: the elements are not identified by the local variables, so
+    // instances differing only in local variables of domain literals are
+    // duplicates; the linearizer adds the variables of the other literals,
+    // whose output depends on them, and the global variables are outer ones
+    lin.prepare(static_cast<InstanceCallback &>(*this), premise_, {}, state_->vars_global());
     auto insts = queue.release();
     assert(insts.size() == 1);
     return {std::make_unique<MatcherCondLitStrat>(*state_, std::move(insts.front())), std::nullopt};
@@ -719,8 +734,7 @@ void StmCondLit::do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_unuse
             break;
         }
         case StmCondLitType::premise: {
-            // NOTE: without a conclusion, nothing consumes the premise base and
-            // the index is the one of the conditional literal
+            // NOTE: only the conclusion statement consumes the premise base
             if (state_->has_conclusion() && state_->base_premise().has_update() && (index_ != stratified_index)) {
                 queue.propagate(index_);
             }

@@ -125,4 +125,27 @@ TEST_CASE_METHOD(Fixture, "profile sort literal", "[cxx][profile]") {
     REQUIRE(leaf.matches >= 3);
 }
 
+TEST_CASE_METHOD(Fixture, "profile conditional literal", "[cxx][profile]") {
+    // Z only occurs in a fact, so its values are not enumerated once an
+    // element has been reported
+    ctl.parse_string("d(1..3). e(1..2). { x(1..2) }. h :- x(Y) : e(Y), d(Z).");
+    ctl.ground();
+
+    auto profile = ctl.profile();
+    REQUIRE(std::holds_alternative<ProfileNodeInternal>(profile.back()));
+
+    auto const &rule = std::get<ProfileNodeInternal>(profile.back());
+    REQUIRE_FALSE(rule.children.empty());
+    REQUIRE(std::holds_alternative<ProfileNodeInternal>(rule.children.front()));
+
+    auto const &cond = std::get<ProfileNodeInternal>(rule.children.front());
+    REQUIRE(cond.key == "x(Y): e(Y), d(Z)");
+    REQUIRE(cond.nested);
+    REQUIRE_FALSE(cond.children.empty());
+    REQUIRE(std::holds_alternative<ProfileNodeLeaf>(cond.children.front()));
+
+    auto const &leaf = std::get<ProfileNodeLeaf>(cond.children.front());
+    REQUIRE(leaf.instances == 2);
+}
+
 } // namespace Clingo::Test
