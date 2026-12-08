@@ -63,7 +63,7 @@ class Linearizer {
     void prepare(InstanceCallback &cb, ULitVec const &body, VariableSet important);
 
   private:
-    //! Build the dependency graph among literals and variables.
+    //! Build the dependency graph among literals and variables and estimate unknown domain sizes.
     void build_(ULitVec const &lits);
     //! Create matchers for literals ordering them heuristically.
     auto order_(InstanceCallback &cb, std::vector<MatcherType> const &todo, VariableSet const &important,
@@ -78,6 +78,8 @@ class Linearizer {
     std::vector<std::tuple<size_t, std::vector<size_t>, std::vector<size_t>>> lit_map_;
     //! A map from variables to provided literals.
     std::vector<std::vector<size_t>> var_map_;
+    //! The estimated size of domains that are not known yet.
+    double estimate_ = 0;
     EstimateFunction fun_;
     EstimateSelector sel_;
     AssignmentHeuristic assign_;
@@ -196,9 +198,7 @@ class StmWeakConstraint : public Stm {
 
     // InstanceCallback interface
     void do_print_head(std::ostream &out) const override;
-    void do_init(size_t gen) override;
     [[nodiscard]] auto do_report(EvalContext const &ctx) -> bool override;
-    void do_propagate(SymbolStore &store, OutputStm &out, Queue &queue) override;
     [[nodiscard]] auto do_priority() const -> size_t override { return std::numeric_limits<size_t>::max(); }
     [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return node_; }
 
@@ -207,7 +207,7 @@ class StmWeakConstraint : public Stm {
     UTermVec terms_;
     ULitVec body_;
     Symbol res_weight_;
-    std::optional<Symbol> res_prio_;
+    Symbol res_prio_;
     SymbolVec res_terms_;
     ProfileNodeInternal *node_;
 };
@@ -232,9 +232,7 @@ class StmHeuristic : public Stm {
 
     // InstanceCallback interface
     void do_print_head(std::ostream &out) const override;
-    void do_init(size_t gen) override;
     [[nodiscard]] auto do_report(EvalContext const &ctx) -> bool override;
-    void do_propagate(SymbolStore &store, OutputStm &out, Queue &queue) override;
     [[nodiscard]] auto do_priority() const -> size_t override { return std::numeric_limits<size_t>::max(); }
     [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return node_; }
 
@@ -269,9 +267,7 @@ class StmEdge : public Stm {
 
     // InstanceCallback interface
     void do_print_head(std::ostream &out) const override;
-    void do_init(size_t gen) override;
     [[nodiscard]] auto do_report(EvalContext const &ctx) -> bool override;
-    void do_propagate(SymbolStore &store, OutputStm &out, Queue &queue) override;
     [[nodiscard]] auto do_priority() const -> size_t override { return std::numeric_limits<size_t>::max(); }
     [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return node_; }
 
@@ -301,9 +297,7 @@ class StmShow : public Stm {
 
     // InstanceCallback interface
     void do_print_head(std::ostream &out) const override;
-    void do_init(size_t gen) override;
     [[nodiscard]] auto do_report(EvalContext const &ctx) -> bool override;
-    void do_propagate(SymbolStore &store, OutputStm &out, Queue &queue) override;
     [[nodiscard]] auto do_priority() const -> size_t override { return std::numeric_limits<size_t>::max(); }
     [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return node_; }
 
@@ -331,9 +325,7 @@ class StmProject : public Stm {
 
     // InstanceCallback interface
     void do_print_head(std::ostream &out) const override;
-    void do_init(size_t gen) override;
     [[nodiscard]] auto do_report(EvalContext const &ctx) -> bool override;
-    void do_propagate(SymbolStore &store, OutputStm &out, Queue &queue) override;
     [[nodiscard]] auto do_priority() const -> size_t override { return std::numeric_limits<size_t>::max(); }
     [[nodiscard]] auto do_is_important([[maybe_unused]] size_t index) const -> bool override { return false; }
     [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return node_; }

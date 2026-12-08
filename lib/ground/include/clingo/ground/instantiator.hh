@@ -133,9 +133,10 @@ class InstanceCallback {
     [[nodiscard]] auto profile_node() const -> ProfileNodeInternal * { return do_profile_node(); }
 
   private:
-    virtual void do_init(size_t gen) = 0;
+    virtual void do_init([[maybe_unused]] size_t gen) {}
     [[nodiscard]] virtual auto do_report(EvalContext const &ctx) -> bool = 0;
-    virtual void do_propagate(SymbolStore &store, OutputStm &out, Queue &queue) = 0;
+    virtual void do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_unused]] OutputStm &out,
+                              [[maybe_unused]] Queue &queue) {}
     [[nodiscard]] virtual auto do_priority() const -> size_t = 0;
     virtual void do_print_head(std::ostream &out) const = 0;
     [[nodiscard]] virtual auto do_is_important([[maybe_unused]] size_t index) const -> bool { return true; }

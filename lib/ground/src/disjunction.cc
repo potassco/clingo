@@ -271,10 +271,7 @@ void StmDisjunction::do_init([[maybe_unused]] size_t gen) {
 
 auto StmDisjunction::do_report(EvalContext const &ctx) -> bool {
     auto &lit = state_->insert_atom(ctx.ass()).first.value();
-    auto &out = ctx.out().body();
-    for (auto const &lit : body_) {
-        std::ignore = lit->output(ctx, out);
-    }
+    output_lits(ctx, body_, ctx.out().body());
     lit.uid(ctx.out().disjunctive_rule(lit.uid()));
     // Note: in principle, it would be possible to detect false disjunctions
     // in the stratified case.
@@ -325,13 +322,7 @@ auto StmDisjunctionElem::do_report(EvalContext const &ctx) -> bool {
     if (auto it = state_->insert_atom(ass).first; !it.value().is_fact()) {
         auto get_cond = [this, &ctx] {
             // output the condition
-            bool fact = true;
-            auto &out = ctx.out().cond();
-            for (auto const &lit : body_) {
-                if (lit->output(ctx, out)) {
-                    fact = false;
-                }
-            }
+            auto fact = output_lits(ctx, body_, ctx.out().cond());
             return std::make_pair(ctx.out().cond_id(), fact);
         };
         // insert the element

@@ -89,13 +89,7 @@ auto StateCondLit::add_premise(EvalContext const &ctx, ULitVec const &premise) -
         return false;
     }
 
-    bool fact = true;
-    auto &out = ctx.out().cond();
-    for (auto const &lit : premise) {
-        if (lit->output(ctx, out)) {
-            fact = false;
-        }
-    }
+    auto fact = output_lits(ctx, premise, ctx.out().cond());
 
     auto &ass = ctx.ass();
     auto *syms_elem = static_cast<Symbol *>(mbr_->allocate((local_.size() + 1) * sizeof(Symbol), alignof(Symbol)));
@@ -441,18 +435,11 @@ class MatcherCondLitStrat : public OnceMatcher {
 
 } // namespace
 
-void LitCondLitStrat::do_init([[maybe_unused]] size_t gen) {
-}
-
 auto LitCondLitStrat::do_report(EvalContext const &ctx) -> bool {
     // In the stratified case, the conclusion is always false. Furthermore,
     // exactly one literal is bound. Thus, we can exit instantiation early
     // here.
     return state_->add_premise(ctx, premise_);
-}
-
-void LitCondLitStrat::do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_unused]] OutputStm &out,
-                                   [[maybe_unused]] Queue &queue) {
 }
 
 auto LitCondLitStrat::do_priority() const -> size_t {
@@ -630,13 +617,7 @@ auto StmCondLit::do_report(EvalContext const &ctx) -> bool {
                 // However, it is also possible to optimize small size
                 // conditions, which should provide similar storage benefits
                 // and keeps the interface simpler.
-                bool fact = true;
-                auto &out = ctx.out().cond();
-                for (auto const &lit : body_) {
-                    if (lit->output(ctx, out)) {
-                        fact = false;
-                    }
-                }
+                auto fact = output_lits(ctx, body_, ctx.out().cond());
                 state_->add_conclusion(ctx.ass(), it, ctx.out().cond_id(), fact);
             }
             break;

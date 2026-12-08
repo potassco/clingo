@@ -582,13 +582,7 @@ void StmAssignAggrElem::do_init(size_t gen) {
 }
 
 auto StmAssignAggrElem::get_cond_(EvalContext const &ctx) -> std::pair<size_t, bool> {
-    bool fact = true;
-    auto &out = ctx.out().cond();
-    for (auto const &lit : std::span{body_}.subspan(0, num_cond_)) {
-        if (lit->output(ctx, out)) {
-            fact = false;
-        }
-    }
+    auto fact = output_lits(ctx, std::span{body_}.first(num_cond_), ctx.out().cond());
     return {ctx.out().cond_id(), fact};
 }
 

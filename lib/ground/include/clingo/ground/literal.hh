@@ -17,6 +17,7 @@
 #include <memory>
 #include <memory_resource>
 #include <optional>
+#include <span>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -123,6 +124,11 @@ class Lit {
     [[nodiscard]] virtual auto do_hash() const -> size_t = 0;
     [[nodiscard]] virtual auto do_equal_to(Lit const &other) const -> bool = 0;
 };
+
+//! Output the given literals.
+//!
+//! Returns true if all literals are facts, that is, none of them had to be output.
+auto output_lits(EvalContext const &ctx, std::span<ULit const> lits, OutputLit &out) -> bool;
 
 //! A literal representing a comparison.
 class LitComparison : public Lit {

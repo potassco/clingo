@@ -535,10 +535,7 @@ void StmHdAggr::do_init(size_t gen) {
 auto StmHdAggr::do_report(EvalContext const &ctx) -> bool {
     if (auto res = state_->insert_atom(ctx)) {
         auto &aggr = res->first.value();
-        auto &out = ctx.out().body();
-        for (auto const &lit : body_) {
-            std::ignore = lit->output(ctx, out);
-        }
+        output_lits(ctx, body_, ctx.out().body());
         aggr.uid(ctx.out().aggr_rule(aggr.uid()));
     }
     // Note: in principle, it would be possible to detect false head aggregates
@@ -590,13 +587,7 @@ void StmHdAggrElem::do_init(size_t gen) {
 }
 
 auto StmHdAggrElem::get_cond_(EvalContext const &ctx) -> std::pair<size_t, bool> {
-    bool fact = true;
-    auto &out = ctx.out().cond();
-    for (auto const &lit : body_) {
-        if (lit->output(ctx, out)) {
-            fact = false;
-        }
-    }
+    auto fact = output_lits(ctx, body_, ctx.out().cond());
     return {ctx.out().cond_id(), fact};
 }
 

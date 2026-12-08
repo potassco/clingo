@@ -9,6 +9,45 @@ namespace CppClingo::Ground {
 static constexpr double score_fast = -1.0;
 static constexpr double score_maybe_fast = -0.1;
 
+namespace {
+
+//! Score an atom matched against a base of the given size.
+//!
+//! Negative literals only check whether atoms exist and score zero. Empty
+//! complete domains can only make the body fail and score as fast. Domains of
+//! recursive literals are not complete yet and estimated to be at least of
+//! the given estimate.
+auto score_atom(Term const &atom, Sign sign, bool single_pass, double size, std::vector<bool> const &bound,
+                double estimate) -> double {
+    if (sign == Sign::once) {
+        return 0;
+    }
+    if (single_pass && size == 0) {
+        return score_fast;
+    }
+    return atom.score(single_pass ? size : std::max(size, estimate), bound);
+}
+
+//! The size of a base if its domain is complete.
+auto complete_size(AtomBase const &base, bool single_pass) -> std::optional<double> {
+    if (single_pass) {
+        return static_cast<double>(base.size());
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+auto output_lits(EvalContext const &ctx, std::span<ULit const> lits, OutputLit &out) -> bool {
+    auto fact = true;
+    for (auto const &lit : lits) {
+        if (lit->output(ctx, out)) {
+            fact = false;
+        }
+    }
+    return fact;
+}
+
 void LitInterval::do_print(std::ostream &out) const {
     out << *lhs_ << "=" << *lower_ << ".." << *upper_;
 }
@@ -454,22 +493,11 @@ auto LitSymbolic::do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherTy
 }
 
 auto LitSymbolic::do_score(std::vector<bool> const &bound, double estimate) const -> double {
-    if (sign_ != Sign::once) {
-        auto size = static_cast<double>(base_->size());
-        if (single_pass() && size == 0) {
-            return -1;
-        }
-        auto estimated = single_pass() ? size : std::max(size, estimate);
-        return atom_->score(estimated, bound);
-    }
-    return 0;
+    return score_atom(*atom_, sign_, single_pass(), static_cast<double>(base_->size()), bound, estimate);
 }
 
 auto LitSymbolic::do_domain_size([[maybe_unused]] EstimateSelector sel) const -> std::optional<double> {
-    if (single_pass()) {
-        return static_cast<double>(base_->size());
-    }
-    return std::nullopt;
+    return complete_size(*base_, single_pass());
 }
 
 auto LitSymbolic::do_hash() const -> size_t {
@@ -581,22 +609,14 @@ auto LitProject::do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherTyp
 }
 
 auto LitProject::do_score(std::vector<bool> const &bound, double estimate) const -> double {
-    if (sign_ != Sign::once) {
-        auto size = static_cast<double>(state_->base().size());
-        if (single_pass() && size == 0) {
-            return -1;
-        }
-        auto estimated = single_pass() ? size : std::max(size, estimate);
-        return atom_->score(estimated, bound);
-    }
-    return 0;
+    // NOTE: the projected base is only populated when matching starts, so the
+    // full base and atom are used; projected positions score like bound
+    // variables, which estimates the number of distinct projections
+    return score_atom(*atom_, sign_, single_pass(), static_cast<double>(state_->base().size()), bound, estimate);
 }
 
 auto LitProject::do_domain_size([[maybe_unused]] EstimateSelector sel) const -> std::optional<double> {
-    if (single_pass()) {
-        return static_cast<double>(state_->base().size());
-    }
-    return std::nullopt;
+    return complete_size(state_->base(), single_pass());
 }
 
 auto LitProject::do_hash() const -> size_t {

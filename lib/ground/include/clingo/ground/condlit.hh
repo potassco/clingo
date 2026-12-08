@@ -482,9 +482,7 @@ class LitCondLitStrat : public Lit, private InstanceCallback {
     [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return node_; }
 
     // cb interface
-    void do_init(size_t gen) override;
     [[nodiscard]] auto do_report(EvalContext const &ctx) -> bool override;
-    void do_propagate(SymbolStore &store, OutputStm &out, Queue &queue) override;
     [[nodiscard]] auto do_priority() const -> size_t override;
     void do_print_head(std::ostream &out) const override;
 

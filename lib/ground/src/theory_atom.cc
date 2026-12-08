@@ -365,18 +365,11 @@ auto StmTheoryElement::do_report(EvalContext const &ctx) -> bool {
     auto it = state_->find_atom(ass);
     auto get_cond = [this, &ctx] {
         // output the condition
-        auto &out = ctx.out().cond();
-        for (auto const &lit : body_) {
-            std::ignore = lit->output(ctx, out);
-        }
+        output_lits(ctx, body_, ctx.out().cond());
         return ctx.out().cond_id();
     };
     state_->insert_elem(ctx, it, tuple_, elem_key_, get_cond);
     return true;
-}
-
-void StmTheoryElement::do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_unused]] OutputStm &out,
-                                    [[maybe_unused]] Queue &queue) {
 }
 
 auto StmTheoryElement::do_priority() const -> size_t {
@@ -471,10 +464,7 @@ void StmHdTheory::do_init([[maybe_unused]] size_t gen) {
 
 auto StmHdTheory::do_report(EvalContext const &ctx) -> bool {
     if (auto name = state_->name()->eval(ctx)) {
-        auto &out = ctx.out().body();
-        for (auto const &lit : body_) {
-            std::ignore = lit->output(ctx, out);
-        }
+        output_lits(ctx, body_, ctx.out().body());
         auto rhs = std::optional<size_t>{};
         if (auto const &guard = state_->guard()) {
             rhs.emplace(guard->second->output(ctx, ctx.out().theory()));
@@ -484,10 +474,6 @@ auto StmHdTheory::do_report(EvalContext const &ctx) -> bool {
         atm.uid(ctx.out().theory_rule(atm.uid()));
     }
     return true;
-}
-
-void StmHdTheory::do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_unused]] OutputStm &out,
-                               [[maybe_unused]] Queue &queue) {
 }
 
 auto StmHdTheory::do_priority() const -> size_t {

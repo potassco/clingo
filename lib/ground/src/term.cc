@@ -1092,6 +1092,10 @@ auto TermFunction::do_score(double size, std::vector<bool> const &bound) const -
     double ret = 0.0;
     if (!args_.empty()) {
         auto len = static_cast<double>(args_.size());
+        // Each argument is assumed to take the len-th root of the number of
+        // symbols as values. Halving the size is a rough guess that only part
+        // of the symbols match the name, for example, if f/2 and g/2 share a
+        // domain; tuples have no name and use the full size.
         // NOLINTNEXTLINE(readability-magic-numbers)
         double root = std::max(1.0, std::pow(size / 2.0, 1.0 / len));
         for (const auto &x : args_) {

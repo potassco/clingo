@@ -4,8 +4,12 @@
 #include <clingo/util/print.hh>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <ranges>
+#include <span>
+#include <string_view>
+#include <utility>
 
 namespace CppClingo::Ground {
 
@@ -29,11 +33,7 @@ class AssignmentAnalyzer {
     auto propagate(VariableVec const &vars) -> std::span<size_t const> {
         last_ = trail_.size();
         for (auto var_idx : vars) {
-            auto &var = vars_[var_idx];
-            if (!var.bound) {
-                trail_.emplace_back(var_idx);
-                var.bound = true;
-            }
+            bind_(var_idx);
         }
         auto extra = trail_.size();
         for (auto cur = last_; cur < trail_.size(); ++cur) {
@@ -46,10 +46,7 @@ class AssignmentAnalyzer {
                     return true;
                 }
                 for (auto var_idx : node.prv) {
-                    if (!vars_[var_idx].bound) {
-                        vars_[var_idx].bound = true;
-                        trail_.emplace_back(var_idx);
-                    }
+                    bind_(var_idx);
                 }
                 return false;
             });
@@ -71,22 +68,30 @@ class AssignmentAnalyzer {
         bool bound = false;
     };
     struct Node {
-        size_t unbound_;
+        size_t unbound;
         VariableVec dep;
         VariableVec prv;
     };
 
+    //! Bind the given variable unless it is bound already.
+    void bind_(size_t var_idx) {
+        if (auto &var = vars_[var_idx]; !var.bound) {
+            var.bound = true;
+            trail_.emplace_back(var_idx);
+        }
+    }
+
     auto update_(Node &node) -> std::optional<size_t> {
         auto &dep = node.dep;
-        for (size_t i = node.unbound_ + 1, e = dep.size(); i < e; ++i) {
+        for (size_t i = node.unbound + 1, e = dep.size(); i < e; ++i) {
             if (!vars_[dep[i]].bound) {
-                node.unbound_ = i;
+                node.unbound = i;
                 return dep[i];
             }
         }
-        for (size_t i = 0, e = node.unbound_; i < e; ++i) {
+        for (size_t i = 0, e = node.unbound; i < e; ++i) {
             if (!vars_[dep[i]].bound) {
-                node.unbound_ = i;
+                node.unbound = i;
                 return dep[i];
             }
         }
@@ -103,24 +108,57 @@ class AssignmentAnalyzer {
 //!
 //! Directives cannot be conditional, so their conditions are treated as true.
 void output_condition(EvalContext const &ctx, ULitVec const &body, Location const &loc, bool &logged,
-                      char const *name) {
-    auto &out = ctx.out().body();
-    auto fact = true;
-    for (auto const &lit : body) {
-        if (lit->output(ctx, out)) {
-            fact = false;
-        }
-    }
-    if (!fact && !logged && ctx.log().check(MessageCode::info)) {
+                      std::string_view name) {
+    if (!output_lits(ctx, body, ctx.out().body()) && !logged && ctx.log().check(MessageCode::info)) {
         logged = true;
         CLINGO_REPORT_LOC(ctx.log(), info, loc)
             << "condition is not a fact:\n  the condition of the " << name << " directive is treated as true";
     }
 }
 
-//! Check whether the symbol is the positive constant with the given name.
-auto is_constant(Symbol const &sym, std::string_view name) -> bool {
-    return sym.type() == SymbolType::function && sym.args().empty() && !sym.has_classical_sign() && sym.name() == name;
+//! Evaluate a term that must evaluate to a number.
+//!
+//! Other symbols are reported once and treated like undefined terms.
+auto eval_number(EvalContext const &ctx, Term const &term, bool &logged) -> std::optional<Symbol> {
+    auto sym = term.eval(ctx);
+    if (sym && sym->type() != SymbolType::number) {
+        std::ignore = expect(ctx, term.loc(), logged, "number expected (got ", *sym, ")");
+        return std::nullopt;
+    }
+    return sym;
+}
+
+//! Names of constants and the values they stand for.
+template <class T, size_t N> using ConstantMap = std::array<std::pair<std::string_view, T>, N>;
+
+//! Evaluate a term that must evaluate to one of the given positive constants.
+//!
+//! Other symbols are reported once and treated like undefined terms.
+template <class T, size_t N>
+auto eval_constant(EvalContext const &ctx, Term const &term, bool &logged, ConstantMap<T, N> const &map,
+                   std::string_view what) -> std::optional<T> {
+    auto sym = term.eval(ctx);
+    if (!sym) {
+        return std::nullopt;
+    }
+    if (sym->type() == SymbolType::function && sym->args().empty() && !sym->has_classical_sign()) {
+        auto it = std::ranges::find_if(map, [&sym](auto const &entry) { return sym->name() == entry.first; });
+        if (it != map.end()) {
+            return it->second;
+        }
+    }
+    std::ignore = expect(ctx, term.loc(), logged, "unexpected ", what, " (got ", *sym, ")");
+    return std::nullopt;
+}
+
+//! Print a statement in rule form for debugging.
+void print_rule(std::ostream &out, Stm const &stm, std::span<size_t const> indices = {}) {
+    out << "max: ";
+    stm.print_head(out);
+    if (!indices.empty()) {
+        out << "[" << Util::p_range(indices, ",") << "]";
+    }
+    out << " :- " << Util::p_range(stm.body(), ", ", [](std::ostream &out, auto const &lit) { out << *lit; }) << ".";
 }
 
 //! A literal binding the variables of a directive's atom to the atoms in its domain.
@@ -217,29 +255,54 @@ void Linearizer::prepare(InstanceCallback &cb, ULitVec const &body, VariableSet 
 void Linearizer::build_(ULitVec const &lits) {
     lit_map_.clear();
     var_map_.clear();
-    auto i = size_t{0};
     auto vars = VariableSet{};
     auto num_vars = size_t{0};
+    auto collect = [&vars, &num_vars](auto const &lit, VarSelectMode mode) {
+        vars.clear();
+        lit->vars(vars, mode);
+        for (auto var : vars) {
+            num_vars = std::max(num_vars, var + 1);
+        }
+        return std::vector<size_t>(vars.begin(), vars.end());
+    };
     lit_map_.reserve(lits.size());
     for (auto const &lit : lits) {
-        lit->vars(vars, VarSelectMode::depend);
-        auto dep = std::vector<size_t>(vars.begin(), vars.end());
-        vars.clear();
-        lit->vars(vars, VarSelectMode::provide);
-        auto prv = std::vector<size_t>(vars.begin(), vars.end());
-        vars.clear();
-        num_vars = std::accumulate(dep.begin(), dep.end(), num_vars, [](auto a, auto b) { return std::max(a, b + 1); });
-        num_vars = std::accumulate(prv.begin(), prv.end(), num_vars, [](auto a, auto b) { return std::max(a, b + 1); });
+        auto dep = collect(lit, VarSelectMode::depend);
+        auto prv = collect(lit, VarSelectMode::provide);
         lit_map_.emplace_back(0, std::move(dep), std::move(prv));
-        ++i;
     }
-    i = 0;
     var_map_.resize(num_vars);
-    for (auto const &ndp : lit_map_) {
-        for (auto var : std::get<1>(ndp)) {
+    for (size_t i = 0, n = lit_map_.size(); i < n; ++i) {
+        for (auto var : std::get<1>(lit_map_[i])) {
             var_map_[var].emplace_back(i);
         }
-        ++i;
+    }
+    // Estimate the size of domains that are not known yet, like the ones of
+    // not-yet-grounded recursive literals, by combining the known domain sizes
+    // in the body using the estimate function. This way, a recursive literal
+    // with an empty domain is not mistaken for a trivially cheap one.
+    estimate_ = 0;
+    size_t num_selected = 0;
+    for (auto const &lit : lits) {
+        auto size = lit->domain_size(sel_);
+        if (!size || *size <= 0) {
+            continue;
+        }
+        ++num_selected;
+        if (fun_ == EstimateFunction::maximum) {
+            estimate_ = std::max(estimate_, *size);
+        } else if (fun_ == EstimateFunction::minimum) {
+            estimate_ = num_selected == 1 ? *size : std::min(estimate_, *size);
+        } else if (fun_ == EstimateFunction::average) {
+            estimate_ += *size;
+        }
+    }
+    if (num_selected == 0) {
+        // We set the estimate to a large fixed value to at least exploit some
+        // structural information among the literals.
+        estimate_ = default_estimate_size;
+    } else if (fun_ == EstimateFunction::average) {
+        estimate_ /= static_cast<double>(num_selected);
     }
 }
 
@@ -248,13 +311,12 @@ auto Linearizer::order_(InstanceCallback &cb, std::vector<MatcherType> const &to
     auto inst = Instantiator{cb, var_map_.size(), lits.size()};
     size_t gen = 0;
     queue_.clear();
-    auto i = size_t{0};
     // initialize the queue
-    for (auto &[cur, dep, prv] : lit_map_) {
+    for (size_t i = 0, n = lit_map_.size(); i < n; ++i) {
+        auto &[cur, dep, prv] = lit_map_[i];
         if (cur = dep.size(); cur == 0) {
             queue_.emplace_back(i, ++gen, 0);
         }
-        ++i;
     }
     auto provided = std::vector<size_t>(var_map_.size(), 0);
     auto bound = std::vector<bool>(var_map_.size(), false);
@@ -292,42 +354,14 @@ auto Linearizer::order_(InstanceCallback &cb, std::vector<MatcherType> const &to
             analyzer.add(dep, prv);
         }
     }
-    // Estimate not-yet-grounded recursive domains at the largest known domain size in the body, so a
-    // size-0 recursive literal is not mistaken for a trivially cheap one when ordering.
-    double estimate = 0;
-    size_t num_selected = 0;
-
-    for (auto const &lit : lits) {
-        // TODO: it is also possible to combine the score and domain_size functions
-        if (auto size = lit->domain_size(sel_)) {
-            if (*size <= 0) {
-                continue;
-            }
-            ++num_selected;
-            if (fun_ == EstimateFunction::maximum) {
-                estimate = std::max(estimate, *size);
-            } else if (fun_ == EstimateFunction::minimum) {
-                estimate = num_selected == 1 ? *size : std::min(estimate, *size);
-            } else if (fun_ == EstimateFunction::average) {
-                estimate += *size;
-            }
-        }
-    }
-    if (num_selected == 0) {
-        // We set the estimate to a large fixed value to at least exploit some
-        // structural information among the literals.
-        estimate = default_estimate_size;
-    } else if (fun_ == EstimateFunction::average) {
-        estimate /= static_cast<double>(num_selected);
-    }
     for (size_t k = 0; !queue_.empty();) {
         // recompute score
-        for (auto &[idx, gen, score] : queue_) {
+        for (auto &[idx, ins, score] : queue_) {
             score = -1;
             // compute the assignments propagated by this choice of literal
             auto const &[cur, dep, prv] = lit_map_[idx];
-            if (!std::ranges::all_of(prv, [&bound](auto idx) { return bound[idx]; })) {
-                score = lits[idx]->score(bound, estimate);
+            if (!std::ranges::all_of(prv, [&bound](auto var) { return bound[var]; })) {
+                score = lits[idx]->score(bound, estimate_);
                 if (score > 0 && assign_.direction != AssignmentDirection::none) {
                     auto extra = static_cast<double>(analyzer.propagate(prv).size());
                     analyzer.backtrack();
@@ -357,7 +391,7 @@ auto Linearizer::order_(InstanceCallback &cb, std::vector<MatcherType> const &to
             return std::tie(si, get<1>(ei)) < std::tie(sj, get<1>(ej));
         };
         std::iter_swap(queue_.rbegin(), std::ranges::min_element(std::ranges::reverse_view(queue_), pred));
-        i = get<0>(queue_.back());
+        auto i = get<0>(queue_.back());
         queue_.pop_back();
         // skip if an equivalent matcher has already been added (i.e., X=Y and Y=X)
         if (!done.emplace(lits[i].get()).second && todo[i] == MatcherType::all_atoms) {
@@ -409,12 +443,7 @@ void StmRule::do_print_head(std::ostream &out) const {
 }
 
 void StmRule::do_print(std::ostream &out) const {
-    out << "max: ";
-    print_head(out);
-    if (!indices_.empty()) {
-        out << "[" << Util::p_range(indices_, ",") << "]";
-    }
-    out << " :- " << Util::p_range(body_, ", ", [](std::ostream &out, auto const &lit) { out << *lit; }) << ".";
+    print_rule(out, *this, indices_);
 }
 
 auto StmRule::do_body() const -> ULitVec const & {
@@ -436,13 +465,7 @@ void StmRule::do_init(size_t gen) {
 }
 
 auto StmRule::do_report(EvalContext const &ctx) -> bool {
-    bool fact = type_ == RuleType::normal;
-    auto &out = ctx.out().body();
-    for (auto const &lit : body_) {
-        if (lit->output(ctx, out)) {
-            fact = false;
-        }
-    }
+    auto fact = output_lits(ctx, body_, ctx.out().body()) && type_ == RuleType::normal;
     if (head_ != nullptr) {
         auto it =
             base_->add(atom_, fact ? StateAtom::fact : StateAtom::derived, [&ctx, fact] { return ctx.out().uid(fact); })
@@ -477,33 +500,28 @@ void StmExternal::init_() {
             } else {
                 return false;
             }
-            if (stm_->type_) {
-                auto type = stm_->type_->eval(ctx);
-                if (!type) {
-                    return false;
-                }
-                if (is_constant(*type, "true")) {
-                    stm_->res_type_ = ExternalType::true_;
-                } else if (is_constant(*type, "false")) {
-                    stm_->res_type_ = ExternalType::false_;
-                } else if (is_constant(*type, "free")) {
-                    stm_->res_type_ = ExternalType::free;
-                } else if (is_constant(*type, "release")) {
-                    stm_->res_type_ = ExternalType::release;
-                } else {
-                    return expect(ctx, stm_->type_->loc(), logged_, "unexpected external type (got ", *type, ")");
-                }
-            } else {
+            if (!stm_->type_) {
                 stm_->res_type_ = ExternalType::false_;
+                return true;
             }
-            return true;
+            static constexpr auto types = ConstantMap<ExternalType, 4>{
+                {
+                    {"true", ExternalType::true_},
+                    {"false", ExternalType::false_},
+                    {"free", ExternalType::free},
+                    {"release", ExternalType::release},
+                },
+            };
+            if (auto type = eval_constant(ctx, *stm_->type_, logged_, types, "external type")) {
+                stm_->res_type_ = *type;
+                return true;
+            }
+            return false;
         }
         void do_vars(VariableSet &vars, VarSelectMode mode) const override {
             if (mode != VarSelectMode::provide) {
-                if (stm_->type_) {
-                    stm_->type_->vars(vars);
-                }
-                stm_->atom_->vars(vars);
+                auto important = stm_->important();
+                vars.insert(important.begin(), important.end());
             }
         }
         void do_print(std::ostream &out) const override {
@@ -526,12 +544,7 @@ void StmExternal::do_print_head(std::ostream &out) const {
 }
 
 void StmExternal::do_print(std::ostream &out) const {
-    out << "max: ";
-    print_head(out);
-    if (!indices_.empty()) {
-        out << "[" << Util::p_range(indices_, ",") << "]";
-    }
-    out << " :- " << Util::p_range(body_, ", ", [](std::ostream &out, auto const &lit) { out << *lit; }) << ".";
+    print_rule(out, *this, indices_);
     if (type_) {
         out << " [" << *type_ << "]";
     }
@@ -579,23 +592,17 @@ void StmWeakConstraint::init_() {
 
       private:
         [[nodiscard]] auto do_check(EvalContext const &ctx) -> bool override {
-            if (auto weight = stm_->weight_->eval(ctx);
-                weight && (weight->type() == SymbolType::number ||
-                           expect(ctx, stm_->weight_->loc(), logged_, "number expected (got ", *weight, ")"))) {
+            if (auto weight = eval_number(ctx, *stm_->weight_, logged_)) {
                 stm_->res_weight_ = *weight;
             } else {
                 return false;
             }
             if (stm_->prio_) {
-                if (auto prio = stm_->prio_->eval(ctx);
-                    prio && (prio->type() == SymbolType::number ||
-                             expect(ctx, stm_->prio_->loc(), logged_, "number expected (got ", *prio, ")"))) {
+                if (auto prio = eval_number(ctx, *stm_->prio_, logged_)) {
                     stm_->res_prio_ = *prio;
                 } else {
                     return false;
                 }
-            } else {
-                stm_->res_prio_ = std::nullopt;
             }
             stm_->res_terms_.clear();
             for (auto const &term : stm_->terms_) {
@@ -609,13 +616,8 @@ void StmWeakConstraint::init_() {
         }
         void do_vars(VariableSet &vars, VarSelectMode mode) const override {
             if (mode != VarSelectMode::provide) {
-                stm_->weight_->vars(vars);
-                if (stm_->prio_) {
-                    stm_->prio_->vars(vars);
-                }
-                for (auto const &term : stm_->terms_) {
-                    term->vars(vars);
-                }
+                auto important = stm_->important();
+                vars.insert(important.begin(), important.end());
             }
         }
         void do_print(std::ostream &out) const override {
@@ -670,20 +672,10 @@ void StmWeakConstraint::do_print_head(std::ostream &out) const {
     out << "]";
 }
 
-void StmWeakConstraint::do_init([[maybe_unused]] size_t gen) {
-}
-
 auto StmWeakConstraint::do_report(EvalContext const &ctx) -> bool {
-    auto &out = ctx.out().body();
-    for (auto const &lit : body_) {
-        std::ignore = lit->output(ctx, out);
-    }
-    ctx.out().weak_constraint(res_weight_.num(), res_prio_ ? &res_prio_->num() : nullptr, res_terms_);
+    output_lits(ctx, body_, ctx.out().body());
+    ctx.out().weak_constraint(res_weight_.num(), prio_ ? &res_prio_.num() : nullptr, res_terms_);
     return true;
-}
-
-void StmWeakConstraint::do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_unused]] OutputStm &out,
-                                     [[maybe_unused]] Queue &queue) {
 }
 
 // definition of StmHeuristic
@@ -695,42 +687,33 @@ void StmHeuristic::init_() {
 
       private:
         [[nodiscard]] auto do_check(EvalContext const &ctx) -> bool override {
-            if (auto weight = stm_->weight_->eval(ctx);
-                weight && (weight->type() == SymbolType::number ||
-                           expect(ctx, stm_->weight_->loc(), logged_, "number expected (got ", *weight, ")"))) {
+            if (auto weight = eval_number(ctx, *stm_->weight_, logged_)) {
                 stm_->res_weight_ = *weight;
             } else {
                 return false;
             }
             if (stm_->prio_) {
-                if (auto prio = stm_->prio_->eval(ctx);
-                    prio && (prio->type() == SymbolType::number ||
-                             expect(ctx, stm_->prio_->loc(), logged_, "number expected (got ", *prio, ")"))) {
+                if (auto prio = eval_number(ctx, *stm_->prio_, logged_)) {
                     stm_->res_prio_ = *prio;
                 } else {
                     return false;
                 }
             }
-            auto type = stm_->type_->eval(ctx);
-            if (!type) {
-                return false;
+            static constexpr auto types = ConstantMap<HeuristicType, 6>{
+                {
+                    {"factor", HeuristicType::factor},
+                    {"false", HeuristicType::false_},
+                    {"init", HeuristicType::init},
+                    {"level", HeuristicType::level},
+                    {"sign", HeuristicType::sign},
+                    {"true", HeuristicType::true_},
+                },
+            };
+            if (auto type = eval_constant(ctx, *stm_->type_, logged_, types, "heuristic modifier")) {
+                stm_->res_type_ = *type;
+                return true;
             }
-            if (is_constant(*type, "factor")) {
-                stm_->res_type_ = HeuristicType::factor;
-            } else if (is_constant(*type, "false")) {
-                stm_->res_type_ = HeuristicType::false_;
-            } else if (is_constant(*type, "init")) {
-                stm_->res_type_ = HeuristicType::init;
-            } else if (is_constant(*type, "level")) {
-                stm_->res_type_ = HeuristicType::level;
-            } else if (is_constant(*type, "sign")) {
-                stm_->res_type_ = HeuristicType::sign;
-            } else if (is_constant(*type, "true")) {
-                stm_->res_type_ = HeuristicType::true_;
-            } else {
-                return expect(ctx, stm_->type_->loc(), logged_, "unexpected heuristic modifier (got ", *type, ")");
-            }
-            return true;
+            return false;
         }
         void do_vars(VariableSet &vars, VarSelectMode mode) const override {
             if (mode != VarSelectMode::provide) {
@@ -759,9 +742,7 @@ void StmHeuristic::init_() {
 }
 
 void StmHeuristic::do_print(std::ostream &out) const {
-    out << "max: ";
-    print_head(out);
-    out << " :- " << Util::p_range(body_, ", ", [](std::ostream &out, auto const &lit) { out << *lit; }) << ".";
+    print_rule(out, *this);
 }
 
 auto StmHeuristic::do_body() const -> ULitVec const & {
@@ -787,21 +768,11 @@ void StmHeuristic::do_print_head(std::ostream &out) const {
     out << "," << *type_ << "]";
 }
 
-void StmHeuristic::do_init([[maybe_unused]] size_t gen) {
-}
-
 auto StmHeuristic::do_report(EvalContext const &ctx) -> bool {
-    auto &out = ctx.out().body();
-    for (auto const &lit : body_) {
-        std::ignore = lit->output(ctx, out);
-    }
+    output_lits(ctx, body_, ctx.out().body());
     auto atom = base_->nth(offset_);
     ctx.out().heuristic(atom.key(), atom.value().id, res_weight_.num(), prio_ ? &res_prio_.num() : nullptr, res_type_);
     return true;
-}
-
-void StmHeuristic::do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_unused]] OutputStm &out,
-                                [[maybe_unused]] Queue &queue) {
 }
 
 // definition of StmEdge
@@ -827,13 +798,12 @@ void StmEdge::init_() {
         }
         void do_vars(VariableSet &vars, VarSelectMode mode) const override {
             if (mode != VarSelectMode::provide) {
-                stm_->src_->vars(vars);
-                stm_->dst_->vars(vars);
+                auto important = stm_->important();
+                vars.insert(important.begin(), important.end());
             }
         }
         void do_print(std::ostream &out) const override {
-            out << "#check(" << *stm_->src_;
-            out << "," << *stm_->dst_ << ")";
+            out << "#check(" << *stm_->src_ << "," << *stm_->dst_ << ")";
         }
         [[nodiscard]] auto do_copy() const -> ULit override { return std::make_unique<LitEdgeCheck>(*stm_); }
 
@@ -843,9 +813,7 @@ void StmEdge::init_() {
 }
 
 void StmEdge::do_print(std::ostream &out) const {
-    out << "max: ";
-    print_head(out);
-    out << " :- " << Util::p_range(body_, ", ", [](std::ostream &out, auto const &lit) { out << *lit; }) << ".";
+    print_rule(out, *this);
 }
 
 auto StmEdge::do_body() const -> ULitVec const & {
@@ -863,20 +831,10 @@ void StmEdge::do_print_head(std::ostream &out) const {
     out << "#edge (" << *src_ << "," << *dst_ << ")";
 }
 
-void StmEdge::do_init([[maybe_unused]] size_t gen) {
-}
-
 auto StmEdge::do_report(EvalContext const &ctx) -> bool {
-    auto &out = ctx.out().body();
-    for (auto const &lit : body_) {
-        std::ignore = lit->output(ctx, out);
-    }
+    output_lits(ctx, body_, ctx.out().body());
     ctx.out().edge(res_src_, res_dst_);
     return true;
-}
-
-void StmEdge::do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_unused]] OutputStm &out,
-                           [[maybe_unused]] Queue &queue) {
 }
 
 // definition of StmShow
@@ -896,7 +854,8 @@ void StmShow::init_() {
         }
         void do_vars(VariableSet &vars, VarSelectMode mode) const override {
             if (mode != VarSelectMode::provide) {
-                stm_->term_->vars(vars);
+                auto important = stm_->important();
+                vars.insert(important.begin(), important.end());
             }
         }
         void do_print(std::ostream &out) const override { out << "#check(" << *stm_->term_ << ")"; }
@@ -908,9 +867,7 @@ void StmShow::init_() {
 }
 
 void StmShow::do_print(std::ostream &out) const {
-    out << "max: ";
-    print_head(out);
-    out << " :- " << Util::p_range(body_, ", ", [](std::ostream &out, auto const &lit) { out << *lit; }) << ".";
+    print_rule(out, *this);
 }
 
 auto StmShow::do_body() const -> ULitVec const & {
@@ -927,20 +884,10 @@ void StmShow::do_print_head(std::ostream &out) const {
     out << "#show " << *term_;
 }
 
-void StmShow::do_init([[maybe_unused]] size_t gen) {
-}
-
 auto StmShow::do_report(EvalContext const &ctx) -> bool {
-    auto &out = ctx.out().body();
-    for (auto const &lit : body_) {
-        std::ignore = lit->output(ctx, out);
-    }
+    output_lits(ctx, body_, ctx.out().body());
     ctx.out().show_term(res_term_);
     return true;
-}
-
-void StmShow::do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_unused]] OutputStm &out,
-                           [[maybe_unused]] Queue &queue) {
 }
 
 // definition of StmProject
@@ -950,9 +897,7 @@ void StmProject::init_() {
 }
 
 void StmProject::do_print(std::ostream &out) const {
-    out << "max: ";
-    print_head(out);
-    out << " :- " << Util::p_range(body_, ", ", [](std::ostream &out, auto const &lit) { out << *lit; }) << ".";
+    print_rule(out, *this);
 }
 
 auto StmProject::do_body() const -> ULitVec const & {
@@ -969,18 +914,11 @@ void StmProject::do_print_head(std::ostream &out) const {
     out << "#project " << *atom_;
 }
 
-void StmProject::do_init([[maybe_unused]] size_t gen) {
-}
-
 auto StmProject::do_report(EvalContext const &ctx) -> bool {
     output_condition(ctx, body_, loc_, logged_, "#project");
     auto atom = base_->nth(offset_);
     ctx.out().project(atom.key(), atom.value().id);
     return true;
-}
-
-void StmProject::do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_unused]] OutputStm &out,
-                              [[maybe_unused]] Queue &queue) {
 }
 
 } // namespace CppClingo::Ground
