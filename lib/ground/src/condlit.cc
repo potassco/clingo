@@ -308,17 +308,27 @@ auto StateCondLitStrat::add_premise(EvalContext const &ctx, std::span<ULit const
     return true;
 }
 
-void StateCondLitStrat::output([[maybe_unused]] Logger &log, [[maybe_unused]] SymbolStore &store, OutputStm &out) {
-    std::vector<std::pair<std::optional<size_t>, size_t>> elems;
-    for (auto const &[key, atom] : atoms_) {
-        if (auto uid = atom.uid(); uid) {
-            elems.clear();
-            for (auto premise : atom.premises()) {
-                elems.emplace_back(std::nullopt, premise);
-            }
-            out.cond_lit(*uid, elems);
-        }
+auto StateCondLitStrat::output_lit(EvalContext const &ctx, OutputLit &out) -> bool {
+    auto &atom = find(ctx.ass());
+    if (auto uid = atom.uid(); uid) {
+        std::ignore = out.delayed(Sign::none, uid);
+        return true;
     }
+    if (atom.is_fact()) {
+        return false;
+    }
+    auto uid = out.delayed(Sign::none, std::nullopt);
+    elems_.clear();
+    for (auto premise : atom.premises()) {
+        elems_.emplace_back(std::nullopt, premise);
+    }
+    ctx.out().cond_lit(uid, elems_);
+    atom.define(uid);
+    return true;
+}
+
+void StateCondLitStrat::output([[maybe_unused]] Logger &log, [[maybe_unused]] SymbolStore &store,
+                               [[maybe_unused]] OutputStm &out) {
 }
 
 // MatchCondLit
@@ -569,11 +579,7 @@ void LitCondLitStrat::do_print(std::ostream &out) const {
 }
 
 auto LitCondLitStrat::do_output(EvalContext const &ctx, OutputLit &out) const -> bool {
-    if (auto &atom = state_->find(ctx.ass()); !atom.is_fact()) {
-        atom.uid(out.delayed(Sign::none, atom.uid()));
-        return true;
-    }
-    return false;
+    return state_->output_lit(ctx, out);
 }
 
 auto LitCondLitStrat::do_copy() const -> ULit {

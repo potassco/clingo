@@ -419,6 +419,9 @@ class LitCondLit : public Lit, private MatchCondLit {
 //! Single-pass conditional literals have no conclusion because it is shifted
 //! into the premise. Thus, an element is false if its premise is a fact and
 //! the literal is a fact if it has no elements.
+//!
+//! The literal is defined when it is output for the first time. Afterward,
+//! only its unique id is kept.
 class StateAtomCondLitStrat {
   public:
     //! Add an element whose premise is not a fact.
@@ -431,7 +434,7 @@ class StateAtomCondLitStrat {
     //! Check if the literal is false.
     [[nodiscard]] auto is_false() const -> bool { return false_; }
     //! Check if the literal is a fact.
-    [[nodiscard]] auto is_fact() const -> bool { return !false_ && premises_.empty(); }
+    [[nodiscard]] auto is_fact() const -> bool { return !false_ && uid_ == invalid_offset && premises_.empty(); }
     //! Get the premises of the elements.
     [[nodiscard]] auto premises() const -> std::span<size_t const> { return premises_; }
     //! Get the unique id of the literal.
@@ -440,10 +443,13 @@ class StateAtomCondLitStrat {
     [[nodiscard]] auto uid() const -> std::optional<size_t> {
         return uid_ != invalid_offset ? std::make_optional(uid_) : std::nullopt;
     }
-    //! Set the unique id of the literal.
-    void uid(size_t uid) {
-        assert(uid_ == invalid_offset || uid_ == uid);
+    //! Mark the literal as defined with the given unique id.
+    //!
+    //! This releases the premises.
+    void define(size_t uid) {
+        assert(uid_ == invalid_offset && !false_);
         uid_ = uid;
+        premises_ = {};
     }
 
   private:
@@ -491,8 +497,13 @@ class StateCondLitStrat : public State {
     //!
     //! Returns false if the literal is false afterward.
     [[nodiscard]] auto add_premise(EvalContext const &ctx, std::span<ULit const> premise) -> bool;
+    //! Output the literal for the global variables in the assignment.
+    //!
+    //! The literal is defined when it is output for the first time. Returns
+    //! false if the literal is a fact.
+    [[nodiscard]] auto output_lit(EvalContext const &ctx, OutputLit &out) -> bool;
 
-    //! Output the conditional literals.
+    //! Nothing to output because literals are defined when they are output.
     void output(Logger &log, SymbolStore &store, OutputStm &out) override;
 
   private:
@@ -505,6 +516,7 @@ class StateCondLitStrat : public State {
     std::vector<Symbol> temp_syms_;
     Symbol *syms_atom_ = nullptr;
     AtomMap atoms_;
+    std::vector<OutputStm::CondLit> elems_;
     size_t current_ = 0;
     bool domain_;
 };
