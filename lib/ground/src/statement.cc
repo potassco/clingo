@@ -373,7 +373,14 @@ auto Linearizer::order_(InstanceCallback &cb, std::vector<MatcherType> const &to
             score = -1;
             // compute the assignments propagated by this choice of literal
             auto const &[cur, dep, prv] = lit_map_[idx];
-            if (!std::ranges::all_of(prv, [&bound](auto var) { return bound[var]; })) {
+            if (std::ranges::all_of(prv, [&bound](auto var) { return bound[var]; })) {
+                // NOTE: literals that bind nothing are cheap checks and come
+                // first unless they are expensive (like nested instantiations),
+                // which is signaled by the maximum score; those come last
+                if (lits[idx]->score(bound, estimate_) == std::numeric_limits<double>::max()) {
+                    score = std::numeric_limits<double>::max();
+                }
+            } else {
                 score = lits[idx]->score(bound, estimate_);
                 if (score > 0 && assign_.direction != AssignmentDirection::none) {
                     auto extra = static_cast<double>(analyzer.propagate(prv).size());

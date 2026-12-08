@@ -79,6 +79,10 @@ class Lit {
     //! A not-yet-grounded recursive domain reads as size 0 at linearization;
     //! `estimate` is the size to score such a literal at instead. Literals
     //! without such a domain ignore it.
+    //!
+    //! Literals whose provided variables are all bound are checks and placed
+    //! before all others, unless their score is the maximum double, which
+    //! places them after all literals binding variables.
     [[nodiscard]] auto score(std::vector<bool> const &bound, double estimate) const -> double {
         return do_score(bound, estimate);
     }

@@ -581,7 +581,9 @@ auto LitCondLitStrat::do_matcher(std::pmr::monotonic_buffer_resource &mbr, [[may
 
 auto LitCondLitStrat::do_score([[maybe_unused]] std::vector<bool> const &bound, [[maybe_unused]] double estimate) const
     -> double {
-    return 1;
+    // NOTE: the nested instantiation is expensive, so the literal is placed
+    // after all literals binding variables
+    return std::numeric_limits<double>::max();
 }
 
 auto LitCondLitStrat::do_domain_size([[maybe_unused]] EstimateSelector sel) const -> std::optional<double> {
