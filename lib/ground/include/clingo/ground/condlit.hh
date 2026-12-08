@@ -106,7 +106,9 @@ class StateAtomCondLit {
     //! Add an element with the given index to the atom.
     //!
     //! A false element, i.e., a blocked element that can never be unblocked,
-    //! marks the atom as false unless it has already been propagated.
+    //! marks the atom as false and replaces all other elements. If the atom
+    //! has already been propagated, it stays propagated and its output
+    //! becomes false.
     void add_elem(size_t index, bool blocked, bool is_false);
     //! Mark one of the blocked elements as no longer blocked.
     //!
@@ -116,8 +118,7 @@ class StateAtomCondLit {
     //!
     //! Atoms that are already enqueued or have already been propagated are
     //! not enqueued, and neither are atoms with blocked elements or false
-    //! atoms. As a consequence, an atom that has been propagated cannot be
-    //! marked as false later on.
+    //! atoms.
     [[nodiscard]] auto enqueue() -> bool;
     //! Dequeue a previously enqueued atom.
     //!

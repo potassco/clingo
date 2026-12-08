@@ -34,16 +34,19 @@ void output_cond_lit(OutputStm &out, size_t uid, std::vector<OutputStm::CondLit>
 
 void StateAtomCondLit::add_elem(size_t index, bool blocked, bool is_false) {
     assert(!is_false || blocked);
-    elems_.emplace_back(index);
+    assert(false_ == 0);
     if (blocked) {
         ++blocked_;
     }
-    // NOTE: grounding is monotonic, so an atom that has already been
-    // propagated must not be marked false; the false element still makes its
-    // output false
-    if (is_false && !is_propagated()) {
+    // NOTE: the false element alone makes the output of the atom false, so
+    // the other elements are dropped and no further ones are added; an atom
+    // that has already been propagated stays propagated (grounding is
+    // monotonic), only its output becomes false
+    if (is_false) {
         false_ = 1;
+        elems_.clear();
     }
+    elems_.emplace_back(index);
 }
 
 auto StateAtomCondLit::unblock() -> bool {
@@ -687,17 +690,17 @@ auto StmCondLit::do_report(EvalContext const &ctx) -> bool {
             break;
         }
         case StmCondLitType::conclusion: {
-            if (auto it = state_->atom_find(ctx.ass()); !it.value().is_false()) {
-                // By construction, the literal at the end of the body is the
-                // conclusion. Using a condition here is the easiest way to
-                // obtain an id for the conclusion. It would also be possible
-                // to implement something to get an id for a single literal.
-                // However, it is also possible to optimize small size
-                // conditions, which should provide similar storage benefits
-                // and keeps the interface simpler.
-                auto fact = output_lits(ctx, body_, ctx.out().cond());
-                state_->add_conclusion(ctx.ass(), it, ctx.out().cond_id(), fact);
-            }
+            auto it = state_->atom_find(ctx.ass());
+            // NOTE: only atoms without a conclusion can become false
+            assert(!it.value().is_false());
+            // By construction, the literal at the end of the body is the
+            // conclusion. Using a condition here is the easiest way to obtain
+            // an id for the conclusion. It would also be possible to implement
+            // something to get an id for a single literal. However, it is also
+            // possible to optimize small size conditions, which should provide
+            // similar storage benefits and keeps the interface simpler.
+            auto fact = output_lits(ctx, body_, ctx.out().cond());
+            state_->add_conclusion(ctx.ass(), it, ctx.out().cond_id(), fact);
             break;
         }
     }
