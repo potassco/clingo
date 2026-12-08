@@ -32,66 +32,41 @@ enum class LitCondLitType : uint8_t {
 //! Print the type of a conditional literal grounding literal.
 auto operator<<(std::ostream &out, LitCondLitType type) -> std::ostream &;
 
-//! The 4-valued truth value of a conclusion.
-// NOLINTNEXTLINE(performance-enum-size)
-enum class TruthConclusion : uint64_t {
-    true_ = 0,   //!< The conclusion is true.
-    false_ = 1,  //!< The conclusion is false.
-    derived = 2, //!< There is a rule that can derive the conclusion.
-    unknown = 3, //!< There is no rule yet that could derive the conclusion.
-};
-
 //! Capture (the state of) an element of a conditional literal.
+//!
+//! An element consists of a premise and possibly a conclusion, which is set
+//! once it has been derived. Elements of conditional literals without
+//! conclusions never get one.
 class StateCondLitElem {
   public:
     //! Initialize the element.
-    StateCondLitElem(size_t premise, bool premise_is_fact, bool has_conclusion)
-        : premise_{premise}, conclusion_truth_{has_conclusion ? TruthConclusion::unknown : TruthConclusion::false_},
-          premise_is_fact_{static_cast<uint8_t>(premise_is_fact)} {}
-    //! Mark a previously unknown conclusion either as derived or fact.
+    StateCondLitElem(size_t premise, bool premise_is_fact) : premise_{premise}, premise_is_fact_{premise_is_fact} {}
+    //! Set the conclusion of the element once it has been derived.
     void set_conclusion(size_t conclusion, bool fact) {
+        assert(conclusion_ == invalid_offset);
         conclusion_ = conclusion;
-        assert(conclusion_truth_ == TruthConclusion::unknown);
-        conclusion_truth_ = fact ? TruthConclusion::true_ : TruthConclusion::derived;
+        conclusion_is_fact_ = fact;
     }
-    //! Check if the element is true, i.e., its conclusion is true.
-    [[nodiscard]] auto is_fact() const -> bool { return conclusion_truth_ == TruthConclusion::true_; }
+    //! Check if the element is true, i.e., its conclusion is a fact.
+    [[nodiscard]] auto is_fact() const -> bool { return conclusion_is_fact_; }
     //! Check if the element is blocked.
     //!
-    //! An element is blocked if its premise is true and its conclusion is
-    //! false or has not yet been derived.
-    [[nodiscard]] auto is_blocked() const -> bool {
-        return premise_is_fact_ != 0 &&
-               (conclusion_truth_ == TruthConclusion::false_ || conclusion_truth_ == TruthConclusion::unknown);
-    }
-    //! Check if an element is false.
-    //!
-    //! An element is false if its premise is true and its conclusion false.
-    [[nodiscard]] auto is_false() const {
-        return premise_is_fact_ != 0 && conclusion_truth_ == TruthConclusion::false_;
-    }
-    //! Check if the element has already been added to the premise base.
-    [[nodiscard]] auto has_offset() const -> bool { return offset_ > 0; }
-    //! Set the index of the element in the premise base.
-    void set_offset(size_t offset) { offset_ = offset + 1; }
-    //! The index of the element in the premise base.
-    //!
-    //! The index is set once the element is added to the premise base.
-    [[nodiscard]] auto offset() const -> size_t { return offset_ - 1; }
+    //! An element is blocked if its premise is a fact and its conclusion has
+    //! not been derived (yet).
+    [[nodiscard]] auto is_blocked() const -> bool { return premise_is_fact_ && conclusion_ == invalid_offset; }
 
     //! Get the premise of the element.
     [[nodiscard]] auto premise() const -> size_t { return premise_; }
-    //! Get the conclusion index of the literal if there is one.
+    //! Get the conclusion of the element if it has been derived.
     [[nodiscard]] auto conclusion() const -> std::optional<size_t> {
         return conclusion_ != invalid_offset ? std::make_optional(conclusion_) : std::nullopt;
     }
 
   private:
-    size_t conclusion_ = invalid_offset;
     size_t premise_;
-    uint64_t offset_ : 61 = 0;
-    TruthConclusion conclusion_truth_ : 2;
-    uint64_t premise_is_fact_ : 1;
+    size_t conclusion_ = invalid_offset;
+    bool premise_is_fact_;
+    bool conclusion_is_fact_ = false;
 };
 
 //! Hash for the keys of conditional literal elements.
@@ -130,9 +105,9 @@ class StateAtomCondLit {
     StateAtomCondLit() = default;
     //! Add an element with the given index to the atom.
     //!
-    //! A false element marks the atom as false unless it has already been
-    //! propagated.
-    void add_elem(size_t index, StateCondLitElem const &elem);
+    //! A false element, i.e., a blocked element that can never be unblocked,
+    //! marks the atom as false unless it has already been propagated.
+    void add_elem(size_t index, bool blocked, bool is_false);
     //! Mark one of the blocked elements as no longer blocked.
     //!
     //! Returns true if the atom has to be enqueued for propagation.
@@ -190,69 +165,36 @@ class StateAtomCondLit {
 //! A map from the global variables to a conditional literal.
 using MapAtomCondLit = Util::ordered_map<Symbol const *, StateAtomCondLit, Util::array_hash, Util::array_equal_to>;
 
-//! A base for not yet propagated conditional literals.
-class BaseCondLitEmpty : public BaseImpl<Symbol const *, BaseCondLitEmpty> {
+//! A base providing a view on all entries of an ordered map.
+//!
+//! The entries are managed externally and appended to the map, so their
+//! positions in the map are their indices in the base.
+template <class Map> class BaseCondLitView : public BaseImpl<Symbol const *, BaseCondLitView<Map>> {
   public:
-    //! Construct the base.
-    //!
-    //! The given atoms form the base. They are managed externally and the base
-    //! just provides a view on them.
-    explicit BaseCondLitEmpty(MapAtomCondLit &atoms) : atoms_{&atoms} {}
-
-    //! Map a key to its index in the base.
-    [[nodiscard]] auto index(Key const &key) const -> size_t {
-        return std::distance(atoms_->begin(), atoms_->find(key));
-    }
-    //! Get the number of atoms in the base.
-    [[nodiscard]] auto size() const -> size_t { return atoms_->size(); }
-
-    //! Get the n-th atom in the base.
-    [[nodiscard]] auto nth(size_t i) const -> MapAtomCondLit::const_iterator { return atoms_->nth(i); }
-    //! Get the n-th atom in the base.
-    [[nodiscard]] auto nth(size_t i) -> MapAtomCondLit::iterator { return atoms_->nth(i); }
-
-  private:
-    MapAtomCondLit *atoms_;
-};
-
-//! A base for premises of conditional literals.
-class BaseCondLitPremise : public BaseImpl<Symbol const *, BaseCondLitPremise> {
-  public:
-    //! Key to identify atoms.
+    //! Key to identify entries.
     using Key = Symbol const *;
 
     //! Construct the base.
-    //!
-    //! The given elements form the base. They are managed externally and the
-    //! base just provides a view on them. Elements must be explicitly added
-    //! to the view using the add method.
-    explicit BaseCondLitPremise(MapElemCondLit &elems) : elems_{&elems} {}
-
-    //! Add an element to the base.
-    void add(MapElemCondLit::iterator it) {
-        it.value().set_offset(base_.size());
-        base_.emplace_back(std::distance(elems_->begin(), it));
-    }
+    explicit BaseCondLitView(Map &map) : map_{&map} {}
 
     //! Map a key to its index in the base.
-    [[nodiscard]] auto index(Key const &key) const -> size_t {
-        if (auto it = elems_->find(key); it != elems_->end() && it->second.has_offset()) {
-            return it->second.offset();
-        }
-        return size();
-    }
-    //! Get the number of atoms in the base.
-    [[nodiscard]] auto size() const -> size_t { return base_.size(); }
+    [[nodiscard]] auto index(Key const &key) const -> size_t { return std::distance(map_->begin(), map_->find(key)); }
+    //! Get the number of entries in the base.
+    [[nodiscard]] auto size() const -> size_t { return map_->size(); }
 
-    //! Get the n-th atom in the base.
-    [[nodiscard]] auto nth(size_t i) const -> MapElemCondLit::const_iterator { return elems_->nth(base_[i]); }
-    //! Get the n-th atom in the base.
-    [[nodiscard]] auto nth(size_t i) -> MapElemCondLit::iterator { return elems_->nth(base_[i]); }
+    //! Get the n-th entry in the base.
+    [[nodiscard]] auto nth(size_t i) const -> Map::const_iterator { return map_->nth(i); }
+    //! Get the n-th entry in the base.
+    [[nodiscard]] auto nth(size_t i) -> Map::iterator { return map_->nth(i); }
 
   private:
-    MapElemCondLit *elems_;
-    std::vector<size_t> base_;
+    Map *map_;
 };
+
+//! A base for all conditional literals encountered during grounding.
+using BaseCondLitEmpty = BaseCondLitView<MapAtomCondLit>;
+//! A base for all elements of conditional literals.
+using BaseCondLitPremise = BaseCondLitView<MapElemCondLit>;
 
 //! A base for conditional literals.
 class BaseCondLit : public BaseImpl<Symbol const *, BaseCondLit> {
@@ -335,6 +277,8 @@ class StateCondLit : public State {
 
     //! Return true if all contained literals are domain.
     [[nodiscard]] auto domain() const -> bool;
+    //! Return true if the conditional literal has a (multi-pass) conclusion.
+    [[nodiscard]] auto has_conclusion() const -> bool;
 
     //! Get the base containing all conditional literals encountered during grounding.
     [[nodiscard]] auto base_empty() -> BaseCondLitEmpty &;

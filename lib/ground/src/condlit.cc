@@ -19,15 +19,16 @@ void print_vars(std::ostream &out, VariableVec const &vars) {
 
 // StateAtomCondLit
 
-void StateAtomCondLit::add_elem(size_t index, StateCondLitElem const &elem) {
+void StateAtomCondLit::add_elem(size_t index, bool blocked, bool is_false) {
+    assert(!is_false || blocked);
     elems_.emplace_back(index);
-    if (elem.is_blocked()) {
+    if (blocked) {
         ++blocked_;
     }
     // NOTE: grounding is monotonic, so an atom that has already been
     // propagated must not be marked false; the false element still makes its
     // output false
-    if (elem.is_false() && propagated_ == 0) {
+    if (is_false && propagated_ == 0) {
         false_ = 1;
     }
 }
@@ -124,17 +125,17 @@ void StateCondLit::add_premise(EvalContext const &ctx, ULitVec const &premise) {
         *kt = *ass[var];
     }
 
-    auto [jt, ins] = elems_.try_emplace(syms_elem, ctx.out().cond_id(), fact, has_conclusion_);
+    auto [jt, ins] = elems_.try_emplace(syms_elem, ctx.out().cond_id(), fact);
     // an element can only be added once
     assert(ins);
 
-    it.value().add_elem(std::distance(elems_.begin(), jt), jt.value());
-    // NOTE: in principle, only elements whose premise is a fact have to be
-    // grounded further. All elements are added to the base anyway to gather
-    // their conclusions for the output.
-    if (has_conclusion_) {
-        base_premise_.add(jt);
-    }
+    // NOTE: without a conclusion, a blocked element can never be unblocked
+    auto blocked = jt.value().is_blocked();
+    it.value().add_elem(std::distance(elems_.begin(), jt), blocked, blocked && !has_conclusion_);
+    // NOTE: all elements become part of the premise base, which is a view on
+    // the elements; in principle, only elements whose premise is a fact have
+    // to be grounded further, but the conclusions of the others are needed
+    // for the output
     // NOTE: the atom does not have to be enqueued here because adding an
     // element never unblocks it
 }
@@ -166,6 +167,10 @@ auto StateCondLit::propagate() -> bool {
 
 auto StateCondLit::domain() const -> bool {
     return domain_;
+}
+
+auto StateCondLit::has_conclusion() const -> bool {
+    return has_conclusion_;
 }
 
 auto StateCondLit::base_empty() -> BaseCondLitEmpty & {
@@ -695,12 +700,13 @@ void StmCondLit::do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_unuse
             break;
         }
         case StmCondLitType::premise: {
-            if (state_->base_premise().has_update() && (index_ != stratified_index)) {
+            // NOTE: without a conclusion, nothing consumes the premise base and
+            // the index is the one of the conditional literal
+            if (state_->has_conclusion() && state_->base_premise().has_update() && (index_ != stratified_index)) {
                 queue.propagate(index_);
             }
 
-            // note that atoms not blocked at this point are not added to the premise base
-            // thus, we have to propagate here already
+            // conditional literals without blocked elements can be propagated right away
             if (state_->propagate() && state_->index() != stratified_index) {
                 queue.propagate(state_->index());
             }
