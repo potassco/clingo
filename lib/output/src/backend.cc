@@ -140,9 +140,7 @@ class BuilderBase {
 
     //! Negate the given literal.
     //!
-    //! Introduces a Tseitin literal if the given literal is negative. Flag rec
-    //! can be set to false if the literal occurrence does not occur in a
-    //! positive cycle.
+    //! Introduces a Tseitin literal if the given literal is negative.
     //!
     //! @param lit the literal to negate
     //! @return the negated literal
@@ -392,7 +390,7 @@ class BuilderBase {
 
     //! Check if the literals occur in the same positive cycle.
     //!
-    //! Returns false if one of the literals is negativ.
+    //! Returns false if one of the literals is negative.
     //!
     //! @return the Boolean result
     [[nodiscard]] auto in_cycle(prg_lit_t a, prg_lit_t b) -> bool {
@@ -1055,7 +1053,7 @@ class BuilderCondLit {
     //! Check whether there are delayed translations that need cycle information.
     [[nodiscard]] auto has_delayed() const -> bool { return !delayed_.empty(); }
 
-    //! Define a conjunction of conditional literal.
+    //! Define a conjunction of conditional literal elements.
     //!
     //! The given literal is derived by the given conditional literals.
     //!
@@ -1069,10 +1067,12 @@ class BuilderCondLit {
         elems_.clear();
         bool simple = true;
         for (auto const &elem : elems) {
-            // NOTE: only positive conclusions can be in a cycle with the
-            // literal and then the premise has to be in the cycle if it
+            // NOTE: conclusions are only kept if they are positive and can
+            // be in a cycle with the literal (all others are shifted into
+            // the premise); then the premise has to be in the cycle if it
             // depends on the literal (see tr_())
-            if (auto const &[id_conc, id_prem] = elem; id_conc && uid_to_lit(*id_conc) > 0) {
+            if (auto const &[id_conc, id_prem] = elem; id_conc) {
+                assert(uid_to_lit(*id_conc) > 0);
                 bld.add_edge(lit, *id_conc);
                 if (uid_to_lit(id_prem) > 0) {
                     bld.add_edge(lit, id_prem);
@@ -1111,11 +1111,22 @@ class BuilderCondLit {
     void tr_(BuilderBase &bld, prg_lit_t lit, CondLitElemVec const &elems) {
         lits_.clear();
         lits_.reserve(elems.size());
-        // Below, we us the following variable names:
+        // Below, we use the following variable names:
         // - K: new uid replacing G : F in the body
         // - G: captures the conclusion
-        // - F: catures the premise
+        // - F: captures the premise
         for (auto const &[g, f] : elems) {
+            // NOTE: a premise that is a fact is the empty conjunction; then
+            // G : F is just G, and an element without a conclusion makes
+            // the conditional literal false
+            if (bld.cond(f).empty()) {
+                if (!g) {
+                    return;
+                }
+                bld.mark(*g, EQType::implication);
+                lits_.emplace_back(*g);
+                continue;
+            }
             bld.mark(f, EQType::implication);
             if (g) {
                 auto rec = bld.in_cycle(lit, f);
@@ -1130,7 +1141,6 @@ class BuilderCondLit {
                     // K | F :- not not G.
                     bld.mark(f, EQType::equivalence);
                     bld.backend().rule(std::array{k, f}, std::array{bld.negate(bld.negate(*g))}, false);
-                } else {
                 }
                 lits_.emplace_back(k);
             } else {
