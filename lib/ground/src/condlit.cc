@@ -5,6 +5,8 @@
 
 #include <clingo/util/print.hh>
 
+#include <algorithm>
+
 namespace CppClingo::Ground {
 
 namespace {
@@ -13,6 +15,17 @@ void print_vars(std::ostream &out, VariableVec const &vars) {
     for (auto var : vars) {
         out << ",X_" << var;
     }
+}
+
+//! Output a conditional literal without duplicate elements.
+//!
+//! Elements can repeat if local variables only occur in literals that are
+//! facts. Equal conditions and conclusions have equal ids.
+void output_cond_lit(OutputStm &out, size_t uid, std::vector<OutputStm::CondLit> &elems) {
+    std::ranges::sort(elems);
+    auto [it, end] = std::ranges::unique(elems);
+    elems.erase(it, end);
+    out.cond_lit(uid, elems);
 }
 
 } // namespace
@@ -225,7 +238,7 @@ auto StateCondLit::elem_find(Assignment const &ass, MapAtomCondLit::iterator it)
 }
 
 void StateCondLit::output([[maybe_unused]] Logger &log, [[maybe_unused]] SymbolStore &store, OutputStm &out) {
-    std::vector<std::pair<std::optional<size_t>, size_t>> elems;
+    std::vector<OutputStm::CondLit> elems;
     for (auto const &[tuple, atom] : atoms_) {
         if (auto uid = atom.uid(); uid) {
             elems.clear();
@@ -235,7 +248,7 @@ void StateCondLit::output([[maybe_unused]] Logger &log, [[maybe_unused]] SymbolS
                     elems.emplace_back(elem.conclusion(), elem.premise());
                 }
             }
-            out.cond_lit(*uid, elems);
+            output_cond_lit(out, *uid, elems);
         }
     }
 }
@@ -322,7 +335,7 @@ auto StateCondLitStrat::output_lit(EvalContext const &ctx, OutputLit &out) -> bo
     for (auto premise : atom.premises()) {
         elems_.emplace_back(std::nullopt, premise);
     }
-    ctx.out().cond_lit(uid, elems_);
+    output_cond_lit(ctx.out(), uid, elems_);
     atom.define(uid);
     return true;
 }

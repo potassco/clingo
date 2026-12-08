@@ -260,6 +260,38 @@ TEST_CASE("grounder_text") {
                                   "ok :- #false: .\n"
                                   "#show.\n");
         }
+        SECTION("condlit_dedup") {
+            // Z only occurs in facts, so all elements are equal and output once
+            grd.parse(R"(
+                #show.
+                d(1..3). { x }. y :- not x.
+                h :- x : d(Z), not y.)");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "d(1).\n"
+                                  "d(2).\n"
+                                  "d(3).\n"
+                                  "{ x }.\n"
+                                  "y :- not x.\n"
+                                  "h :- #false: not y, not x.\n"
+                                  "#show.\n");
+        }
+        SECTION("condlit_dedup_rec") {
+            // the same with a recursive conclusion
+            grd.parse(R"(
+                #show.
+                d(1..3). { x }. y :- not x.
+                h :- x : d(Z), not y.
+                x :- h, y.)");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "d(1).\n"
+                                  "d(2).\n"
+                                  "d(3).\n"
+                                  "{ x }.\n"
+                                  "y :- not x.\n"
+                                  "x :- h; y.\n"
+                                  "h :- x: not y.\n"
+                                  "#show.\n");
+        }
         SECTION("condlit_bug") {
             grd.parse(R"(
                 #show.
