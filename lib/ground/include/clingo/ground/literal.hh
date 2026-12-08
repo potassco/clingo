@@ -317,34 +317,6 @@ class LitProject : public Lit {
     bool domain_;
 };
 
-//! An auxiliary literal binding variables to the given symbols upon first match.
-class LitTuple : public Lit {
-  public:
-    //! Construct the literal.
-    LitTuple(VariableVec vars, SymbolVec &syms) : vars_{std::move(vars)}, syms_{&syms} {
-        assert(vars_.size() == syms_->size());
-    }
-
-  private:
-    void do_vars(VariableSet &vars, VarSelectMode mode) const override;
-    [[nodiscard]] auto do_domain() const -> bool override;
-    [[nodiscard]] auto do_single_pass() const -> bool override;
-    [[nodiscard]] auto do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type,
-                                  std::vector<bool> const &bound)
-        -> std::pair<UMatcher, std::optional<size_t>> override;
-    [[nodiscard]] auto do_score([[maybe_unused]] std::vector<bool> const &bound, [[maybe_unused]] double estimate) const
-        -> double override;
-    [[nodiscard]] auto do_domain_size(EstimateSelector sel) const -> std::optional<double> override;
-    void do_print(std::ostream &out) const override;
-    auto do_output([[maybe_unused]] EvalContext const &ctx, OutputLit &out) const -> bool override;
-    [[nodiscard]] auto do_copy() const -> ULit override;
-    [[nodiscard]] auto do_hash() const -> size_t override;
-    [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
-
-    VariableVec vars_;
-    SymbolVec *syms_;
-};
-
 //! The base class of literals that only check the current assignment.
 //!
 //! Such literals neither bind variables nor produce output.

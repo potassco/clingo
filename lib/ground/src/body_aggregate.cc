@@ -317,11 +317,6 @@ auto StateBdAggr::global() const -> VariableVec const & {
     return global_;
 }
 
-auto StateBdAggr::symbols() -> SymbolVec & {
-    symbols_.resize(global_.size());
-    return symbols_;
-}
-
 auto StateBdAggr::guards() const -> GuardVec const & {
     return guards_;
 }
@@ -737,16 +732,10 @@ class MatcherBdAggrStrat : public OnceMatcher {
         if (auto it = state_->insert_atom(ctx)) {
             *offset_ = it->first - state_->base().atoms().begin();
             if (it->second) {
-                // bind global variables
-                auto &ass = ctx.ass();
-                auto jt = state_->symbols().begin();
-                for (auto const &var : state_->global()) {
-                    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-                    *jt++ = *ass[var];
-                }
                 // ground elems
                 CLINGO_REPORT(ctx.log(), trace) << "<<< begin nested instantiation";
                 for (auto &inst : insts_) {
+                    inst.bind(ctx.ass(), state_->global());
                     std::ignore = inst.instantiate(ctx.log(), ctx.store(), ctx.out(), nullptr);
                 }
                 CLINGO_REPORT(ctx.log(), trace) << ">>> end nested instantiation";
@@ -793,7 +782,7 @@ auto LitBdAggrStrat::do_matcher(std::pmr::monotonic_buffer_resource &mbr, [[mayb
     auto queue = Queue{};
     lin.start(queue);
     for (auto &elem : elems_) {
-        lin.prepare(elem, elem.body(), elem.important());
+        lin.prepare(elem, elem.body(), elem.important(), state_->global());
     }
     return {std::make_unique<MatcherBdAggrStrat>(*state_, queue.release(), offset_, sign_ != Sign::once), std::nullopt};
 }

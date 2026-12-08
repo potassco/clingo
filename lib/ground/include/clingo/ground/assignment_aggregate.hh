@@ -183,8 +183,6 @@ class StateAssignAggr : public State {
     //!
     //! This does not include the variables of the guard.
     [[nodiscard]] auto global() const -> VariableVec const &;
-    //! Get a buffer to store values for global variables.
-    [[nodiscard]] auto symbols() -> SymbolVec &;
     //! Get the target term to assign values to.
     [[nodiscard]] auto term() const -> Term const &;
     //! Get the aggregate function.
@@ -232,7 +230,6 @@ class StateAssignAggr : public State {
     BaseAssignAggr base_;
     ElementMap tuples_;
     VariableVec global_;
-    SymbolVec symbols_;
     UTerm term_;
     std::vector<size_t> queue_;
     std::pmr::monotonic_buffer_resource *mbr_;
@@ -320,8 +317,9 @@ class StmAssignAggrElem : public Stm {
     //! Construct the statement.
     //!
     //! The first num_cond literals of the body must form the aggregate
-    //! element's condition. The following literals are just used for grounding
-    //! binding global variables of the aggregate and ensuring safety.
+    //! element's condition. In the multi-pass case, the following literals
+    //! bind the global variables of the aggregate; in the single-pass case,
+    //! the enclosing instantiation binds them (see Instantiator::bind).
     StmAssignAggrElem(StateAssignAggr &state, UTermVec tuple, ULitVec body, size_t num_cond, size_t priority,
                       ProfileNodeInternal *node)
         : state_{&state}, tuple_{std::move(tuple)}, body_{std::move(body)}, node_{node}, num_cond_{num_cond},

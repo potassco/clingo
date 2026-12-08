@@ -285,11 +285,6 @@ auto StateAssignAggr::global() const -> VariableVec const & {
     return global_;
 }
 
-auto StateAssignAggr::symbols() -> SymbolVec & {
-    symbols_.resize(global_.size());
-    return symbols_;
-}
-
 auto StateAssignAggr::term() const -> Term const & {
     return *term_;
 }
@@ -640,15 +635,10 @@ class MatcherAssignAggrStrat : public Matcher {
     void do_match(EvalContext const &ctx) override {
         auto [it, ins] = state_->insert_atom(ctx);
         if (ins) {
-            // bind global variables
-            auto jt = state_->symbols().begin();
-            for (auto const &var : state_->global()) {
-                // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-                *jt++ = *ctx.ass()[var];
-            }
             // ground elems
             CLINGO_REPORT(ctx.log(), trace) << "<<< begin nested instantiation";
             for (auto &inst : insts_) {
+                inst.bind(ctx.ass(), state_->global());
                 std::ignore = inst.instantiate(ctx.log(), ctx.store(), ctx.out(), nullptr);
             }
             CLINGO_REPORT(ctx.log(), trace) << ">>> end nested instantiation";
@@ -700,7 +690,7 @@ auto LitAssignAggrStrat::do_matcher(std::pmr::monotonic_buffer_resource &mbr, Ma
     auto queue = Queue{};
     lin.start(queue);
     for (auto &elem : elems_) {
-        lin.prepare(elem, elem.body(), elem.important());
+        lin.prepare(elem, elem.body(), elem.important(), state().global());
     }
     auto &match = static_cast<MatchAssignAggr &>(*this);
     return {std::make_unique<MatcherAssignAggrStrat>(

@@ -60,14 +60,18 @@ class Linearizer {
     //! Indicate that a new domain is being prepared.
     void start(Queue &queue);
     //! Prepare a statement for grounding.
-    void prepare(InstanceCallback &cb, ULitVec const &body, VariableSet important);
+    //!
+    //! The outer variables are bound before instantiation starts (see
+    //! Instantiator::bind). This is used by nested instantiations, whose
+    //! global variables are bound by the enclosing instantiation.
+    void prepare(InstanceCallback &cb, ULitVec const &body, VariableSet important, VariableVec const &outer = {});
 
   private:
     //! Build the dependency graph among literals and variables and estimate unknown domain sizes.
-    void build_(ULitVec const &lits);
+    void build_(ULitVec const &lits, VariableVec const &outer);
     //! Create matchers for literals ordering them heuristically.
     auto order_(InstanceCallback &cb, std::vector<MatcherType> const &todo, VariableSet const &important,
-                ULitVec const &lits) -> std::pair<Instantiator, std::optional<size_t>>;
+                ULitVec const &lits, VariableVec const &outer) -> std::pair<Instantiator, std::optional<size_t>>;
 
     Queue *iqueue_ = nullptr;
     std::pmr::monotonic_buffer_resource *mbr_;

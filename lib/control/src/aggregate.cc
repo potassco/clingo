@@ -325,7 +325,6 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
                     &node->add_child(std::make_unique<Ground::ProfileNodeExpression<Input::BdLitAggregate>>(lit, true));
             }
             auto num = cond.size();
-            cond.emplace_back(std::make_unique<Ground::LitTuple>(state.global(), state.symbols()));
             stms.emplace_back(state, std::move(tuple), std::move(cond), num, elem_priority, get_node(true));
         }
         return stms;

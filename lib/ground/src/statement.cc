@@ -220,7 +220,7 @@ void Linearizer::start(Queue &queue) {
     iqueue_ = &queue;
 }
 
-void Linearizer::prepare(InstanceCallback &cb, ULitVec const &body, VariableSet important) {
+void Linearizer::prepare(InstanceCallback &cb, ULitVec const &body, VariableSet important, VariableVec const &outer) {
     rec_.clear();
     todos_.clear();
     todos_.emplace_back();
@@ -245,18 +245,20 @@ void Linearizer::prepare(InstanceCallback &cb, ULitVec const &body, VariableSet 
             todos_.back()[i] = MatcherType::old_atoms;
         }
     }
-    build_(body);
+    build_(body, outer);
     for (auto const &todo : todos_) {
-        auto [inst, index] = order_(cb, todo, important, body);
+        auto [inst, index] = order_(cb, todo, important, body, outer);
         iqueue_->insert(std::move(inst), index);
     }
 }
 
-void Linearizer::build_(ULitVec const &lits) {
+void Linearizer::build_(ULitVec const &lits, VariableVec const &outer) {
     lit_map_.clear();
     var_map_.clear();
     auto vars = VariableSet{};
-    auto num_vars = size_t{0};
+    // NOTE: outer variables might only occur outside of the literals, e.g.,
+    // in the tuple of an aggregate element
+    auto num_vars = outer.empty() ? size_t{0} : std::ranges::max(outer) + 1;
     auto collect = [&vars, &num_vars](auto const &lit, VarSelectMode mode) {
         vars.clear();
         lit->vars(vars, mode);
@@ -307,27 +309,37 @@ void Linearizer::build_(ULitVec const &lits) {
 }
 
 auto Linearizer::order_(InstanceCallback &cb, std::vector<MatcherType> const &todo, VariableSet const &important,
-                        ULitVec const &lits) -> std::pair<Instantiator, std::optional<size_t>> {
+                        ULitVec const &lits, VariableVec const &outer)
+    -> std::pair<Instantiator, std::optional<size_t>> {
     auto inst = Instantiator{cb, var_map_.size(), lits.size()};
     size_t gen = 0;
     queue_.clear();
+    // outer variables are bound from the start and no matcher provides them
+    auto bound = std::vector<bool>(var_map_.size(), false);
+    auto is_outer = std::vector<bool>(var_map_.size(), false);
+    for (auto var : outer) {
+        bound[var] = true;
+        is_outer[var] = true;
+    }
     // initialize the queue
     for (size_t i = 0, n = lit_map_.size(); i < n; ++i) {
         auto &[cur, dep, prv] = lit_map_[i];
-        if (cur = dep.size(); cur == 0) {
+        cur = std::ranges::count_if(dep, [&is_outer](auto var) { return !is_outer[var]; });
+        if (cur == 0) {
             queue_.emplace_back(i, ++gen, 0);
         }
     }
     auto provided = std::vector<size_t>(var_map_.size(), 0);
-    auto bound = std::vector<bool>(var_map_.size(), false);
-    auto make_depend = [&provided, &bound](auto const &dep, auto const &prv) {
+    auto make_depend = [&provided, &bound, &is_outer](auto const &dep, auto const &prv) {
         auto res = std::vector<size_t>{};
         for (auto var : dep) {
             assert(var < provided.size());
-            res.emplace_back(provided[var]);
+            if (!is_outer[var]) {
+                res.emplace_back(provided[var]);
+            }
         }
         for (auto var : prv) {
-            if (bound[var]) {
+            if (bound[var] && !is_outer[var]) {
                 res.emplace_back(provided[var]);
             }
         }
@@ -341,6 +353,7 @@ auto Linearizer::order_(InstanceCallback &cb, std::vector<MatcherType> const &to
     auto res_index = std::optional<size_t>{};
     // initialize the analyzer
     auto analyzer = AssignmentAnalyzer{var_map_.size()};
+    std::ignore = analyzer.propagate(outer);
     for (size_t k = 0, n = lits.size(); k < n; ++k) {
         auto const &[cur, dep, prv] = lit_map_[k];
         // literals that provide no variables, like comparisons, cannot be used to propagate

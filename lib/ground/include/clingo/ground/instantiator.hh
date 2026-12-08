@@ -10,6 +10,7 @@
 #include <clingo/util/sync.hh>
 
 #include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -172,6 +173,16 @@ class Instantiator {
     //! This returns true if the instantiator was already enqueued.
     //! The enqueued flag is reset when calling instantiate.
     [[nodiscard]] auto enqueue() -> bool;
+    //! Bind the given variables to their values in the outer assignment.
+    //!
+    //! The variables must have been passed as outer variables to
+    //! Linearizer::prepare. Matchers never bind them, so they keep their
+    //! values during instantiation.
+    void bind(Assignment const &outer, std::span<size_t const> vars) {
+        for (auto var : vars) {
+            ass_[var] = outer[var];
+        }
+    }
     //! Find all assignments for the added matchers.
     //!
     //! Assignments are reported via the InstanceCallback.

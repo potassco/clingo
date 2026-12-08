@@ -534,8 +534,6 @@ class StateCondLitStrat : public State {
     [[nodiscard]] auto add(Assignment const &ass) -> bool;
     //! Get the current literal.
     [[nodiscard]] auto current() -> StateAtomCondLitStrat &;
-    //! Bind the global variables to the values of the current literal.
-    void bind(Assignment &ass) const;
     //! Find the literal for the global variables in the assignment.
     //!
     //! The literal must have been added before.
@@ -566,7 +564,8 @@ class StateCondLitStrat : public State {
 class LitCondLitStrat : public Lit, private InstanceCallback {
   public:
     //! Construct the literal.
-    LitCondLitStrat(StateCondLitStrat &state, ULitVec premise, ProfileNodeInternal *node);
+    LitCondLitStrat(StateCondLitStrat &state, ULitVec premise, ProfileNodeInternal *node)
+        : state_{&state}, premise_{std::move(premise)}, node_{node} {}
 
   private:
     // lit interface
@@ -592,8 +591,7 @@ class LitCondLitStrat : public Lit, private InstanceCallback {
     void do_print_head(std::ostream &out) const override;
 
     StateCondLitStrat *state_;
-    // NOTE: the first literal binds the global variables
-    ULitVec body_;
+    ULitVec premise_;
     ProfileNodeInternal *node_;
 };
 

@@ -284,14 +284,6 @@ auto StateCondLitStrat::current() -> StateAtomCondLitStrat & {
     return atoms_.nth(current_).value();
 }
 
-void StateCondLitStrat::bind(Assignment &ass) const {
-    auto const *sym = atoms_.nth(current_).key();
-    for (auto var : global_) {
-        ass[var] = *sym;
-        sym = std::next(sym);
-    }
-}
-
 auto StateCondLitStrat::find(Assignment const &ass) -> StateAtomCondLitStrat & {
     temp_syms_.clear();
     for (auto var : global_) {
@@ -492,41 +484,6 @@ auto LitCondLit::do_equal_to(Lit const &other) const -> bool {
 
 namespace {
 
-//! Literal binding the global variables of a nested instantiation.
-//!
-//! The nested instantiator has its own assignment, so this literal binds the
-//! global variables to the values of the current conditional literal. It must
-//! come first because the remaining literals depend on these values.
-class LitCondLitGlobal : public LitCheck {
-  public:
-    explicit LitCondLitGlobal(StateCondLitStrat &state) : state_{&state} {}
-
-  private:
-    auto do_check(EvalContext const &ctx) -> bool override {
-        state_->bind(ctx.ass());
-        return true;
-    }
-    void do_vars(VariableSet &vars, VarSelectMode mode) const override {
-        if (mode != VarSelectMode::depend) {
-            state_->vars(vars, false);
-        }
-    }
-    [[nodiscard]] auto do_score([[maybe_unused]] std::vector<bool> const &bound, [[maybe_unused]] double estimate) const
-        -> double override {
-        // NOTE: the literal must come first; no literal scores lower and the
-        // literal comes first in the body, which breaks ties
-        return -1;
-    }
-    void do_print(std::ostream &out) const override {
-        out << "#cond_lit(global";
-        print_vars(out, state_->vars_global());
-        out << ")";
-    }
-    [[nodiscard]] auto do_copy() const -> ULit override { return std::make_unique<LitCondLitGlobal>(*state_); }
-
-    StateCondLitStrat *state_;
-};
-
 class MatcherCondLitStrat : public OnceMatcher {
   public:
     MatcherCondLitStrat(StateCondLitStrat &state, Instantiator inst) : state_{&state}, inst_{std::move(inst)} {}
@@ -536,6 +493,7 @@ class MatcherCondLitStrat : public OnceMatcher {
     auto do_once(EvalContext const &ctx) -> bool override {
         if (state_->add(ctx.ass())) {
             CLINGO_REPORT(ctx.log(), trace) << "<<< begin nested instantiation";
+            inst_.bind(ctx.ass(), state_->vars_global());
             std::ignore = inst_.instantiate(ctx.log(), ctx.store(), ctx.out(), nullptr);
             CLINGO_REPORT(ctx.log(), trace) << ">>> end nested instantiation";
         }
@@ -553,16 +511,9 @@ class MatcherCondLitStrat : public OnceMatcher {
 
 } // namespace
 
-LitCondLitStrat::LitCondLitStrat(StateCondLitStrat &state, ULitVec premise, ProfileNodeInternal *node)
-    : state_{&state}, node_{node} {
-    body_.reserve(premise.size() + 1);
-    body_.emplace_back(std::make_unique<LitCondLitGlobal>(state));
-    std::ranges::move(premise, std::back_inserter(body_));
-}
-
 auto LitCondLitStrat::do_report(EvalContext const &ctx) -> bool {
     // NOTE: instantiation stops once the literal is false
-    return state_->add_premise(ctx, std::span{body_}.subspan(1));
+    return state_->add_premise(ctx, premise_);
 }
 
 auto LitCondLitStrat::do_priority() const -> size_t {
@@ -596,7 +547,7 @@ auto LitCondLitStrat::do_matcher(std::pmr::monotonic_buffer_resource &mbr, [[may
     auto lin = Linearizer{mbr, EstimateFunction::average, EstimateSelector::pred, AssignmentHeuristic{}};
     auto queue = Queue{};
     lin.start(queue);
-    lin.prepare(static_cast<InstanceCallback &>(*this), body_, state_->vars(true));
+    lin.prepare(static_cast<InstanceCallback &>(*this), premise_, state_->vars(true), state_->vars_global());
     auto insts = queue.release();
     assert(insts.size() == 1);
     return {std::make_unique<MatcherCondLitStrat>(*state_, std::move(insts.front())), std::nullopt};
@@ -627,8 +578,8 @@ auto LitCondLitStrat::do_output(EvalContext const &ctx, OutputLit &out) const ->
 
 auto LitCondLitStrat::do_copy() const -> ULit {
     ULitVec premise;
-    premise.reserve(body_.size() - 1);
-    for (auto const &lit : std::span{body_}.subspan(1)) {
+    premise.reserve(premise_.size());
+    for (auto const &lit : premise_) {
         premise.emplace_back(lit->copy());
     }
     return std::make_unique<LitCondLitStrat>(*state_, std::move(premise), node_);
