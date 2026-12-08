@@ -21,6 +21,93 @@
 namespace CppClingo::Ground {
 
 //! @addtogroup ground_bdcondlit
+//!
+//! A body conditional literal `C : P` holds if the conclusion `C` holds for
+//! every instance of the premise `P`. Its variables are global if they also
+//! occur in the rest of the rule body and local otherwise. A conditional
+//! literal is grounded once per assignment of its global variables, and each
+//! assignment of its local variables that satisfies the premise gives one
+//! element. In the code, a conditional literal for one assignment of the
+//! global variables is called an atom.
+//!
+//! Control::build_bd_lit (lib/control/src/condlit.cc) decides how a literal
+//! is grounded. A premise or conclusion is single-pass if it does not depend
+//! positively on the component of the rule. A single-pass conclusion is
+//! shifted into the premise: `C : P` becomes `#false : P, not C`, which
+//! removes the conclusion. The elements of literals without a conclusion
+//! (also those written with `#false`) are complete once their premise is
+//! grounded, while the remaining ones have to wait for their conclusions.
+//!
+//! **Single-pass literals.** If premise and conclusion are single-pass, the
+//! rule body contains a LitCondLitStrat. When the global variables are bound,
+//! it grounds the premise with a nested Instantiator, whose variables bound
+//! by the rule are taken from the enclosing assignment. StateCondLitStrat
+//! keeps per atom only the ids of the non-fact premises: an element whose
+//! premise is a fact makes the atom false, which stops the nested
+//! instantiation and fails the body, and an atom without elements is a fact.
+//! The atom is defined in the output the first time a rule instance outputs
+//! it; afterward only its id is kept to reuse it.
+//!
+//! **Multi-pass literals.** Otherwise, the rule `H :- B1, C : P, B2` is
+//! grounded by helper statements (StmCondLit) and helper literals
+//! (LitCondLit) over a StateCondLit, with increasing priorities, so that each
+//! level is complete before the next one starts in the same generation:
+//!
+//! @code{.unparsed}
+//! empty(G)        :- B1.                 (atoms encountered)
+//! premise(G,L)    :- empty(G), P.        (elements)
+//! conclusion(G,L) :- premise(G,L), C.    (only with a conclusion)
+//! H               :- B1, clit(G), B2.    (the rule itself)
+//! @endcode
+//!
+//! where G are the global and L the local variables. The empty base contains
+//! all atoms, the premise base all elements (both are views on the maps of
+//! the state), and the base of clit only atoms that have been propagated.
+//! An element is blocked while its premise is a fact and its conclusion has
+//! not been derived: the atom would be false if it never is. Each atom
+//! counts its blocked elements and is propagated once the count drops to
+//! zero; a conclusion unblocks its element. Without a conclusion, a blocked
+//! element can never be unblocked, and the atom is marked false right away.
+//! Only atoms without a conclusion can become false. Grounding is
+//! monotonic: once an atom has been propagated, it is never retracted, and
+//! rules may already have matched it. Elements arriving later (recursive
+//! premises) are still added. A false element marks the atom false even
+//! then: it replaces all other elements, which makes the output of the atom
+//! false, and no further elements are gathered. For the same reason, an atom
+//! can only be a fact if its premise is single-pass. The atoms are
+//! output by StateCondLit::output at the end of the component, each element
+//! with its premise and, if derived, its conclusion.
+//!
+//! **Example.** In the program
+//!
+//! @code{.unparsed}
+//! d(1..3). q(1,1). q(1,2). q(2,3).
+//! { r(2,3) }.
+//! p(X,Y) :- r(X,Y).
+//! p(X,Y) :- q(X,Y), h(X), X = 1.
+//! h(X) :- d(X), p(X,Y) : q(X,Y).
+//! @endcode
+//!
+//! X is global and Y local. The conclusion p(X,Y) depends on h(X), so it is
+//! multi-pass, while the premise q(X,Y) is single-pass. Grounding finds the
+//! atoms for X=1,2,3 via d(X) and the elements p(1,1) : q(1,1),
+//! p(1,2) : q(1,2), and p(2,3) : q(2,3). All premises are facts, so all
+//! elements are blocked:
+//! - Atom X=3 has no elements; it is propagated right away and is a fact,
+//!   so the rule gives the fact h(3).
+//! - Atom X=2 is unblocked once conclusion p(2,3) is derived by the choice
+//!   over r(2,3). It is not a fact, so the output is `h(2) :- p(2,3): .`.
+//! - Atom X=1 stays blocked because p(1,1) and p(1,2) can only be derived
+//!   from h(1) itself. It is never propagated and h(1) is never derived.
+//!
+//! Without the second rule for p, the conclusion is single-pass and shifted.
+//! The literal is grounded by nested instantiations, the element for X=1 has
+//! the fact premise `not p(1,1)`, so that atom is false, and the output
+//! becomes `h(3).` and `h(2) :- #false: not p(2,3).`.
+//!
+//! The translation of the output for the solver, including the cycle
+//! handling of recursive conclusions, is done by the backend
+//! (lib/output/src/backend.cc).
 //! @{
 
 //! The type of the literals involved in grounding conditional literals.
