@@ -806,6 +806,7 @@ auto LitSimpleAggr::do_matcher([[maybe_unused]] std::pmr::monotonic_buffer_resou
         AggrMatcher(LitSimpleAggr &lit, VariableVec free) : lit_{&lit}, free_{std::move(free)} {
             free_.shrink_to_fit();
             syms_.resize(lit_->tuples_.size());
+            logged_.resize(lit_->tuples_.size());
             tuples_.reserve(lit_->tuples_.size());
         }
 
@@ -818,8 +819,12 @@ auto LitSimpleAggr::do_matcher([[maybe_unused]] std::pmr::monotonic_buffer_resou
             auto rhs_num = Number(0);
             auto rhs_sym = neutral_val(lit_->fun_);
             auto it = syms_.begin();
+            auto jt = logged_.begin();
             for (auto const &tuple : lit_->tuples_) {
-                auto &syms = *it;
+                // NOTE: each tuple needs its own vector because the set of
+                // tuples refers to them
+                auto &syms = *it++;
+                auto &logged = (jt++)->value;
                 syms.clear();
                 for (auto const &term : tuple) {
                     if (auto sym = term->eval(ctx)) {
@@ -829,9 +834,14 @@ auto LitSimpleAggr::do_matcher([[maybe_unused]] std::pmr::monotonic_buffer_resou
                         break;
                     }
                 }
-                // Note: maybe report messages...
                 if (!syms.empty()) {
                     auto weight = syms.front();
+                    // NOTE: like for aggregates with conditions, irrelevant
+                    // weights are reported once per tuple
+                    if (!relevant_val(lit_->fun_, weight) && weight != neutral_val(lit_->fun_)) {
+                        std::ignore = expect(ctx, tuple.front()->loc(), logged, expected_weight(lit_->fun_),
+                                             " expected (got ", weight, ")");
+                    }
                     switch (lit_->fun_) {
                         case AggregateFunction::max: {
                             rhs_sym = std::max(rhs_sym, weight);
@@ -876,7 +886,13 @@ auto LitSimpleAggr::do_matcher([[maybe_unused]] std::pmr::monotonic_buffer_resou
 
         LitSimpleAggr *lit_;
         VariableVec free_;
+        //! Whether a message about the weight of a tuple has been logged.
+        struct Logged {
+            bool value = false;
+        };
+
         std::vector<SymbolVec> syms_;
+        std::vector<Logged> logged_;
         Util::unordered_set<SymbolVec *> tuples_;
     };
 

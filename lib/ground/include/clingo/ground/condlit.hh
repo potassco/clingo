@@ -557,10 +557,6 @@ class StateCondLitStrat : public State {
         : local_{std::move(local)}, global_{std::move(global)},
           atoms_{0, Util::array_hash{global_.size()}, Util::array_equal_to{global_.size()}}, domain_{domain} {}
 
-    //! Get the variables occurring in the conditional literal.
-    void vars(VariableSet &res, bool all) const;
-    //! Get the variables occurring in the conditional literal.
-    [[nodiscard]] auto vars(bool all) const -> VariableSet;
     //! Get the global variables of the literal.
     [[nodiscard]] auto global() const -> VariableVec const &;
     //! Get the local variables of the literal.

@@ -244,7 +244,6 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
     if (fun == AggregateFunction::count) {
         fun = AggregateFunction::sump;
     }
-    auto mon = Input::reduct_is_monotone(lit.lhs(), fun, lit.rhs());
 
     // NOTE: the negation of an aggregate with two guards is a disjunction,
     // which cannot be expressed with one literal per guard, so negated
@@ -263,7 +262,9 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
         return;
     }
 
-    auto elem_priority = ctx.inc_priority();
+    // NOTE: the elements of single-pass body aggregates are instantiated by
+    // their literal and need no priority
+    auto elem_priority = assign || !sp_elems ? ctx.inc_priority() : 0;
     auto index = sp_elems ? Ground::stratified_index : ctx.next_index();
     // NOTE: only sum aggregates and aggregates with != guards need a translation that is aware of cycles
     auto neq = std::ranges::any_of(guards, [](auto const &guard) { return guard.first == Relation::not_equal; });
@@ -346,6 +347,7 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
         }
         ctx.body().emplace_back(std::make_unique<Ground::LitBdAggrStrat>(state, std::move(stms), lit.sign()));
     } else {
+        auto mon = Input::reduct_is_monotone(lit.lhs(), fun, lit.rhs());
         auto &state =
             ctx.state<Ground::StateBdAggr>(ctx.mbr(), vars_global.release(), std::move(guards), fun, index, dom, mon);
         auto body = create_body(ctx.body().size() + state.guards().size());

@@ -123,6 +123,11 @@ TEST_CASE("logger_test") {
         REQUIRE(ground("p(-1). x :- #sum+ { X: p(X) } >= 1.") ==
                 V{"<string>:1:21-22: info: non-negative number expected (got -1)"});
         REQUIRE(ground("p(a). x :- #min { X : p(X) } >= 1.").empty());
+        // body without conditions
+        REQUIRE(ground("p(a). x :- p(X), #sum { X } >= 1.") == V{"<string>:1:25-26: info: number expected (got a)"});
+        REQUIRE(ground("p(-1). x :- p(X), #sum+ { X } >= 0.") ==
+                V{"<string>:1:27-28: info: non-negative number expected (got -1)"});
+        REQUIRE(ground("p(a). x :- p(X), #min { X } >= 1.").empty());
         // assign
         REQUIRE(ground("p(a). x(Y) :- Y = #sum { X: p(X) }.") == V{"<string>:1:26-27: info: number expected (got a)"});
         REQUIRE(ground("p(a). x(Y) :- Y = #count { : p(X) }.").empty());

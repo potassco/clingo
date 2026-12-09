@@ -618,6 +618,26 @@ TEST_CASE("grounder_text") {
                                   "a :- not #sum+ { 1,1: b } >= 1.\n"
                                   "#show.\n");
         }
+        SECTION("aggr_neg_neg_rec") {
+            // doubly negated aggregates are matched once, so each rule is
+            // instantiated only once
+            grd.parse(R"(
+                #show.
+                {q(1..2)}.
+                h(X) :- q(X).
+                a(X) :- not not #count{Y : h(Y)} >= 2, h(X).
+                h(4) :- a(1).)");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "{ q(1) }.\n"
+                                  "{ q(2) }.\n"
+                                  "h(1) :- q(1).\n"
+                                  "h(2) :- q(2).\n"
+                                  "h(4) :- a(1).\n"
+                                  "a(1) :- not not #sum+ { 1,1: h(1); 1,2: h(2); 1,4: h(4) } >= 2; h(1).\n"
+                                  "a(2) :- not not #sum+ { 1,1: h(1); 1,2: h(2); 1,4: h(4) } >= 2; h(2).\n"
+                                  "a(4) :- not not #sum+ { 1,1: h(1); 1,2: h(2); 1,4: h(4) } >= 2; h(4).\n"
+                                  "#show.\n");
+        }
         SECTION("full_index_shared") {
             // the matchers of q(Z,Z) in both instantiators of the last rule
             // share an index, which the first one fills past the atoms the

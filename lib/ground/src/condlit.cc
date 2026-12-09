@@ -267,20 +267,6 @@ void StateCondLit::output([[maybe_unused]] Logger &log, [[maybe_unused]] SymbolS
 
 // StateCondLitStrat
 
-void StateCondLitStrat::vars(VariableSet &res, bool all) const {
-    if (all) {
-        res.insert(local_.begin(), local_.end());
-    }
-    res.insert(global_.begin(), global_.end());
-}
-
-auto StateCondLitStrat::vars(bool all) const -> VariableSet {
-    VariableSet res;
-    res.reserve(all ? global_.size() + local_.size() : global_.size());
-    vars(res, all);
-    return res;
-}
-
 auto StateCondLitStrat::global() const -> VariableVec const & {
     return global_;
 }
@@ -597,7 +583,7 @@ void LitCondLitStrat::do_print_head(std::ostream &out) const {
 
 void LitCondLitStrat::do_vars(VariableSet &vars, VarSelectMode mode) const {
     if (mode != VarSelectMode::provide) {
-        state_->vars(vars, false);
+        vars.insert(state_->global().begin(), state_->global().end());
     }
 }
 

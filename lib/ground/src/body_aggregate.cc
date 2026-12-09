@@ -298,6 +298,18 @@ void print_aggr(std::ostream &out, AggregateFunction fun, VariableVec const &glo
     }
 }
 
+//! Add a condition id to the sorted and unique ids of a tuple.
+//!
+//! Condition ids are mostly created in increasing order, so they are
+//! appended in the common case.
+void add_cond(Util::small_vector<size_t> &conds, size_t cond) {
+    if (conds.empty() || conds.back() < cond) {
+        conds.emplace_back(cond);
+    } else if (auto *it = std::ranges::lower_bound(conds, cond); *it != cond) {
+        conds.emplace(it, cond);
+    }
+}
+
 //! Print the head of an aggregate element.
 void print_elem_head(std::ostream &out, VariableVec const &global, UTermVec const &tuple) {
     auto p_var = [](std::ostream &out, auto const &x) { out << "X_" << x; };
@@ -415,10 +427,6 @@ auto StateBdAggr::guards() const -> GuardVec const & {
     return guards_;
 }
 
-auto StateBdAggr::fun() const -> AggregateFunction {
-    return fun_;
-}
-
 auto StateBdAggr::domain() const -> bool {
     return domain_;
 }
@@ -512,15 +520,15 @@ void StateBdAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmB
             enqueue_(it);
         }
 
-        auto [cond_id, fact] = elem.get_cond_(ctx);
-        // we use an empty vector to indicate that one of the conditions is fact
-        if (fact) {
-            jt.value().clear();
-        } else if (jns || !jt.value().empty()) {
-            auto &cond = jt.value();
-            cond.emplace_back(cond_id);
-            std::ranges::sort(cond);
-            cond.erase(std::ranges::unique(cond).begin(), cond.end());
+        // NOTE: an empty vector indicates that one of the conditions is a fact
+        auto &conds = jt.value();
+        if (!jns && conds.empty()) {
+            return;
+        }
+        if (auto [cond_id, fact] = elem.get_cond_(ctx); fact) {
+            conds.clear();
+        } else {
+            add_cond(conds, cond_id);
         }
     }
 }
@@ -637,7 +645,8 @@ auto LitBdAggr::do_domain() const -> bool {
 }
 
 auto LitBdAggr::do_single_pass() const -> bool {
-    return sign_ == Sign::once;
+    // NOTE: negated literals are matched once without an update index
+    return sign_ != Sign::none;
 }
 
 auto LitBdAggr::do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type, std::vector<bool> const &bound)
@@ -671,6 +680,7 @@ auto LitBdAggr::do_domain_size([[maybe_unused]] EstimateSelector sel) const -> s
 }
 
 void LitBdAggr::do_print(std::ostream &out) const {
+    out << sign_;
     state().print(out, true);
 }
 
@@ -798,6 +808,11 @@ auto StateBdAggrStrat::add(EvalContext const &ctx) -> std::optional<bool> {
         atom_key_ = nullptr;
     }
     current_ = it - atoms_.begin();
+    // NOTE: the guards might already decide the empty aggregate
+    if (ins && fun_ != AggregateFunction::sum) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+        decided_ = facts_.decide(fun_, guards_, it.key() + global_.size());
+    }
     return ins;
 }
 
@@ -811,12 +826,19 @@ auto StateBdAggrStrat::atom(size_t index) const -> AtomBdAggrStrat const & {
 
 auto StateBdAggrStrat::add_elem(EvalContext const &ctx, ElemBdAggrStrat &elem) -> bool {
     assert(!decided_);
-    if (!ElementKeyBdAggr::construct(*mbr_, ctx, fun_, 0, elem.tuple_, elem.logged_, elem.elem_key_)) {
+    // NOTE: a key that was not inserted is reused if it is large enough
+    if (elem_key_ != nullptr && elem_key_size_ < elem.tuple_.size()) {
+        elem_key_ = nullptr;
+    }
+    if (elem_key_ == nullptr) {
+        elem_key_size_ = elem.tuple_.size();
+    }
+    if (!ElementKeyBdAggr::construct(elem_mbr_, ctx, fun_, 0, elem.tuple_, elem.logged_, elem_key_)) {
         return true;
     }
-    auto [it, ins] = elems_.try_emplace(elem.elem_key_);
+    auto [it, ins] = elems_.try_emplace(elem_key_);
     if (ins) {
-        elem.elem_key_ = nullptr;
+        elem_key_ = nullptr;
     }
     auto &conds = it.value();
     // NOTE: an empty vector indicates that one of the conditions is a fact
@@ -824,9 +846,7 @@ auto StateBdAggrStrat::add_elem(EvalContext const &ctx, ElemBdAggrStrat &elem) -
         return true;
     }
     if (!output_lits(ctx, elem.cond_, ctx.out().cond())) {
-        conds.emplace_back(ctx.out().cond_id());
-        std::ranges::sort(conds);
-        conds.erase(std::ranges::unique(conds).begin(), conds.end());
+        add_cond(conds, ctx.out().cond_id());
         return true;
     }
     conds.clear();
@@ -850,29 +870,34 @@ void StateBdAggrStrat::derive() {
         if (*decided_) {
             it.value().derive(AtomBdAggrState::fact, {});
         }
-        elems_.clear();
-        facts_ = BoundBdAggr{fun_};
-        decided_.reset();
-        return;
-    }
-    auto bound = BoundBdAggr{fun_};
-    for (auto const &[key, conds] : elems_) {
-        bound.accumulate(fun_, key->span(), conds.empty());
-    }
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-    if (auto [match, fact] = bound.propagate(guards_, it.key() + global_.size()); match) {
-        // NOTE: all elements are known, so the elements of facts are not needed
-        auto elems = std::vector<AtomBdAggrStrat::Elem>{};
-        if (!fact) {
-            elems.reserve(elems_.size());
-            for (auto jt = elems_.begin(), je = elems_.end(); jt != je; ++jt) {
-                elems.emplace_back(jt.key()->span(), std::move(jt.value()));
-            }
+    } else {
+        auto bound = BoundBdAggr{fun_};
+        for (auto const &[key, conds] : elems_) {
+            bound.accumulate(fun_, key->span(), conds.empty());
         }
-        it.value().derive(fact ? AtomBdAggrState::fact : AtomBdAggrState::derived, std::move(elems));
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+        if (auto [match, fact] = bound.propagate(guards_, it.key() + global_.size()); match) {
+            // NOTE: all elements are known, so the elements of facts are not
+            // needed; the tuples of the others are copied because the keys
+            // are released below
+            auto elems = std::vector<AtomBdAggrStrat::Elem>{};
+            if (!fact) {
+                elems.reserve(elems_.size());
+                for (auto jt = elems_.begin(), je = elems_.end(); jt != je; ++jt) {
+                    auto tuple = jt.key()->span();
+                    auto *syms = static_cast<Symbol *>(mbr_->allocate(tuple.size() * sizeof(Symbol), alignof(Symbol)));
+                    std::ranges::uninitialized_copy(tuple, std::span{syms, tuple.size()});
+                    elems.emplace_back(SymbolSpan{syms, tuple.size()}, std::move(jt.value()));
+                }
+            }
+            it.value().derive(fact ? AtomBdAggrState::fact : AtomBdAggrState::derived, std::move(elems));
+        }
     }
     elems_.clear();
+    elem_key_ = nullptr;
+    elem_mbr_.release();
     facts_ = BoundBdAggr{fun_};
+    decided_.reset();
 }
 
 auto StateBdAggrStrat::output_lit(EvalContext const &ctx, size_t index, Sign sign, OutputLit &out) -> bool {
@@ -1027,6 +1052,7 @@ auto LitBdAggrStrat::do_domain_size([[maybe_unused]] EstimateSelector sel) const
 }
 
 void LitBdAggrStrat::do_print(std::ostream &out) const {
+    out << sign_;
     state_->print(out);
 }
 

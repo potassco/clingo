@@ -262,7 +262,6 @@ class BaseBdAggr : public BaseImpl<Symbol const *, BaseBdAggr> {
     Util::index_sequence<size_t> derived_;
 };
 
-// see node in head_aggregate.h
 class StmBdAggrElem;
 
 //! State storing all necessary information to ground multi-pass body
@@ -289,8 +288,6 @@ class StateBdAggr : public State {
     [[nodiscard]] auto global() const -> VariableVec const &;
     //! Get the non-ground guards of the aggregate.
     [[nodiscard]] auto guards() const -> GuardVec const &;
-    //! Get the aggregate function.
-    [[nodiscard]] auto fun() const -> AggregateFunction;
     //! Indicates that all aggregate elements are domain.
     //!
     //! That is, all the bases of literals in conditions are domain and all
@@ -581,8 +578,12 @@ class StateBdAggrStrat : public State {
     VariableVec global_;
     GuardVec guards_;
     AtomMap atoms_;
-    // NOTE: the elements of the current aggregate and the bound of its facts
+    // NOTE: the elements of the current aggregate and the bound of its facts;
+    // the keys of the elements are released once the aggregate is derived
+    std::pmr::monotonic_buffer_resource elem_mbr_;
     ElementMap elems_;
+    ElementKeyBdAggr *elem_key_ = nullptr;
+    size_t elem_key_size_ = 0;
     BoundBdAggr facts_;
     std::optional<bool> decided_;
     std::vector<OutputStm::BdElem> out_elems_;
@@ -629,7 +630,6 @@ class ElemBdAggrStrat : public InstanceCallback {
     [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return node_; }
 
     StateBdAggrStrat *state_;
-    ElementKeyBdAggr *elem_key_ = nullptr;
     UTermVec tuple_;
     ULitVec cond_;
     ProfileNodeInternal *node_;
