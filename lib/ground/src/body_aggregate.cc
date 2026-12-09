@@ -3,6 +3,8 @@
 #include <clingo/util/compiler.hh>
 #include <clingo/util/print.hh>
 
+#include <limits>
+
 // #define DEBUG_AGGR
 #ifdef DEBUG_AGGR
 #include <iostream>
@@ -13,32 +15,30 @@ namespace CppClingo::Ground {
 // definition of AtomAggr
 
 void AtomBdAggr::accumulate(AggregateFunction fun, SymbolSpan tup, bool fact) {
-    assert(fun != AggregateFunction::count);
-    if (!tup.empty()) {
-        if (fun == AggregateFunction::min) {
-            auto &val = std::get<1>(bound_);
-            val.first = std::min(tup.front(), val.first);
+    assert(fun != AggregateFunction::count && !tup.empty());
+    if (fun == AggregateFunction::min) {
+        auto &val = std::get<1>(bound_);
+        val.first = std::min(tup.front(), val.first);
+        if (fact) {
+            val.second = std::min(tup.front(), val.second);
+        }
+    } else if (fun == AggregateFunction::max) {
+        auto &val = std::get<1>(bound_);
+        val.second = std::max(tup.front(), val.second);
+        if (fact) {
+            val.first = std::max(tup.front(), val.first);
+        }
+    } else if (tup.front().type() == SymbolType::number) {
+        auto const &num = tup.front().num();
+        if (fun == AggregateFunction::sum || num > 0) {
+            auto &val = std::get<0>(bound_);
             if (fact) {
-                val.second = std::min(tup.front(), val.second);
-            }
-        } else if (fun == AggregateFunction::max) {
-            auto &val = std::get<1>(bound_);
-            val.second = std::max(tup.front(), val.second);
-            if (fact) {
-                val.first = std::max(tup.front(), val.first);
-            }
-        } else if (tup.front().type() == SymbolType::number) {
-            auto const &num = tup.front().num();
-            if (fun == AggregateFunction::sum || num > 0) {
-                auto &val = std::get<0>(bound_);
-                if (fact) {
-                    val.first += num;
-                    val.second += num;
-                } else if (num < 0) {
-                    val.first += num;
-                } else {
-                    val.second += num;
-                }
+                val.first += num;
+                val.second += num;
+            } else if (num < 0) {
+                val.first += num;
+            } else {
+                val.second += num;
             }
         }
     }
@@ -257,31 +257,29 @@ class StateBdAggr::AtomKey {
 StateBdAggr::ElementKey::ElementKey([[maybe_unused]] priv_tag tag, EvalContext const &ctx, AggregateFunction fun,
                                     size_t atom_idx, StmBdAggrElem &elem, bool &res)
     : n_{elem.tuple_.size()}, atom_idx_{atom_idx} {
-    assert(fun != AggregateFunction::count);
+    // NOTE: the rewrite drops elements with empty tuples and count
+    // aggregates have a weight
+    assert(fun != AggregateFunction::count && !elem.tuple_.empty());
     auto *it = syms_;
-    if (auto jt = elem.tuple_.begin(), je = elem.tuple_.end(); jt != je) {
-        // check the weight of the tuple
+    auto jt = elem.tuple_.begin();
+    // check the weight of the tuple
+    auto val = (*jt)->eval(ctx);
+    if (!val) {
+        return;
+    }
+    if (!relevant_val(fun, *val)) {
+        neutral_val(fun) !=
+            *val &&expect(ctx, (*jt)->loc(), elem.logged_, "non-negative number expected (got ", *val, ")");
+        return;
+    }
+    *it = *val;
+    // evaluate the remaining terms
+    for (++jt, ++it; jt != elem.tuple_.end(); ++jt, ++it) {
         if (auto val = (*jt)->eval(ctx); val) {
-            if (relevant_val(fun, *val)) {
-                *it = *val;
-            } else {
-                neutral_val(fun) !=
-                    *val &&expect(ctx, (*jt)->loc(), elem.logged_, "non-negative number expected (got ", *val, ")");
-                return;
-            }
+            *it = *val;
         } else {
             return;
         }
-        // evaluate the remaining terms
-        for (++jt, ++it; jt != je; ++jt, ++it) {
-            if (auto val = (*jt)->eval(ctx); val) {
-                *it = *val;
-            } else {
-                return;
-            }
-        }
-    } else {
-        return;
     }
     res = true;
 }
@@ -536,13 +534,13 @@ void LitBdAggr::do_vars(VariableSet &vars, VarSelectMode mode) const {
             break;
         }
         case VarSelectMode::provide: {
-            if (sign_ == Sign::none || (sign_ == Sign::twice && state().index() == stratified_index)) {
+            if (sign_ == Sign::none) {
                 break;
             }
             return;
         }
         case VarSelectMode::depend: {
-            if (sign_ == Sign::once || (sign_ == Sign::twice && state().index() != stratified_index)) {
+            if (sign_ != Sign::none) {
                 break;
             }
             return;
@@ -552,11 +550,11 @@ void LitBdAggr::do_vars(VariableSet &vars, VarSelectMode mode) const {
 }
 
 auto LitBdAggr::do_domain() const -> bool {
-    return state().domain() && ((sign_ == Sign::none && state().monotone()) || state().single_pass_elems());
+    return state().domain() && sign_ == Sign::none && state().monotone();
 }
 
 auto LitBdAggr::do_single_pass() const -> bool {
-    return state().index() == stratified_index || sign_ == Sign::once || state().single_pass_elems();
+    return sign_ == Sign::once;
 }
 
 auto LitBdAggr::do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type, std::vector<bool> const &bound)
@@ -567,13 +565,11 @@ auto LitBdAggr::do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType
     if (sign_ == Sign::once) {
         return {make_non_fact_matcher(state().base(), match, symbol_), std::nullopt};
     }
-    // Note that double-negated single-pass aggregates are treated like
-    // positive aggregates.
-    if (sign_ == Sign::twice && !state().single_pass_elems()) {
+    if (sign_ == Sign::twice) {
         return {make_once_matcher(match, symbol_), std::nullopt};
     }
     auto index = std::optional<size_t>{};
-    if (state().index() != stratified_index && type == MatcherType::new_atoms) {
+    if (type == MatcherType::new_atoms) {
         index = state().index();
     }
     return {make_atom_matcher(mbr, bound, state().base(), match, type, offset_), index};
@@ -615,18 +611,8 @@ auto LitBdAggr::do_output([[maybe_unused]] EvalContext const &ctx, OutputLit &ou
         }
     } else {
         assert(symbol_ != nullptr);
-        if (state().single_pass_elems()) {
-            // Note: could be transformed to the non-negated case.
-            // (best done before the ground representation)
-            auto &atoms = state().base().atoms();
-            it = atoms.find(symbol_);
-            if (it == atoms.end() || it.value().state() == AtomBdAggrState::unknown) {
-                return false;
-            }
-        } else {
-            // ensure presence of atom for output
-            it = state().insert_atom(symbol_);
-        }
+        // ensure presence of atom for output
+        it = state().insert_atom(symbol_);
     }
     auto &state = it.value();
     state.uid(out.delayed(sign_, state.uid()));
@@ -789,11 +775,9 @@ auto LitBdAggrStrat::do_matcher(std::pmr::monotonic_buffer_resource &mbr, [[mayb
 
 auto LitBdAggrStrat::do_score([[maybe_unused]] std::vector<bool> const &bound, [[maybe_unused]] double estimate) const
     -> double {
-    // Note: grounding the aggregate might be expensive. Maybe implement a
-    // better estimate. An estimate is possible because elements are
-    // stratified.
-    // NOLINTNEXTLINE(readability-magic-numbers)
-    return 100;
+    // NOTE: the nested instantiation is expensive, so the literal is placed
+    // after all literals binding variables
+    return std::numeric_limits<double>::max();
 }
 
 auto LitBdAggrStrat::do_domain_size([[maybe_unused]] EstimateSelector sel) const -> std::optional<double> {

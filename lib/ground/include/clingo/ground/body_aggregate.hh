@@ -19,6 +19,7 @@
 #include <clingo/util/ordered_map.hh>
 #include <clingo/util/small_vector.hh>
 
+#include <cassert>
 #include <memory_resource>
 #include <ostream>
 
@@ -311,11 +312,17 @@ class MatchBdAggr {
     StateBdAggr *state_;
 };
 
-//! Literal representing an aggregate.
+//! Literal representing a body aggregate whose elements need multiple
+//! grounding passes.
+//!
+//! Aggregates whose elements can be grounded in a single pass use
+//! LitBdAggrStrat.
 class LitBdAggr : public Lit, private MatchBdAggr {
   public:
     //! Construct the aggregate literal.
-    LitBdAggr(StateBdAggr &state, Sign sign) : MatchBdAggr{state}, sign_{sign} {}
+    LitBdAggr(StateBdAggr &state, Sign sign) : MatchBdAggr{state}, sign_{sign} {
+        assert(!state.single_pass_elems() && state.index() != stratified_index);
+    }
 
   private:
     void do_vars(VariableSet &vars, VarSelectMode mode) const override;
@@ -323,11 +330,7 @@ class LitBdAggr : public Lit, private MatchBdAggr {
     //! Returns true if matching aggregates are always facts.
     //!
     //! The function can only return true if all literals in elements are
-    //! domain. Furthermore, the aggregate must be either monotone or there is
-    //! no recursion through it.
-    //!
-    //! Note that we do not need a stratified index for the latter case. There
-    //! can be recursion through the body prefix.
+    //! domain and the aggregate is positive and monotone.
     [[nodiscard]] auto do_domain() const -> bool override;
 
     //! Returns true if the aggregate needs only one grounding pass.

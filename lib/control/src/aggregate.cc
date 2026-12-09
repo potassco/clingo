@@ -13,11 +13,6 @@ namespace CppClingo::Control {
 
 namespace {
 
-auto init_vars(BuildContext &ctx) {
-    auto vars_body = ctx.body_vars();
-    return vars_body;
-}
-
 auto init_guards(BuildContext &ctx, Ground::VariableSet &vars_global, auto &lit) {
     auto guards = Ground::GuardVec{};
     guards.reserve((lit.lhs() ? 1 : 0) + (lit.rhs() ? 1 : 0));
@@ -37,7 +32,7 @@ auto init_guards(BuildContext &ctx, Ground::VariableSet &vars_global, auto &lit)
 void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::ProfileNodeInternal *node) {
     Ground::ProfileNodeInternal *node_lit = nullptr;
     auto vars_global = Ground::VariableSet{};
-    auto vars_body = init_vars(ctx);
+    auto vars_body = ctx.body_vars();
     auto guards = init_guards(ctx, vars_global, lit);
 
     if (guards.empty()) {
@@ -183,7 +178,7 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::P
 
 void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::ProfileNodeInternal *node) {
     auto vars_global = Ground::VariableSet{};
-    auto vars_body = init_vars(ctx);
+    auto vars_body = ctx.body_vars();
     auto guards = init_guards(ctx, vars_global, lit);
 
     // check for assignment aggregates
@@ -235,12 +230,11 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
                           dom = dom && cond.back()->domain();
                       });
         }
-        dom = dom && std::ranges::all_of(cond, [](auto const &glit) { return glit->domain(); });
         for (auto const &var : elem_vars) {
             if (vars_body.contains(var)) {
                 vars_global.emplace(var);
             }
-        };
+        }
         has_cond = has_cond || !cond.empty();
         elems.emplace_back(std::move(tuple), std::move(cond));
     }
@@ -320,10 +314,6 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
         std::vector<T> stms;
         stms.reserve(elems.size());
         for (auto &[tuple, cond] : elems) {
-            if (sub_node == nullptr && node != nullptr) {
-                sub_node =
-                    &node->add_child(std::make_unique<Ground::ProfileNodeExpression<Input::BdLitAggregate>>(lit, true));
-            }
             auto num = cond.size();
             stms.emplace_back(state, std::move(tuple), std::move(cond), num, elem_priority, get_node(true));
         }

@@ -174,4 +174,29 @@ TEST_CASE_METHOD(Fixture, "profile multi-pass conditional literal order", "[cxx]
     REQUIRE(leaf.matches == 120);
 }
 
+TEST_CASE_METHOD(Fixture, "profile stratified body aggregate order", "[cxx][profile]") {
+    // the aggregate binds no variables but needs a nested instantiation, so
+    // the comparison has to filter X first
+    ctl.parse_string(R"(
+        d(1..20).
+        e(X,Y) :- d(X), d(Y), Y < 3.
+        p(X) :- d(X), #count { Y: e(X,Y) } > 1, X > 18.)");
+    ctl.ground();
+
+    auto profile = ctl.profile();
+    auto it = std::ranges::find_if(profile, [](auto const &node) {
+        return std::holds_alternative<ProfileNodeInternal>(node) &&
+               std::get<ProfileNodeInternal>(node).key == "p(X) :- d(X); #count { Y: e(X,Y) } > 1; X>18.";
+    });
+    REQUIRE(it != profile.end());
+    auto const &rule = std::get<ProfileNodeInternal>(*it);
+    REQUIRE(std::holds_alternative<ProfileNodeInternal>(rule.children.front()));
+    auto const &aggr = std::get<ProfileNodeInternal>(rule.children.front());
+    REQUIRE(aggr.key == "#count { Y: e(X,Y) } > 1");
+    REQUIRE(aggr.nested);
+    REQUIRE(std::holds_alternative<ProfileNodeLeaf>(aggr.children.front()));
+    // the elements are only grounded for X=19 and X=20
+    REQUIRE(std::get<ProfileNodeLeaf>(aggr.children.front()).instances == 4);
+}
+
 } // namespace Clingo::Test
