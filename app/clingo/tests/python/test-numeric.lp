@@ -19,13 +19,14 @@ def main(prg):
     prg.assign_external(lit(p(1)), True)
     prg.solve(assumptions=[-lit(p(3)), -lit(p(4))])
 
+    # note: this actually creates bot
     prg.solve(assumptions=[-lit(p(3)), -lit(p(4)), bot])
     prg.solve(assumptions=[-lit(p(3)), -lit(p(4)), -bot])
 
-    # note: this actually creates the external
+    # note: this actually does not create the external
     #       hence, the subsequent call with the assumption is unsatisfiable
     prg.assign_external(bot, True)
-    prg.solve(assumptions=[-lit(p(3)), -lit(p(4)), -bot])
+    prg.solve(assumptions=[-lit(p(3)), -lit(p(4)), bot])
 
 #end.
 
