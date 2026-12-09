@@ -84,6 +84,69 @@ auto BoundBdAggr::propagate(GuardVec const &guards, Symbol const *vals) const ->
     return {true, fact};
 }
 
+auto BoundBdAggr::decide(AggregateFunction fun, GuardVec const &guards, Symbol const *vals) const
+    -> std::optional<bool> {
+    assert(fun != AggregateFunction::sum && fun != AggregateFunction::count);
+    // the value lies in [L,sup] with L the lower bound of the facts or, for
+    // #min, in [inf,U] with U their upper bound
+    auto up = fun != AggregateFunction::min;
+    const auto *it = vals;
+    auto fact = true;
+    for (auto const &guard : guards) {
+        auto rel = guard.first;
+        // check whether the guard can still hold (first) and whether it
+        // holds no matter which tuples follow (second)
+        auto res = std::visit(
+            [it, rel, up]<class T>(T const &x) -> std::pair<bool, bool> {
+                if (up) {
+                    auto const &l = x.first;
+                    switch (rel) {
+                        case Relation::less: {
+                            return {l < *it, false};
+                        }
+                        case Relation::less_equal:
+                        case Relation::equal: {
+                            return {l <= *it, false};
+                        }
+                        case Relation::greater:
+                        case Relation::not_equal: {
+                            return {true, l > *it};
+                        }
+                        case Relation::greater_equal: {
+                            return {true, l >= *it};
+                        }
+                    }
+                } else {
+                    auto const &u = x.second;
+                    switch (rel) {
+                        case Relation::less:
+                        case Relation::not_equal: {
+                            return {true, u < *it};
+                        }
+                        case Relation::less_equal: {
+                            return {true, u <= *it};
+                        }
+                        case Relation::greater: {
+                            return {u > *it, false};
+                        }
+                        case Relation::greater_equal:
+                        case Relation::equal: {
+                            return {u >= *it, false};
+                        }
+                    }
+                }
+                Util::unreachable();
+            },
+            bound_);
+        if (!res.first) {
+            return false;
+        }
+        fact = fact && res.second;
+        it = std::next(it);
+    }
+    return fact ? std::make_optional(true) : std::nullopt;
+}
+
 auto BoundBdAggr::init_(AggregateFunction fun) -> Bound {
     if (fun == AggregateFunction::min) {
         return Bound{std::in_place_index<1>, SymbolStore::sup(), SymbolStore::sup()};
@@ -644,12 +707,13 @@ auto LitBdAggr::do_copy() const -> ULit {
 }
 
 auto LitBdAggr::do_hash() const -> size_t {
-    // NOLINTNEXTLINE
-    return Util::value_hash(reinterpret_cast<uintptr_t>(this));
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    return Util::value_hash(reinterpret_cast<uintptr_t>(&state()));
 }
 
 auto LitBdAggr::do_equal_to(Lit const &other) const -> bool {
-    return this == &other;
+    auto const *x = dynamic_cast<LitBdAggr const *>(&other);
+    return x != nullptr && &state() == &x->state();
 }
 
 // definition of StmAggrElem
@@ -745,9 +809,10 @@ auto StateBdAggrStrat::atom(size_t index) const -> AtomBdAggrStrat const & {
     return atoms_.nth(index)->second;
 }
 
-void StateBdAggrStrat::add_elem(EvalContext const &ctx, ElemBdAggrStrat &elem) {
+auto StateBdAggrStrat::add_elem(EvalContext const &ctx, ElemBdAggrStrat &elem) -> bool {
+    assert(!decided_);
     if (!ElementKeyBdAggr::construct(*mbr_, ctx, fun_, 0, elem.tuple_, elem.logged_, elem.elem_key_)) {
-        return;
+        return true;
     }
     auto [it, ins] = elems_.try_emplace(elem.elem_key_);
     if (ins) {
@@ -756,19 +821,40 @@ void StateBdAggrStrat::add_elem(EvalContext const &ctx, ElemBdAggrStrat &elem) {
     auto &conds = it.value();
     // NOTE: an empty vector indicates that one of the conditions is a fact
     if (!ins && conds.empty()) {
-        return;
+        return true;
     }
-    if (output_lits(ctx, elem.cond_, ctx.out().cond())) {
-        conds.clear();
-    } else {
+    if (!output_lits(ctx, elem.cond_, ctx.out().cond())) {
         conds.emplace_back(ctx.out().cond_id());
         std::ranges::sort(conds);
         conds.erase(std::ranges::unique(conds).begin(), conds.end());
+        return true;
     }
+    conds.clear();
+    // the tuple became a fact, which might decide the aggregate
+    if (fun_ != AggregateFunction::sum) {
+        facts_.accumulate(fun_, it.key()->span(), true);
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+        decided_ = facts_.decide(fun_, guards_, atoms_.nth(current_).key() + global_.size());
+    }
+    return !decided_;
+}
+
+auto StateBdAggrStrat::decided() const -> bool {
+    return decided_.has_value();
 }
 
 void StateBdAggrStrat::derive() {
     auto it = atoms_.nth(current_);
+    if (decided_) {
+        // NOTE: the elements of facts are not needed
+        if (*decided_) {
+            it.value().derive(AtomBdAggrState::fact, {});
+        }
+        elems_.clear();
+        facts_ = BoundBdAggr{fun_};
+        decided_.reset();
+        return;
+    }
     auto bound = BoundBdAggr{fun_};
     for (auto const &[key, conds] : elems_) {
         bound.accumulate(fun_, key->span(), conds.empty());
@@ -786,14 +872,20 @@ void StateBdAggrStrat::derive() {
         it.value().derive(fact ? AtomBdAggrState::fact : AtomBdAggrState::derived, std::move(elems));
     }
     elems_.clear();
+    facts_ = BoundBdAggr{fun_};
 }
 
-void StateBdAggrStrat::output_lit(EvalContext const &ctx, size_t index, Sign sign, OutputLit &out) {
+auto StateBdAggrStrat::output_lit(EvalContext const &ctx, size_t index, Sign sign, OutputLit &out) -> bool {
     auto it = atoms_.nth(index);
     auto &atom = it.value();
+    // NOTE: a positive literal is true if the aggregate is a fact and a
+    // negative one if it is not derived
+    if (atom.state() == (sign != Sign::once ? AtomBdAggrState::fact : AtomBdAggrState::unknown)) {
+        return false;
+    }
     if (auto uid = atom.uid(); uid) {
         std::ignore = out.delayed(sign, uid);
-        return;
+        return true;
     }
     auto uid = out.delayed(sign, std::nullopt);
     out_elems_.clear();
@@ -809,6 +901,7 @@ void StateBdAggrStrat::output_lit(EvalContext const &ctx, size_t index, Sign sig
     }
     ctx.out().bd_aggr(uid, fun_, out_elems_, out_guards_);
     atom.define(uid);
+    return true;
 }
 
 void StateBdAggrStrat::print(std::ostream &out) const {
@@ -826,8 +919,11 @@ auto ElemBdAggrStrat::cond() const -> ULitVec const & {
 }
 
 auto ElemBdAggrStrat::important() const -> VariableSet {
+    // NOTE: elements are identified by their tuples, so instances differing
+    // only in other local variables of domain literals are duplicates; the
+    // linearizer adds the variables of the other literals, whose output
+    // depends on them, and the global variables are outer ones
     auto res = VariableSet{};
-    res.insert(state_->global().begin(), state_->global().end());
     for (auto const &term : tuple_) {
         term->vars(res);
     }
@@ -835,8 +931,8 @@ auto ElemBdAggrStrat::important() const -> VariableSet {
 }
 
 auto ElemBdAggrStrat::do_report(EvalContext const &ctx) -> bool {
-    state_->add_elem(ctx, *this);
-    return true;
+    // NOTE: instantiation stops once the aggregate is decided
+    return state_->add_elem(ctx, *this);
 }
 
 auto ElemBdAggrStrat::do_priority() const -> size_t {
@@ -871,6 +967,9 @@ class MatcherBdAggrStrat : public OnceMatcher {
         if (*ins) {
             CLINGO_REPORT(ctx.log(), trace) << "<<< begin nested instantiation";
             for (auto &inst : insts_) {
+                if (state_->decided()) {
+                    break;
+                }
                 inst.bind(ctx.ass(), state_->global());
                 std::ignore = inst.instantiate(ctx.log(), ctx.store(), ctx.out(), nullptr);
             }
@@ -932,15 +1031,8 @@ void LitBdAggrStrat::do_print(std::ostream &out) const {
 }
 
 auto LitBdAggrStrat::do_output(EvalContext const &ctx, OutputLit &out) const -> bool {
-    if (domain()) {
-        return false;
-    }
     assert(offset_ != invalid_offset);
-    if (state_->atom(offset_).state() == (sign_ != Sign::once ? AtomBdAggrState::fact : AtomBdAggrState::unknown)) {
-        return false;
-    }
-    state_->output_lit(ctx, offset_, sign_, out);
-    return true;
+    return state_->output_lit(ctx, offset_, sign_, out);
 }
 
 auto LitBdAggrStrat::do_copy() const -> ULit {
@@ -948,12 +1040,13 @@ auto LitBdAggrStrat::do_copy() const -> ULit {
 }
 
 auto LitBdAggrStrat::do_hash() const -> size_t {
-    // NOLINTNEXTLINE
-    return Util::value_hash(reinterpret_cast<uintptr_t>(this));
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    return Util::value_hash(reinterpret_cast<uintptr_t>(state_));
 }
 
 auto LitBdAggrStrat::do_equal_to(Lit const &other) const -> bool {
-    return this == &other;
+    auto const *x = dynamic_cast<LitBdAggrStrat const *>(&other);
+    return x != nullptr && state_ == x->state_;
 }
 
 } // namespace CppClingo::Ground

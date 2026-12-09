@@ -3,6 +3,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <optional>
+#include <string_view>
 #include <vector>
 
 namespace Clingo::Test {
@@ -197,6 +199,43 @@ TEST_CASE_METHOD(Fixture, "profile stratified body aggregate order", "[cxx][prof
     REQUIRE(std::holds_alternative<ProfileNodeLeaf>(aggr.children.front()));
     // the elements are only grounded for X=19 and X=20
     REQUIRE(std::get<ProfileNodeLeaf>(aggr.children.front()).instances == 4);
+}
+
+TEST_CASE_METHOD(Fixture, "profile stratified body aggregate early stop", "[cxx][profile]") {
+    // the nested instantiation stops once the fact tuples decide the aggregate
+    ctl.parse_string(R"(
+        d(1..20).
+        a :- #count { X: d(X) } > 2.
+        b :- #count { X: d(X) } < 2.
+        c :- #min { X: d(X) } < 5.
+        e :- #sum { X: d(X) } > 2.)");
+    ctl.ground();
+
+    auto profile = ctl.profile();
+    auto instances = [&](std::string_view key) -> std::optional<size_t> {
+        for (auto const &node : profile) {
+            if (!std::holds_alternative<ProfileNodeInternal>(node)) {
+                continue;
+            }
+            for (auto const &child : std::get<ProfileNodeInternal>(node).children) {
+                if (std::holds_alternative<ProfileNodeInternal>(child)) {
+                    auto const &aggr = std::get<ProfileNodeInternal>(child);
+                    if (aggr.key == key && std::holds_alternative<ProfileNodeLeaf>(aggr.children.front())) {
+                        return std::get<ProfileNodeLeaf>(aggr.children.front()).instances;
+                    }
+                }
+            }
+        }
+        return std::nullopt;
+    };
+    // a fact after three tuples
+    REQUIRE(instances("#count { X: d(X) } > 2") == 3);
+    // false after two tuples
+    REQUIRE(instances("#count { X: d(X) } < 2") == 2);
+    // a fact after the first tuple
+    REQUIRE(instances("#min { X: d(X) } < 5") == 1);
+    // weights might be negative, so all tuples are needed
+    REQUIRE(instances("#sum { X: d(X) } > 2") == 20);
 }
 
 } // namespace Clingo::Test

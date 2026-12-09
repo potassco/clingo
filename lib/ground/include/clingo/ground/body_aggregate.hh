@@ -21,11 +21,62 @@
 
 #include <cassert>
 #include <memory_resource>
+#include <optional>
 #include <ostream>
 
 namespace CppClingo::Ground {
 
 //! @addtogroup ground_bdaggr
+//!
+//! A body aggregate `F { T : C; ... } R G` applies the aggregate function F
+//! to the tuples T whose conditions C hold and compares the result with the
+//! guards G. Like for conditional literals, its variables are global if they
+//! also occur in the rest of the rule body and local otherwise. An aggregate
+//! is grounded once per assignment of its global variables and values of its
+//! guards; in the code, it is called an atom. Each assignment of the local
+//! variables of an element that satisfies its condition gives one tuple,
+//! which collects the ids of all its conditions (a tuple with a fact
+//! condition has none and counts for sure). Count aggregates are translated
+//! into sum+ aggregates over tuples starting with weight 1.
+//!
+//! Control::build_bd_lit (lib/control/src/aggregate.cc) decides how a literal
+//! is grounded. Aggregates without conditions are handled by LitSimpleAggr.
+//! The others are single-pass if no condition depends positively on the
+//! component of the rule.
+//!
+//! **Single-pass aggregates.** The rule body contains a LitBdAggrStrat. When
+//! the global variables are bound and the guards evaluated, it grounds the
+//! conditions of its elements (ElemBdAggrStrat) with nested Instantiators,
+//! like LitCondLitStrat. StateBdAggrStrat adds the tuples to the current
+//! atom and, once all are known, computes the bounds of the aggregate value
+//! (BoundBdAggr) to decide whether the atom is false, a fact, or derived.
+//! Only derived atoms keep their tuples. Except for #sum aggregates, whose
+//! weights might be negative, further fact tuples only move the value in one
+//! direction, so the nested instantiation stops as soon as the fact tuples
+//! gathered so far make the atom false or a fact. The atom is defined in the output
+//! the first time a rule instance outputs it; afterward only its id is kept
+//! to reuse it.
+//!
+//! **Multi-pass aggregates.** Otherwise, the rule `H :- B1, A, B2` is grounded
+//! by helper statements (StmBdAggrElem) over a StateBdAggr, all with the same
+//! priority, and the aggregate literal LitBdAggr:
+//!
+//! @code{.unparsed}
+//! elem(G,T)       :- C, B1.          (one per element)
+//! elem(G,neutral) :- B1, neutral R G. (the empty aggregate, if needed)
+//! H               :- B1, aggr(G), B2.
+//! @endcode
+//!
+//! where G are the global variables (and guard values). After each priority
+//! level, StateBdAggr::propagate accumulates the new tuples of the enqueued
+//! atoms and adds the atoms whose bounds match the guards to the base of
+//! LitBdAggr. Grounding is monotonic: a matched atom is never retracted, and
+//! later tuples still extend it. For the same reason, an atom can only be a
+//! fact if the aggregate is monotone. The atoms are output by
+//! StateBdAggr::output after each refined component.
+//!
+//! The translation of the output for the solver is done by the backend
+//! (lib/output/src/backend.cc).
 //! @{
 
 //! Derivation state of body aggregates.
@@ -50,6 +101,16 @@ class BoundBdAggr {
     //! Only the relation of the given non-ground guards is accessed; the
     //! values of their terms are given separately.
     [[nodiscard]] auto propagate(GuardVec const &guards, Symbol const *vals) const -> std::pair<bool, bool>;
+
+    //! Check if the guards are decided by the fact tuples accumulated so far.
+    //!
+    //! Only fact tuples must have been accumulated. Further fact tuples can
+    //! only increase the value of the aggregate (decrease for #min), so the
+    //! function returns false if the guards can no longer hold, true if they
+    //! hold no matter which tuples follow, and nothing otherwise. This is not
+    //! possible for #sum aggregates, whose weights might be negative.
+    [[nodiscard]] auto decide(AggregateFunction fun, GuardVec const &guards, Symbol const *vals) const
+        -> std::optional<bool>;
 
   private:
     //! Aggregates operating on numbers do not use symbols to avoid storing
@@ -473,7 +534,7 @@ class StateBdAggrStrat : public State {
         : global_{std::move(global)}, guards_{std::move(guards)},
           atoms_{0, Util::array_hash{global_.size() + guards_.size()},
                  Util::array_equal_to{global_.size() + guards_.size()}},
-          mbr_{&mbr}, fun_{fun}, domain_{domain} {}
+          facts_{fun}, mbr_{&mbr}, fun_{fun}, domain_{domain} {}
 
     //! Get the global variables in the aggregate.
     [[nodiscard]] auto global() const -> VariableVec const &;
@@ -491,13 +552,21 @@ class StateBdAggrStrat : public State {
     //! Get the aggregate with the given index.
     [[nodiscard]] auto atom(size_t index) const -> AtomBdAggrStrat const &;
     //! Add an element to the current aggregate.
-    void add_elem(EvalContext const &ctx, ElemBdAggrStrat &elem);
-    //! Derive the current aggregate once all its elements have been added.
-    void derive();
-    //! Output the aggregate with the given index.
     //!
-    //! The aggregate is defined when it is output for the first time.
-    void output_lit(EvalContext const &ctx, size_t index, Sign sign, OutputLit &out);
+    //! Returns false if the aggregate is decided by its fact elements so
+    //! that no further elements are needed.
+    [[nodiscard]] auto add_elem(EvalContext const &ctx, ElemBdAggrStrat &elem) -> bool;
+    //! Check if the current aggregate is decided by its fact elements.
+    [[nodiscard]] auto decided() const -> bool;
+    //! Derive the current aggregate once all its elements have been added or
+    //! it has been decided.
+    void derive();
+    //! Output the literal with the given sign for the aggregate with the
+    //! given index.
+    //!
+    //! The aggregate is defined when it is output for the first time. Returns
+    //! false if the literal is a fact.
+    [[nodiscard]] auto output_lit(EvalContext const &ctx, size_t index, Sign sign, OutputLit &out) -> bool;
 
     //! Print a non-ground representation of the aggregate.
     void print(std::ostream &out) const;
@@ -512,8 +581,10 @@ class StateBdAggrStrat : public State {
     VariableVec global_;
     GuardVec guards_;
     AtomMap atoms_;
-    // NOTE: the elements of the current aggregate
+    // NOTE: the elements of the current aggregate and the bound of its facts
     ElementMap elems_;
+    BoundBdAggr facts_;
+    std::optional<bool> decided_;
     std::vector<OutputStm::BdElem> out_elems_;
     std::vector<OutputStm::Guard> out_guards_;
     std::pmr::monotonic_buffer_resource *mbr_;

@@ -31,9 +31,9 @@ void output_cond_lit(OutputStm &out, size_t uid, std::vector<OutputStm::CondLit>
 
 } // namespace
 
-// StateAtomCondLit
+// AtomCondLit
 
-void StateAtomCondLit::add_elem(size_t index, bool blocked, bool is_false) {
+void AtomCondLit::add_elem(size_t index, bool blocked, bool is_false) {
     assert(!is_false || blocked);
     assert(false_ == 0);
     if (blocked) {
@@ -50,13 +50,13 @@ void StateAtomCondLit::add_elem(size_t index, bool blocked, bool is_false) {
     elems_.emplace_back(index);
 }
 
-auto StateAtomCondLit::unblock() -> bool {
+auto AtomCondLit::unblock() -> bool {
     assert(blocked_ > 0);
     --blocked_;
     return enqueue();
 }
 
-auto StateAtomCondLit::enqueue() -> bool {
+auto AtomCondLit::enqueue() -> bool {
     // NOTE: false elements are blocked and never unblocked, so false atoms
     // always have blocked elements
     assert(false_ == 0 || blocked_ > 0);
@@ -67,14 +67,14 @@ auto StateAtomCondLit::enqueue() -> bool {
     return false;
 }
 
-auto StateAtomCondLit::propagate() -> bool {
+auto AtomCondLit::propagate() -> bool {
     assert(!is_propagated() && enqueued_ != 0);
     enqueued_ = 0;
     assert(false_ == 0 || blocked_ > 0);
     return blocked_ == 0;
 }
 
-[[nodiscard]] auto StateAtomCondLit::is_fact(MapElemCondLit const &elems) const -> bool {
+[[nodiscard]] auto AtomCondLit::is_fact(MapElemCondLit const &elems) const -> bool {
     return std::ranges::all_of(elems_, [&elems](auto idx) { return elems.nth(idx).value().is_fact(); });
 }
 
@@ -94,11 +94,11 @@ auto StateCondLit::vars(bool all) const -> VariableSet {
     return res;
 }
 
-auto StateCondLit::vars_global() const -> VariableVec const & {
+auto StateCondLit::global() const -> VariableVec const & {
     return global_;
 }
 
-auto StateCondLit::vars_local() const -> VariableVec const & {
+auto StateCondLit::local() const -> VariableVec const & {
     return local_;
 }
 
@@ -281,11 +281,11 @@ auto StateCondLitStrat::vars(bool all) const -> VariableSet {
     return res;
 }
 
-auto StateCondLitStrat::vars_global() const -> VariableVec const & {
+auto StateCondLitStrat::global() const -> VariableVec const & {
     return global_;
 }
 
-auto StateCondLitStrat::vars_local() const -> VariableVec const & {
+auto StateCondLitStrat::local() const -> VariableVec const & {
     return local_;
 }
 
@@ -307,23 +307,16 @@ auto StateCondLitStrat::add(Assignment const &ass) -> bool {
     return ins;
 }
 
-auto StateCondLitStrat::current() -> StateAtomCondLitStrat & {
-    return atoms_.nth(current_).value();
+auto StateCondLitStrat::current() const -> size_t {
+    return current_;
 }
 
-auto StateCondLitStrat::find(Assignment const &ass) -> StateAtomCondLitStrat & {
-    temp_syms_.clear();
-    for (auto var : global_) {
-        // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-        temp_syms_.emplace_back(ass[var].value());
-    }
-    auto it = atoms_.find(temp_syms_.data());
-    assert(it != atoms_.end());
-    return it.value();
+auto StateCondLitStrat::atom(size_t index) const -> AtomCondLitStrat const & {
+    return atoms_.nth(index)->second;
 }
 
 auto StateCondLitStrat::add_premise(EvalContext const &ctx, std::span<ULit const> premise) -> bool {
-    auto &atom = current();
+    auto &atom = atoms_.nth(current_).value();
     assert(!atom.is_false());
     if (output_lits(ctx, premise, ctx.out().cond())) {
         atom.set_false();
@@ -333,8 +326,8 @@ auto StateCondLitStrat::add_premise(EvalContext const &ctx, std::span<ULit const
     return true;
 }
 
-auto StateCondLitStrat::output_lit(EvalContext const &ctx, OutputLit &out) -> bool {
-    auto &atom = find(ctx.ass());
+auto StateCondLitStrat::output_lit(EvalContext const &ctx, size_t index, OutputLit &out) -> bool {
+    auto &atom = atoms_.nth(index).value();
     if (auto uid = atom.uid(); uid) {
         std::ignore = out.delayed(Sign::none, uid);
         return true;
@@ -369,10 +362,10 @@ auto MatchCondLit::signature(VariableSet const &bound, [[maybe_unused]] Variable
 auto MatchCondLit::match(EvalContext const &ctx, Symbol const *sym) const -> bool {
     if (type_ == LitCondLitType::premise) {
         auto it = state_->atom_nth(Symbol::to_rep(*sym));
-        match_(ctx.ass(), it.key(), state_->vars_global());
-        match_(ctx.ass(), std::next(sym), state_->vars_local());
+        match_(ctx.ass(), it.key(), state_->global());
+        match_(ctx.ass(), std::next(sym), state_->local());
     } else {
-        match_(ctx.ass(), sym, state_->vars_global());
+        match_(ctx.ass(), sym, state_->global());
     }
     return true;
 }
@@ -387,7 +380,7 @@ auto MatchCondLit::eval(EvalContext const &ctx) const -> std::optional<Symbol co
             return std::nullopt;
         }
     }
-    for (auto var : is_premise ? state_->vars_local() : state_->vars_global()) {
+    for (auto var : is_premise ? state_->local() : state_->global()) {
         // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
         eval_.emplace_back(ctx.ass()[var].value());
     }
@@ -396,9 +389,9 @@ auto MatchCondLit::eval(EvalContext const &ctx) const -> std::optional<Symbol co
 
 auto operator<<(std::ostream &out, MatchCondLit const &m) -> std::ostream & {
     out << "#cond_lit(" << m.type_;
-    print_vars(out, m.state_->vars_global());
+    print_vars(out, m.state_->global());
     if (m.type_ == LitCondLitType::premise) {
-        print_vars(out, m.state_->vars_local());
+        print_vars(out, m.state_->local());
     }
     out << ")";
     return out;
@@ -496,8 +489,8 @@ auto LitCondLit::do_score(std::vector<bool> const &bound, double estimate) const
     if (!single_pass()) {
         size = std::max(size, estimate);
     }
-    auto const &global = state.vars_global();
-    auto const &local = state.vars_local();
+    auto const &global = state.global();
+    auto const &local = state.local();
     auto num = global.size() + (type() == LitCondLitType::premise ? local.size() : 0);
     if (num == 0) {
         return 0;
@@ -558,27 +551,30 @@ namespace {
 
 class MatcherCondLitStrat : public OnceMatcher {
   public:
-    MatcherCondLitStrat(StateCondLitStrat &state, Instantiator inst) : state_{&state}, inst_{std::move(inst)} {}
+    MatcherCondLitStrat(StateCondLitStrat &state, Instantiator inst, size_t &offset)
+        : state_{&state}, inst_{std::move(inst)}, offset_{&offset} {}
 
   private:
     void do_init(InstantiationContext const &ctx, size_t gen) override { inst_.init(ctx, gen); }
     auto do_once(EvalContext const &ctx) -> bool override {
         if (state_->add(ctx.ass())) {
             CLINGO_REPORT(ctx.log(), trace) << "<<< begin nested instantiation";
-            inst_.bind(ctx.ass(), state_->vars_global());
+            inst_.bind(ctx.ass(), state_->global());
             std::ignore = inst_.instantiate(ctx.log(), ctx.store(), ctx.out(), nullptr);
             CLINGO_REPORT(ctx.log(), trace) << ">>> end nested instantiation";
         }
-        return !state_->current().is_false();
+        *offset_ = state_->current();
+        return !state_->atom(*offset_).is_false();
     }
     void do_print(std::ostream &out) const override {
         out << "#cond_lit(lit";
-        print_vars(out, state_->vars_global());
+        print_vars(out, state_->global());
         out << ")";
     }
 
     StateCondLitStrat *state_;
     Instantiator inst_;
+    size_t *offset_;
 };
 
 } // namespace
@@ -594,8 +590,8 @@ auto LitCondLitStrat::do_priority() const -> size_t {
 
 void LitCondLitStrat::do_print_head(std::ostream &out) const {
     out << "#cond_lit(premise";
-    print_vars(out, state_->vars_global());
-    print_vars(out, state_->vars_local());
+    print_vars(out, state_->global());
+    print_vars(out, state_->local());
     out << ")";
 }
 
@@ -616,6 +612,7 @@ auto LitCondLitStrat::do_single_pass() const -> bool {
 auto LitCondLitStrat::do_matcher(std::pmr::monotonic_buffer_resource &mbr, [[maybe_unused]] MatcherType type,
                                  [[maybe_unused]] std::vector<bool> const &bound)
     -> std::pair<UMatcher, std::optional<size_t>> {
+    offset_ = invalid_offset;
     auto lin = Linearizer{mbr, EstimateFunction::average, EstimateSelector::pred, AssignmentHeuristic{}};
     auto queue = Queue{};
     lin.start(queue);
@@ -623,10 +620,10 @@ auto LitCondLitStrat::do_matcher(std::pmr::monotonic_buffer_resource &mbr, [[may
     // instances differing only in local variables of domain literals are
     // duplicates; the linearizer adds the variables of the other literals,
     // whose output depends on them, and the global variables are outer ones
-    lin.prepare(static_cast<InstanceCallback &>(*this), premise_, {}, state_->vars_global());
+    lin.prepare(static_cast<InstanceCallback &>(*this), premise_, {}, state_->global());
     auto insts = queue.release();
     assert(insts.size() == 1);
-    return {std::make_unique<MatcherCondLitStrat>(*state_, std::move(insts.front())), std::nullopt};
+    return {std::make_unique<MatcherCondLitStrat>(*state_, std::move(insts.front()), offset_), std::nullopt};
 }
 
 auto LitCondLitStrat::do_score([[maybe_unused]] std::vector<bool> const &bound, [[maybe_unused]] double estimate) const
@@ -642,12 +639,13 @@ auto LitCondLitStrat::do_domain_size([[maybe_unused]] EstimateSelector sel) cons
 
 void LitCondLitStrat::do_print(std::ostream &out) const {
     out << "#cond_lit(lit";
-    print_vars(out, state_->vars_global());
+    print_vars(out, state_->global());
     out << ")";
 }
 
 auto LitCondLitStrat::do_output(EvalContext const &ctx, OutputLit &out) const -> bool {
-    return state_->output_lit(ctx, out);
+    assert(offset_ != invalid_offset);
+    return state_->output_lit(ctx, offset_, out);
 }
 
 auto LitCondLitStrat::do_copy() const -> ULit {
@@ -691,9 +689,9 @@ auto operator<<(std::ostream &out, StmCondLitType type) -> std::ostream & {
 
 void StmCondLit::do_print_head(std::ostream &out) const {
     out << "#cond_lit(" << type_;
-    print_vars(out, state_->vars_global());
+    print_vars(out, state_->global());
     if (type_ != StmCondLitType::empty) {
-        print_vars(out, state_->vars_local());
+        print_vars(out, state_->local());
     }
     out << ")";
 }

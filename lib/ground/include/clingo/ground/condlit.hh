@@ -189,9 +189,9 @@ using MapElemCondLit = Util::ordered_map<Symbol const *, StateCondLitElem, CondL
 //! Capture (the state of) a conditional literal.
 //!
 //! This is referred to as atom in the code.
-class StateAtomCondLit {
+class AtomCondLit {
   public:
-    StateAtomCondLit() = default;
+    AtomCondLit() = default;
     //! Add an element with the given index to the atom.
     //!
     //! A false element, i.e., a blocked element that can never be unblocked,
@@ -253,7 +253,7 @@ class StateAtomCondLit {
     size_t offset_ = 0;
 };
 //! A map from the global variables to a conditional literal.
-using MapAtomCondLit = Util::ordered_map<Symbol const *, StateAtomCondLit, Util::array_hash, Util::array_equal_to>;
+using MapAtomCondLit = Util::ordered_map<Symbol const *, AtomCondLit, Util::array_hash, Util::array_equal_to>;
 
 //! A base providing a view on all entries of an ordered map.
 //!
@@ -345,10 +345,10 @@ class StateCondLit : public State {
     [[nodiscard]] auto vars(bool all) const -> VariableSet;
 
     //! Get the global variables of the literal.
-    [[nodiscard]] auto vars_global() const -> VariableVec const &;
+    [[nodiscard]] auto global() const -> VariableVec const &;
 
     //! Get the local variables of the literal.
-    [[nodiscard]] auto vars_local() const -> VariableVec const &;
+    [[nodiscard]] auto local() const -> VariableVec const &;
 
     //! Get the update index of the conditional literal.
     [[nodiscard]] auto index() const -> size_t;
@@ -442,8 +442,7 @@ class MatchCondLit {
 
     //! Construct the matcher.
     MatchCondLit(StateCondLit &state, LitCondLitType type) : state_{&state}, type_{type} {
-        eval_.reserve(type_ == LitCondLitType::premise ? state_->vars_local().size() + 1
-                                                       : state_->vars_global().size());
+        eval_.reserve(type_ == LitCondLitType::premise ? state_->local().size() + 1 : state_->global().size());
     }
 
     //! Get the variables of the matcher.
@@ -511,7 +510,7 @@ class LitCondLit : public Lit, private MatchCondLit {
 //!
 //! The literal is defined when it is output for the first time. Afterward,
 //! only its unique id is kept.
-class StateAtomCondLitStrat {
+class AtomCondLitStrat {
   public:
     //! Add an element whose premise is not a fact.
     void add_elem(size_t premise) { premises_.emplace_back(premise); }
@@ -556,18 +555,16 @@ class StateCondLitStrat : public State {
     //! Construct an empty state.
     StateCondLitStrat(VariableVec local, VariableVec global, bool domain)
         : local_{std::move(local)}, global_{std::move(global)},
-          atoms_{0, Util::array_hash{global_.size()}, Util::array_equal_to{global_.size()}}, domain_{domain} {
-        temp_syms_.reserve(global_.size());
-    }
+          atoms_{0, Util::array_hash{global_.size()}, Util::array_equal_to{global_.size()}}, domain_{domain} {}
 
     //! Get the variables occurring in the conditional literal.
     void vars(VariableSet &res, bool all) const;
     //! Get the variables occurring in the conditional literal.
     [[nodiscard]] auto vars(bool all) const -> VariableSet;
     //! Get the global variables of the literal.
-    [[nodiscard]] auto vars_global() const -> VariableVec const &;
+    [[nodiscard]] auto global() const -> VariableVec const &;
     //! Get the local variables of the literal.
-    [[nodiscard]] auto vars_local() const -> VariableVec const &;
+    [[nodiscard]] auto local() const -> VariableVec const &;
     //! Return true if all contained literals are domain.
     [[nodiscard]] auto domain() const -> bool;
 
@@ -576,33 +573,30 @@ class StateCondLitStrat : public State {
     //!
     //! Returns true if the literal has not been added before.
     [[nodiscard]] auto add(Assignment const &ass) -> bool;
-    //! Get the current literal.
-    [[nodiscard]] auto current() -> StateAtomCondLitStrat &;
-    //! Find the literal for the global variables in the assignment.
-    //!
-    //! The literal must have been added before.
-    [[nodiscard]] auto find(Assignment const &ass) -> StateAtomCondLitStrat &;
+    //! Get the index of the current literal.
+    [[nodiscard]] auto current() const -> size_t;
+    //! Get the literal with the given index.
+    [[nodiscard]] auto atom(size_t index) const -> AtomCondLitStrat const &;
     //! Add an element with the given premise to the current literal.
     //!
     //! Returns false if the literal is false afterward.
     [[nodiscard]] auto add_premise(EvalContext const &ctx, std::span<ULit const> premise) -> bool;
-    //! Output the literal for the global variables in the assignment.
+    //! Output the literal with the given index.
     //!
     //! The literal is defined when it is output for the first time. Returns
     //! false if the literal is a fact.
-    [[nodiscard]] auto output_lit(EvalContext const &ctx, OutputLit &out) -> bool;
+    [[nodiscard]] auto output_lit(EvalContext const &ctx, size_t index, OutputLit &out) -> bool;
 
     //! Nothing to output because literals are defined when they are output.
     void output(Logger &log, SymbolStore &store, OutputStm &out) override;
 
   private:
-    using AtomMap = Util::ordered_map<Symbol const *, StateAtomCondLitStrat, Util::array_hash, Util::array_equal_to>;
+    using AtomMap = Util::ordered_map<Symbol const *, AtomCondLitStrat, Util::array_hash, Util::array_equal_to>;
 
     // NOTE: the keys of the literals live as long as the state
     std::pmr::monotonic_buffer_resource mbr_;
     VariableVec local_;
     VariableVec global_;
-    std::vector<Symbol> temp_syms_;
     Symbol *syms_atom_ = nullptr;
     AtomMap atoms_;
     std::vector<OutputStm::CondLit> elems_;
@@ -643,6 +637,7 @@ class LitCondLitStrat : public Lit, private InstanceCallback {
     StateCondLitStrat *state_;
     ULitVec premise_;
     ProfileNodeInternal *node_;
+    size_t offset_ = invalid_offset;
 };
 
 //! Type of the helper statement to ground conditional literals.
