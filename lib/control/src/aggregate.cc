@@ -336,35 +336,38 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
             add_elem.operator()<Ground::StmAssignAggrElem>(state);
             ctx.body().emplace_back(std::make_unique<Ground::LitAssignAggr>(state));
         }
-    } else {
-        // initialize state
-        auto &state = ctx.state<Ground::StateBdAggr>(ctx.mbr(), vars_global.release(), std::move(guards), fun, index,
-                                                     dom, mon, sp_elems);
-        if (sp_elems) {
-            ctx.body().emplace_back(std::make_unique<Ground::LitBdAggrStrat>(
-                state, add_sp_elems.operator()<Ground::StmBdAggrElem>(state), lit.sign()));
-        } else {
-            auto body = create_body(ctx.body().size() + state.guards().size());
-            auto neutral = neutral_val(fun);
-            // detect if accumulation rule for empty case is necessary
-            auto add_neutral = true;
-            for (auto const &guard : state.guards()) {
-                if (auto const *rhs = dynamic_cast<Ground::TermSymbol const *>(guard.second.get()); rhs != nullptr) {
-                    if (!evaluate(neutral, guard.first, rhs->symbol())) {
-                        add_neutral = false;
-                        break;
-                    }
-                } else {
-                    body.emplace_back(std::make_unique<Ground::LitComparison>(
-                        std::make_unique<Ground::TermSymbol>(lit.loc(), neutral), guard.first, guard.second->copy()));
-                }
-            }
-            if (add_neutral) {
-                add_empty.operator()<Ground::StmBdAggrElem>(state, neutral, std::move(body));
-            }
-            add_elem.operator()<Ground::StmBdAggrElem>(state);
-            ctx.body().emplace_back(std::make_unique<Ground::LitBdAggr>(state, lit.sign()));
+    } else if (sp_elems) {
+        auto &state =
+            ctx.state<Ground::StateBdAggrStrat>(ctx.mbr(), vars_global.release(), std::move(guards), fun, dom);
+        auto stms = std::vector<Ground::ElemBdAggrStrat>{};
+        stms.reserve(elems.size());
+        for (auto &[tuple, cond] : elems) {
+            stms.emplace_back(state, std::move(tuple), std::move(cond), get_node(true));
         }
+        ctx.body().emplace_back(std::make_unique<Ground::LitBdAggrStrat>(state, std::move(stms), lit.sign()));
+    } else {
+        auto &state =
+            ctx.state<Ground::StateBdAggr>(ctx.mbr(), vars_global.release(), std::move(guards), fun, index, dom, mon);
+        auto body = create_body(ctx.body().size() + state.guards().size());
+        auto neutral = neutral_val(fun);
+        // detect if accumulation rule for empty case is necessary
+        auto add_neutral = true;
+        for (auto const &guard : state.guards()) {
+            if (auto const *rhs = dynamic_cast<Ground::TermSymbol const *>(guard.second.get()); rhs != nullptr) {
+                if (!evaluate(neutral, guard.first, rhs->symbol())) {
+                    add_neutral = false;
+                    break;
+                }
+            } else {
+                body.emplace_back(std::make_unique<Ground::LitComparison>(
+                    std::make_unique<Ground::TermSymbol>(lit.loc(), neutral), guard.first, guard.second->copy()));
+            }
+        }
+        if (add_neutral) {
+            add_empty.operator()<Ground::StmBdAggrElem>(state, neutral, std::move(body));
+        }
+        add_elem.operator()<Ground::StmBdAggrElem>(state);
+        ctx.body().emplace_back(std::make_unique<Ground::LitBdAggr>(state, lit.sign()));
     }
 }
 

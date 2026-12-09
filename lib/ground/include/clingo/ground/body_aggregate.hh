@@ -35,17 +35,11 @@ enum class AtomBdAggrState : uint8_t {
     fact = 2,    //!< The aggregate has been derived as a fact.
 };
 
-//! Extensible ground representation of body aggregates.
-class AtomBdAggr {
+//! The lower and upper bound for the value of a body aggregate.
+class BoundBdAggr {
   public:
-    //! The lower and upper bound for the value an aggregate can take.
-    //!
-    //! Aggregates operating on numbers do not use symbols to avoid storing
-    //! unnecessary intermediate symbols.
-    using Bound = std::variant<std::pair<Number, Number>, std::pair<Symbol, Symbol>>;
-
     //! Initialize for the given aggregate function.
-    explicit AtomBdAggr(AggregateFunction fun) : bound_{init_(fun)} {}
+    explicit BoundBdAggr(AggregateFunction fun) : bound_{init_(fun)} {}
 
     //! Accumulate a tuple.
     void accumulate(AggregateFunction fun, SymbolSpan tup, bool fact);
@@ -54,8 +48,72 @@ class AtomBdAggr {
     //! (second).
     //!
     //! Only the relation of the given non-ground guards is accessed; the
-    //! values for the terms are stored in the aggregate atom.
-    auto propagate(GuardVec const &guards, Symbol const *vals) -> std::pair<bool, bool>;
+    //! values of their terms are given separately.
+    [[nodiscard]] auto propagate(GuardVec const &guards, Symbol const *vals) const -> std::pair<bool, bool>;
+
+  private:
+    //! Aggregates operating on numbers do not use symbols to avoid storing
+    //! unnecessary intermediate symbols.
+    using Bound = std::variant<std::pair<Number, Number>, std::pair<Symbol, Symbol>>;
+
+    static auto init_(AggregateFunction fun) -> Bound;
+
+    Bound bound_;
+};
+
+//! Helper class to construct symbol arrays identifying aggregate atoms.
+//!
+//! The array holds the values of the global variables followed by the values
+//! of the guards. Its size is not stored here.
+class AtomKeyBdAggr;
+
+//! Key for aggregate elements storing their tuple and their aggregate index.
+//!
+//! The atom index is used to store all elements in one big hash table.
+class ElementKeyBdAggr {
+  private:
+    struct priv_tag {};
+
+  public:
+    //! Construct the element.
+    ElementKeyBdAggr(priv_tag tag, EvalContext const &ctx, AggregateFunction fun, size_t atom_idx,
+                     UTermVec const &tuple, bool &logged, bool &res);
+    //! Prevent copying and moving.
+    ElementKeyBdAggr(ElementKeyBdAggr const &other) = delete;
+    //! Construct an element key evaluating the given tuple.
+    //!
+    //! The key is constructed in the given target, which is allocated if it
+    //! is null. Returns false if the tuple cannot be evaluated or its weight
+    //! is irrelevant for the aggregate function.
+    [[nodiscard]] static auto construct(auto &mbr, EvalContext const &ctx, AggregateFunction fun, size_t atom_idx,
+                                        UTermVec const &tuple, bool &logged, ElementKeyBdAggr *&target) -> bool;
+
+    //! Get the tuple.
+    [[nodiscard]] auto span() const -> SymbolSpan;
+    //! Compute a hash for the key.
+    [[nodiscard]] auto hash() const -> size_t;
+    //! Compare to element keys.
+    friend auto operator==(ElementKeyBdAggr const &a, ElementKeyBdAggr const &b) -> bool;
+
+  private:
+    // Note that these two could be combined to save a little bit of memory.
+    size_t n_;
+    size_t atom_idx_;
+    // NOLINTBEGIN
+    CLINGO_IGNORE_ZERO_SIZED_ARRAY_B
+    Symbol syms_[0];
+    CLINGO_IGNORE_ZERO_SIZED_ARRAY_E
+    // NOLINTEND
+};
+
+//! Extensible ground representation of multi-pass body aggregates.
+class AtomBdAggr {
+  public:
+    //! Initialize for the given aggregate function.
+    explicit AtomBdAggr(AggregateFunction fun) : bound_{fun} {}
+
+    //! Get the bound of the aggregate.
+    [[nodiscard]] auto bound() -> BoundBdAggr &;
 
     //! Get the index of the aggregate.
     //!
@@ -94,10 +152,8 @@ class AtomBdAggr {
     void uid(size_t uid);
 
   private:
-    static auto init_(AggregateFunction fun) -> Bound;
-
     std::vector<size_t> elems_;
-    std::variant<std::pair<Number, Number>, std::pair<Symbol, Symbol>> bound_;
+    BoundBdAggr bound_;
     size_t propagated_ = 0;
     size_t derived_idx_ = 0;
     size_t uid_ = invalid_offset;
@@ -148,45 +204,10 @@ class BaseBdAggr : public BaseImpl<Symbol const *, BaseBdAggr> {
 // see node in head_aggregate.h
 class StmBdAggrElem;
 
-//! State storing all necessary information to ground body aggregates.
+//! State storing all necessary information to ground multi-pass body
+//! aggregates.
 class StateBdAggr : public State {
   public:
-    class AtomKey;
-    //! Keys for aggregate elements storing their tuple and their aggregate index.
-    //!
-    //! The atom index is used to store all elements in one big hash table.
-    class ElementKey {
-      private:
-        struct priv_tag {};
-
-      public:
-        //! Construct the element.
-        ElementKey(priv_tag tag, EvalContext const &ctx, AggregateFunction fun, size_t atom_idx, StmBdAggrElem &elem,
-                   bool &res);
-        //! Prevent copying and moving.
-        ElementKey(ElementKey const &other) = delete;
-        //! Construct an element key evaluating the given tuple.
-        [[nodiscard]] static auto construct(auto &mbr, EvalContext const &ctx, AggregateFunction fun, size_t atom_idx,
-                                            StmBdAggrElem &elem) -> bool;
-
-        //! Get the tuple.
-        [[nodiscard]] auto span() const -> SymbolSpan;
-        //! Compute a hash for the key.
-        [[nodiscard]] auto hash() const -> size_t;
-        //! Compare to element keys.
-        friend auto operator==(ElementKey const &a, ElementKey const &b) -> bool;
-
-      private:
-        // Note that these two could be combined to save a little bit of memory.
-        size_t n_;
-        size_t atom_idx_;
-        // NOLINTBEGIN
-        CLINGO_IGNORE_ZERO_SIZED_ARRAY_B
-        Symbol syms_[0];
-        CLINGO_IGNORE_ZERO_SIZED_ARRAY_E
-        // NOLINTEND
-    };
-
     //! A map from global variables (including the guards) to the aggregate representation.
     using AtomMap = BaseBdAggr::AtomMap;
     //! A map from tuples to their conditions.
@@ -195,13 +216,13 @@ class StateBdAggr : public State {
     //! condition ids is kept sorted and unique. A small vector is used because
     //! it should commonly have sizes of zero (a fact) or one (a single
     //! conditions).
-    using ElementMap = Util::ordered_map<ElementKey *, Util::small_vector<size_t>>;
+    using ElementMap = Util::ordered_map<ElementKeyBdAggr *, Util::small_vector<size_t>>;
 
     //! Initialize an aggregate state.
     StateBdAggr(std::pmr::monotonic_buffer_resource &mbr, VariableVec global, GuardVec guards, AggregateFunction fun,
-                size_t index, bool domain, bool monotone, bool single_pass_elems)
+                size_t index, bool domain, bool monotone)
         : base_{global.size()}, global_{std::move(global)}, guards_{std::move(guards)}, mbr_{&mbr}, index_{index},
-          fun_{fun}, domain_{domain}, monotone_{monotone}, single_pass_elems_{single_pass_elems} {}
+          fun_{fun}, domain_{domain}, monotone_{monotone} {}
 
     //! Get the global variables in the aggregate.
     [[nodiscard]] auto global() const -> VariableVec const &;
@@ -220,11 +241,6 @@ class StateBdAggr : public State {
     //!
     //! Neither takes the sign of the aggregate nor its elements into account.
     [[nodiscard]] auto monotone() const -> bool;
-    //! Indicates that all necessary elements can be grounded in a single
-    //! pass.
-    //!
-    //! This does not take into account the body prefix of elements.
-    [[nodiscard]] auto single_pass_elems() const -> bool;
     //! Get the update index.
     [[nodiscard]] auto index() const -> size_t;
 
@@ -269,12 +285,11 @@ class StateBdAggr : public State {
     GuardVec guards_;
     std::vector<size_t> queue_;
     std::pmr::monotonic_buffer_resource *mbr_;
-    AtomKey *atom_key_ = nullptr;
+    AtomKeyBdAggr *atom_key_ = nullptr;
     size_t index_;
     AggregateFunction fun_;
     bool domain_;
     bool monotone_;
-    bool single_pass_elems_;
 };
 
 //! A term like object used to match body aggregates.
@@ -321,7 +336,7 @@ class LitBdAggr : public Lit, private MatchBdAggr {
   public:
     //! Construct the aggregate literal.
     LitBdAggr(StateBdAggr &state, Sign sign) : MatchBdAggr{state}, sign_{sign} {
-        assert(!state.single_pass_elems() && state.index() != stratified_index);
+        assert(state.index() != stratified_index);
     }
 
   private:
@@ -359,7 +374,7 @@ class LitBdAggr : public Lit, private MatchBdAggr {
     Sign sign_;
 };
 
-//! Gather aggregate elements.
+//! Gather aggregate elements of multi-pass body aggregates.
 //!
 //! This class can also be used to derive empty aggregates. A tuple with a
 //! neutral element has to be used, which is 0/\#sum/\#sup depending on the
@@ -370,28 +385,15 @@ class StmBdAggrElem : public Stm {
     //! Construct the statement.
     //!
     //! The first num_cond literals of the body must form the aggregate
-    //! element's condition. In the multi-pass case, the following literals
-    //! bind the global variables of the aggregate; in the single-pass case,
-    //! the enclosing instantiation binds them (see Instantiator::bind).
+    //! element's condition. The following literals bind the global variables
+    //! of the aggregate.
     StmBdAggrElem(StateBdAggr &state, UTermVec tuple, ULitVec body, size_t num_cond, size_t priority,
                   ProfileNodeInternal *node)
         : state_{&state}, tuple_{std::move(tuple)}, body_{std::move(body)}, node_{node}, num_cond_{num_cond},
           priority_{priority} {}
 
-    //! Copy constructor.
-    StmBdAggrElem(StmBdAggrElem const &other)
-        : state_{other.state_}, tuple_{copy_uvec(other.tuple_)}, body_{copy_uvec(other.body_)}, node_{other.node_},
-          num_cond_{other.num_cond_}, priority_{other.priority_} {};
-    //! Move constructor.
-    StmBdAggrElem(StmBdAggrElem &&other) noexcept = default;
-    //! Copy assignment.
-    auto operator=(StmBdAggrElem const &other) -> StmBdAggrElem & = default;
-    //! Move assignment.
-    auto operator=(StmBdAggrElem &&other) noexcept -> StmBdAggrElem & = default;
-
   private:
     friend class StateBdAggr;
-    friend class StateBdAggr::ElementKey;
 
     [[nodiscard]] auto do_body() const -> ULitVec const & override;
     [[nodiscard]] auto do_important() const -> VariableSet override;
@@ -407,7 +409,7 @@ class StmBdAggrElem : public Stm {
     auto get_cond_(EvalContext const &ctx) -> std::pair<size_t, bool>;
 
     StateBdAggr *state_;
-    StateBdAggr::ElementKey *elem_key_ = nullptr;
+    ElementKeyBdAggr *elem_key_ = nullptr;
     UTermVec tuple_;
     ULitVec body_;
     ProfileNodeInternal *node_;
@@ -416,15 +418,161 @@ class StmBdAggrElem : public Stm {
     bool logged_ = false;
 };
 
-static_assert(std::is_nothrow_move_constructible_v<StmBdAggrElem>);
-static_assert(std::is_nothrow_move_assignable_v<StmBdAggrElem>);
-static_assert(std::is_copy_assignable_v<StmBdAggrElem>);
+//! The state of a single-pass body aggregate for one assignment of its
+//! global variables.
+//!
+//! The aggregate is defined when it is output for the first time. Afterward,
+//! only its unique id is kept.
+class AtomBdAggrStrat {
+  public:
+    //! An element given by its tuple and the ids of its conditions.
+    //!
+    //! An empty vector of conditions indicates a fact.
+    using Elem = std::pair<SymbolSpan, Util::small_vector<size_t>>;
 
-//! Literal representing a stratified body aggregate.
+    //! Get the derived state of the aggregate.
+    [[nodiscard]] auto state() const -> AtomBdAggrState { return state_; }
+    //! Set the derived state and the elements of the aggregate.
+    void derive(AtomBdAggrState state, std::vector<Elem> elems) {
+        assert(state_ == AtomBdAggrState::unknown);
+        state_ = state;
+        elems_ = std::move(elems);
+    }
+    //! Get the elements of the aggregate.
+    [[nodiscard]] auto elems() const -> std::span<Elem const> { return elems_; }
+    //! Get the unique id of the aggregate.
+    [[nodiscard]] auto uid() const -> std::optional<size_t> {
+        return uid_ != invalid_offset ? std::make_optional(uid_) : std::nullopt;
+    }
+    //! Mark the aggregate as defined with the given unique id.
+    //!
+    //! This releases the elements.
+    void define(size_t uid) {
+        assert(uid_ == invalid_offset && state_ == AtomBdAggrState::derived);
+        uid_ = uid;
+        elems_ = {};
+    }
+
+  private:
+    std::vector<Elem> elems_;
+    size_t uid_ = invalid_offset;
+    AtomBdAggrState state_ = AtomBdAggrState::unknown;
+};
+
+class ElemBdAggrStrat;
+
+//! State to capture a set of single-pass body aggregates.
+//!
+//! The elements of an aggregate are grounded once per assignment of the
+//! global variables by a nested instantiation.
+class StateBdAggrStrat : public State {
+  public:
+    //! Construct an empty state.
+    StateBdAggrStrat(std::pmr::monotonic_buffer_resource &mbr, VariableVec global, GuardVec guards,
+                     AggregateFunction fun, bool domain)
+        : global_{std::move(global)}, guards_{std::move(guards)},
+          atoms_{0, Util::array_hash{global_.size() + guards_.size()},
+                 Util::array_equal_to{global_.size() + guards_.size()}},
+          mbr_{&mbr}, fun_{fun}, domain_{domain} {}
+
+    //! Get the global variables in the aggregate.
+    [[nodiscard]] auto global() const -> VariableVec const &;
+    //! Indicates that all literals in conditions are domain.
+    [[nodiscard]] auto domain() const -> bool;
+
+    //! Add the aggregate for the global variables in the assignment and make
+    //! it the current one.
+    //!
+    //! Returns true if the aggregate has not been added before and nothing if
+    //! a guard cannot be evaluated.
+    [[nodiscard]] auto add(EvalContext const &ctx) -> std::optional<bool>;
+    //! Get the index of the current aggregate.
+    [[nodiscard]] auto current() const -> size_t;
+    //! Get the aggregate with the given index.
+    [[nodiscard]] auto atom(size_t index) const -> AtomBdAggrStrat const &;
+    //! Add an element to the current aggregate.
+    void add_elem(EvalContext const &ctx, ElemBdAggrStrat &elem);
+    //! Derive the current aggregate once all its elements have been added.
+    void derive();
+    //! Output the aggregate with the given index.
+    //!
+    //! The aggregate is defined when it is output for the first time.
+    void output_lit(EvalContext const &ctx, size_t index, Sign sign, OutputLit &out);
+
+    //! Print a non-ground representation of the aggregate.
+    void print(std::ostream &out) const;
+
+    //! Nothing to output because aggregates are defined when they are output.
+    void output(Logger &log, SymbolStore &store, OutputStm &out) override;
+
+  private:
+    using AtomMap = Util::ordered_map<Symbol const *, AtomBdAggrStrat, Util::array_hash, Util::array_equal_to>;
+    using ElementMap = Util::ordered_map<ElementKeyBdAggr *, Util::small_vector<size_t>>;
+
+    VariableVec global_;
+    GuardVec guards_;
+    AtomMap atoms_;
+    // NOTE: the elements of the current aggregate
+    ElementMap elems_;
+    std::vector<OutputStm::BdElem> out_elems_;
+    std::vector<OutputStm::Guard> out_guards_;
+    std::pmr::monotonic_buffer_resource *mbr_;
+    AtomKeyBdAggr *atom_key_ = nullptr;
+    size_t current_ = 0;
+    AggregateFunction fun_;
+    bool domain_;
+};
+
+//! Gather the elements of a single-pass body aggregate.
+//!
+//! Instances are reported by the nested instantiation of the literal.
+class ElemBdAggrStrat : public InstanceCallback {
+  public:
+    //! Construct the element with the given tuple and condition.
+    ElemBdAggrStrat(StateBdAggrStrat &state, UTermVec tuple, ULitVec cond, ProfileNodeInternal *node)
+        : state_{&state}, tuple_{std::move(tuple)}, cond_{std::move(cond)}, node_{node} {}
+
+    //! Copy constructor.
+    ElemBdAggrStrat(ElemBdAggrStrat const &other)
+        : state_{other.state_}, tuple_{copy_uvec(other.tuple_)}, cond_{copy_uvec(other.cond_)}, node_{other.node_} {}
+    //! Move constructor.
+    ElemBdAggrStrat(ElemBdAggrStrat &&other) noexcept = default;
+    //! Copy assignment.
+    auto operator=(ElemBdAggrStrat const &other) -> ElemBdAggrStrat & = delete;
+    //! Move assignment.
+    auto operator=(ElemBdAggrStrat &&other) noexcept -> ElemBdAggrStrat & = default;
+    //! Destroy the element.
+    ~ElemBdAggrStrat() override = default;
+
+    //! Get the condition of the element.
+    [[nodiscard]] auto cond() const -> ULitVec const &;
+    //! Get the variables of the element that must be distinguished.
+    [[nodiscard]] auto important() const -> VariableSet;
+
+  private:
+    friend class StateBdAggrStrat;
+
+    [[nodiscard]] auto do_report(EvalContext const &ctx) -> bool override;
+    [[nodiscard]] auto do_priority() const -> size_t override;
+    void do_print_head(std::ostream &out) const override;
+    [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return node_; }
+
+    StateBdAggrStrat *state_;
+    ElementKeyBdAggr *elem_key_ = nullptr;
+    UTermVec tuple_;
+    ULitVec cond_;
+    ProfileNodeInternal *node_;
+    bool logged_ = false;
+};
+
+static_assert(std::is_nothrow_move_constructible_v<ElemBdAggrStrat>);
+
+//! Literal representing a body aggregate whose elements can be grounded in a
+//! single pass.
 class LitBdAggrStrat : public Lit {
   public:
     //! Construct the aggregate literal.
-    LitBdAggrStrat(StateBdAggr &state, std::vector<StmBdAggrElem> elems, Sign sign)
+    LitBdAggrStrat(StateBdAggrStrat &state, std::vector<ElemBdAggrStrat> elems, Sign sign)
         : state_{&state}, elems_{std::move(elems)}, sign_{sign} {}
 
   private:
@@ -451,8 +599,8 @@ class LitBdAggrStrat : public Lit {
     [[nodiscard]] auto do_hash() const -> size_t override;
     [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
 
-    StateBdAggr *state_;
-    std::vector<StmBdAggrElem> elems_;
+    StateBdAggrStrat *state_;
+    std::vector<ElemBdAggrStrat> elems_;
     size_t offset_ = invalid_offset;
     Sign sign_;
 };

@@ -3,6 +3,7 @@
 #include <clingo/util/compiler.hh>
 #include <clingo/util/print.hh>
 
+#include <algorithm>
 #include <limits>
 
 // #define DEBUG_AGGR
@@ -12,9 +13,9 @@
 
 namespace CppClingo::Ground {
 
-// definition of AtomAggr
+// definition of BoundBdAggr
 
-void AtomBdAggr::accumulate(AggregateFunction fun, SymbolSpan tup, bool fact) {
+void BoundBdAggr::accumulate(AggregateFunction fun, SymbolSpan tup, bool fact) {
     assert(fun != AggregateFunction::count && !tup.empty());
     if (fun == AggregateFunction::min) {
         auto &val = std::get<1>(bound_);
@@ -44,7 +45,7 @@ void AtomBdAggr::accumulate(AggregateFunction fun, SymbolSpan tup, bool fact) {
     }
 }
 
-auto AtomBdAggr::propagate(GuardVec const &guards, Symbol const *vals) -> std::pair<bool, bool> {
+auto BoundBdAggr::propagate(GuardVec const &guards, Symbol const *vals) const -> std::pair<bool, bool> {
     const auto *it = vals;
     bool fact = true;
     for (auto const &guard : guards) {
@@ -81,6 +82,172 @@ auto AtomBdAggr::propagate(GuardVec const &guards, Symbol const *vals) -> std::p
         it = std::next(it);
     }
     return {true, fact};
+}
+
+auto BoundBdAggr::init_(AggregateFunction fun) -> Bound {
+    if (fun == AggregateFunction::min) {
+        return Bound{std::in_place_index<1>, SymbolStore::sup(), SymbolStore::sup()};
+    }
+    if (fun == AggregateFunction::max) {
+        return Bound{std::in_place_index<1>, SymbolStore::inf(), SymbolStore::inf()};
+    }
+    return Bound{std::in_place_index<0>, 0, 0};
+}
+
+// definition of AtomKeyBdAggr and ElementKeyBdAggr
+
+// NOLINTBEGIN
+
+class AtomKeyBdAggr {
+  private:
+    struct priv_tag {};
+
+  public:
+    //! Construct the atom key.
+    AtomKeyBdAggr([[maybe_unused]] priv_tag tag, EvalContext const &ctx, VariableVec const &global,
+                  GuardVec const &guards, bool &res) {
+        auto *it = syms_;
+        for (auto const &var : global) {
+            *it++ = ctx.ass()[var].value();
+        }
+        for (auto const &guard : guards) {
+            if (auto val = guard.second->eval(ctx); val) {
+                *it++ = *val;
+            } else {
+                return;
+            }
+        }
+        res = true;
+    }
+    //! Construct the atom key.
+    AtomKeyBdAggr([[maybe_unused]] priv_tag tag, Symbol const *tuple, size_t n) { std::copy_n(tuple, n, syms_); }
+
+    //! Construct an atom key from the global variables and guards.
+    //!
+    //! Returns false if evaluating the guards fails.
+    static auto construct(auto &mbr, EvalContext const &ctx, VariableVec const &global, GuardVec const &guards,
+                          AtomKeyBdAggr *&target) -> bool {
+        if (target == nullptr) {
+            auto n = (global.size() + guards.size()) * sizeof(Symbol);
+            target = static_cast<AtomKeyBdAggr *>(mbr.allocate(n, alignof(AtomKeyBdAggr)));
+        } else {
+            std::destroy_at(target);
+        }
+        bool res = false;
+        std::construct_at(target, priv_tag{}, ctx, global, guards, res);
+        return res;
+    }
+    //! Construct an atom key from the given symbols.
+    //!
+    //! This function might create keys for atoms without definitions, which
+    //! can happen for negated atoms potentially derived later on.
+    static void construct(auto &mbr, Symbol const *tuple, size_t n, AtomKeyBdAggr *&target) {
+        if (target == nullptr) {
+            target = static_cast<AtomKeyBdAggr *>(mbr.allocate(n * sizeof(Symbol), alignof(AtomKeyBdAggr)));
+        } else {
+            std::destroy_at(target);
+        }
+        std::construct_at(target, priv_tag{}, tuple, n);
+    }
+
+    //! Return the symbols representing the atom key.
+    auto syms() -> Symbol const * { return syms_; }
+
+  private:
+    CLINGO_IGNORE_ZERO_SIZED_ARRAY_B
+    Symbol syms_[0];
+    CLINGO_IGNORE_ZERO_SIZED_ARRAY_E
+};
+
+ElementKeyBdAggr::ElementKeyBdAggr([[maybe_unused]] priv_tag tag, EvalContext const &ctx, AggregateFunction fun,
+                                   size_t atom_idx, UTermVec const &tuple, bool &logged, bool &res)
+    : n_{tuple.size()}, atom_idx_{atom_idx} {
+    // NOTE: the rewrite drops elements with empty tuples and count
+    // aggregates have a weight
+    assert(fun != AggregateFunction::count && !tuple.empty());
+    auto *it = syms_;
+    auto jt = tuple.begin();
+    // check the weight of the tuple
+    auto val = (*jt)->eval(ctx);
+    if (!val) {
+        return;
+    }
+    if (!relevant_val(fun, *val)) {
+        neutral_val(fun) !=
+            *val &&expect(ctx, (*jt)->loc(), logged, expected_weight(fun), " expected (got ", *val, ")");
+        return;
+    }
+    *it = *val;
+    // evaluate the remaining terms
+    for (++jt, ++it; jt != tuple.end(); ++jt, ++it) {
+        if (auto val = (*jt)->eval(ctx); val) {
+            *it = *val;
+        } else {
+            return;
+        }
+    }
+    res = true;
+}
+
+auto ElementKeyBdAggr::construct(auto &mbr, EvalContext const &ctx, AggregateFunction fun, size_t atom_idx,
+                                 UTermVec const &tuple, bool &logged, ElementKeyBdAggr *&target) -> bool {
+    auto n = sizeof(ElementKeyBdAggr) + tuple.size() * sizeof(Symbol);
+    if (target == nullptr) {
+        target = static_cast<ElementKeyBdAggr *>(mbr.allocate(n, alignof(ElementKeyBdAggr)));
+    } else {
+        std::destroy_at(target);
+    }
+    bool res = false;
+    std::construct_at(target, priv_tag{}, ctx, fun, atom_idx, tuple, logged, res);
+    return res;
+}
+
+auto ElementKeyBdAggr::span() const -> SymbolSpan {
+    return SymbolSpan{syms_, n_};
+}
+
+auto ElementKeyBdAggr::hash() const -> size_t {
+    return Util::value_hash_combine(n_, atom_idx_, span());
+}
+
+auto operator==(ElementKeyBdAggr const &a, ElementKeyBdAggr const &b) -> bool {
+    return a.atom_idx_ == b.atom_idx_ && a.n_ == b.n_ && std::equal(a.span().begin(), a.span().end(), b.span().begin());
+}
+
+// NOLINTEND
+
+namespace {
+
+//! Print a non-ground representation of a body aggregate.
+void print_aggr(std::ostream &out, AggregateFunction fun, VariableVec const &global, GuardVec const &guards,
+                size_t index) {
+    auto it = guards.begin();
+    if (guards.size() > 1) {
+        out << *it->second << " " << flip(it->first) << " ";
+        ++it;
+    }
+    out << fun << "(" << Util::p_range(global, [](std::ostream &out, auto var) { out << "X_" << var; }) << ")";
+    if (index != stratified_index) {
+        out << "[" << index << "]";
+    }
+    for (auto ie = guards.end(); it != ie; ++it) {
+        out << " " << it->first << " " << *it->second;
+    }
+}
+
+//! Print the head of an aggregate element.
+void print_elem_head(std::ostream &out, VariableVec const &global, UTermVec const &tuple) {
+    auto p_var = [](std::ostream &out, auto const &x) { out << "X_" << x; };
+    auto p_term = [](std::ostream &out, auto const &x) { out << *x; };
+    out << "#elem(g(" << Util::p_range(global, p_var) << "),t(" << Util::p_range(tuple, p_term) << "))";
+}
+
+} // namespace
+
+// definition of AtomBdAggr
+
+auto AtomBdAggr::bound() -> BoundBdAggr & {
+    return bound_;
 }
 
 [[nodiscard]] auto AtomBdAggr::derived_idx() const -> size_t {
@@ -137,16 +304,6 @@ void AtomBdAggr::uid(size_t uid) {
     uid_ = uid;
 }
 
-auto AtomBdAggr::init_(AggregateFunction fun) -> Bound {
-    if (fun == AggregateFunction::min) {
-        return Bound{std::in_place_index<1>, SymbolStore::sup(), SymbolStore::sup()};
-    }
-    if (fun == AggregateFunction::max) {
-        return Bound{std::in_place_index<1>, SymbolStore::inf(), SymbolStore::inf()};
-    }
-    return Bound{std::in_place_index<0>, 0, 0};
-}
-
 // definition of BaseAggr
 
 auto BaseBdAggr::is_fact(Symbol const *sym) const -> bool {
@@ -185,131 +342,7 @@ auto BaseBdAggr::atoms() -> AtomMap & {
     return atoms_;
 }
 
-// definition of StateAggr
-
-// NOLINTBEGIN
-
-//! Helper class to construct symbols arrays identifying aggregate atoms.
-//!
-//! The size of the array corresponds to the number of global variables and is
-//! not stored here. The symbols are stored using a monotonic buffer resource.
-class StateBdAggr::AtomKey {
-  private:
-    struct priv_tag {};
-
-  public:
-    //! Construct the atom key.
-    AtomKey([[maybe_unused]] priv_tag tag, EvalContext const &ctx, VariableVec const &global, GuardVec &guards,
-            bool &res) {
-        auto *it = syms_;
-        for (auto const &var : global) {
-            *it++ = ctx.ass()[var].value();
-        }
-        for (auto const &guard : guards) {
-            if (auto val = guard.second->eval(ctx); val) {
-                *it++ = *val;
-            } else {
-                return;
-            }
-        }
-        res = true;
-    }
-    //! Construct the atom key.
-    AtomKey([[maybe_unused]] priv_tag tag, Symbol const *tuple, size_t n) { std::copy_n(tuple, n, syms_); }
-
-    //! Construct an atom key from the global variables and guards.
-    //!
-    //! Returns false if evaluating the guards fails.
-    static auto construct(auto &mbr, EvalContext const &ctx, VariableVec const &global, GuardVec &guards,
-                          AtomKey *&target) -> bool {
-        if (target == nullptr) {
-            auto n = (global.size() + guards.size()) * sizeof(Symbol);
-            target = static_cast<AtomKey *>(mbr.allocate(n, alignof(AtomKey)));
-        } else {
-            std::destroy_at(target);
-        }
-        bool res = false;
-        std::construct_at(target, priv_tag{}, ctx, global, guards, res);
-        return res;
-    }
-    //! Construct an atom key from the given symbols.
-    //!
-    //! This function might create keys for atoms without definitions, which
-    //! can happen for negated atoms potentially derived later on.
-    static void construct(auto &mbr, Symbol const *tuple, size_t n, AtomKey *&target) {
-        if (target == nullptr) {
-            target = static_cast<AtomKey *>(mbr.allocate(n * sizeof(Symbol), alignof(AtomKey)));
-        } else {
-            std::destroy_at(target);
-        }
-        std::construct_at(target, priv_tag{}, tuple, n);
-    }
-
-    //! Return the symbols representing the atom key.
-    auto syms() -> Symbol const * { return syms_; }
-
-  private:
-    CLINGO_IGNORE_ZERO_SIZED_ARRAY_B
-    Symbol syms_[0];
-    CLINGO_IGNORE_ZERO_SIZED_ARRAY_E
-};
-
-StateBdAggr::ElementKey::ElementKey([[maybe_unused]] priv_tag tag, EvalContext const &ctx, AggregateFunction fun,
-                                    size_t atom_idx, StmBdAggrElem &elem, bool &res)
-    : n_{elem.tuple_.size()}, atom_idx_{atom_idx} {
-    // NOTE: the rewrite drops elements with empty tuples and count
-    // aggregates have a weight
-    assert(fun != AggregateFunction::count && !elem.tuple_.empty());
-    auto *it = syms_;
-    auto jt = elem.tuple_.begin();
-    // check the weight of the tuple
-    auto val = (*jt)->eval(ctx);
-    if (!val) {
-        return;
-    }
-    if (!relevant_val(fun, *val)) {
-        neutral_val(fun) !=
-            *val &&expect(ctx, (*jt)->loc(), elem.logged_, expected_weight(fun), " expected (got ", *val, ")");
-        return;
-    }
-    *it = *val;
-    // evaluate the remaining terms
-    for (++jt, ++it; jt != elem.tuple_.end(); ++jt, ++it) {
-        if (auto val = (*jt)->eval(ctx); val) {
-            *it = *val;
-        } else {
-            return;
-        }
-    }
-    res = true;
-}
-
-auto StateBdAggr::ElementKey::construct(auto &mbr, EvalContext const &ctx, AggregateFunction fun, size_t atom_idx,
-                                        StmBdAggrElem &elem) -> bool {
-    auto n = sizeof(ElementKey) + elem.tuple_.size() * sizeof(Symbol);
-    if (elem.elem_key_ == nullptr) {
-        elem.elem_key_ = static_cast<ElementKey *>(mbr.allocate(n, alignof(ElementKey)));
-    } else {
-        std::destroy_at(elem.elem_key_);
-    }
-    bool res = false;
-    std::construct_at(elem.elem_key_, priv_tag{}, ctx, fun, atom_idx, elem, res);
-    return res;
-}
-
-auto StateBdAggr::ElementKey::span() const -> SymbolSpan {
-    return SymbolSpan{syms_, n_};
-}
-
-auto StateBdAggr::ElementKey::hash() const -> size_t {
-    return Util::value_hash_combine(n_, atom_idx_, span());
-}
-
-auto operator==(StateBdAggr::ElementKey const &a, StateBdAggr::ElementKey const &b) -> bool {
-    return a.atom_idx_ == b.atom_idx_ && a.n_ == b.n_ && std::equal(a.span().begin(), a.span().end(), b.span().begin());
-}
-
-// NOLINTEND
+// definition of StateBdAggr
 
 auto StateBdAggr::global() const -> VariableVec const & {
     return global_;
@@ -331,10 +364,6 @@ auto StateBdAggr::monotone() const -> bool {
     return monotone_;
 }
 
-auto StateBdAggr::single_pass_elems() const -> bool {
-    return single_pass_elems_;
-}
-
 auto StateBdAggr::index() const -> size_t {
     return index_;
 }
@@ -347,7 +376,7 @@ auto StateBdAggr::propagate() -> bool {
         for (auto elem_idx : state.todo()) {
             auto elem = tuples_.nth(elem_idx);
             // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-array-to-pointer-decay)
-            state.accumulate(fun_, elem.key()->span(), elem->second.empty());
+            state.bound().accumulate(fun_, elem.key()->span(), elem->second.empty());
 #ifdef DEBUG_AGGR
             std::cerr << "accumulate: a: " << atom_idx << " e: " << elem_idx << " t:";
             for (auto val : elem.key()->span()) {
@@ -361,8 +390,10 @@ auto StateBdAggr::propagate() -> bool {
         }
 
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-        if (auto [match, fact] = state.propagate(guards_, it.key() + global_.size()); match) {
-            if (fact && (monotone() || single_pass_elems())) {
+        if (auto [match, fact] = state.bound().propagate(guards_, it.key() + global_.size()); match) {
+            // NOTE: elements of later passes can only invalidate facts of
+            // non-monotone aggregates
+            if (fact && monotone()) {
                 state.state(AtomBdAggrState::fact);
 #ifdef DEBUG_AGGR
                 std::cerr << "propagate: a: " << atom_idx << " [f]\n";
@@ -389,7 +420,7 @@ void StateBdAggr::enqueue_(AtomMap::iterator it) {
 }
 
 auto StateBdAggr::insert_atom(EvalContext const &ctx) -> std::optional<std::pair<AtomMap::iterator, bool>> {
-    if (AtomKey::construct(*mbr_, ctx, global_, guards_, atom_key_)) {
+    if (AtomKeyBdAggr::construct(*mbr_, ctx, global_, guards_, atom_key_)) {
         auto [it, ins] = base_.atoms().try_emplace(atom_key_->syms(), fun_);
         if (ins) {
             atom_key_ = nullptr;
@@ -401,7 +432,7 @@ auto StateBdAggr::insert_atom(EvalContext const &ctx) -> std::optional<std::pair
 }
 
 auto StateBdAggr::insert_atom(Symbol const *tuple) -> AtomMap::iterator {
-    AtomKey::construct(*mbr_, tuple, global_.size() + guards_.size(), atom_key_);
+    AtomKeyBdAggr::construct(*mbr_, tuple, global_.size() + guards_.size(), atom_key_);
     auto [it, ins] = base_.atoms().try_emplace(atom_key_->syms(), fun_);
     if (ins) {
         atom_key_ = nullptr;
@@ -410,7 +441,7 @@ auto StateBdAggr::insert_atom(Symbol const *tuple) -> AtomMap::iterator {
 }
 
 void StateBdAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmBdAggrElem &elem) {
-    if (ElementKey::construct(*mbr_, ctx, fun_, atom_index_(it), elem)) {
+    if (ElementKeyBdAggr::construct(*mbr_, ctx, fun_, atom_index_(it), elem.tuple_, elem.logged_, elem.elem_key_)) {
         auto [jt, jns] = tuples_.try_emplace(elem.elem_key_);
         if (jns) {
             elem.elem_key_ = nullptr;
@@ -436,18 +467,7 @@ auto StateBdAggr::atom_index_(AtomMap::iterator it) -> size_t {
 }
 
 void StateBdAggr::print(std::ostream &out, bool print_index) {
-    auto it = guards_.begin();
-    if (guards_.size() > 1) {
-        out << *it->second << " " << flip(it->first) << " ";
-        ++it;
-    }
-    out << fun_ << "(" << Util::p_range(global_, [](std::ostream &out, auto var) { out << "X_" << var; }) << ")";
-    if (print_index && index_ != stratified_index) {
-        out << "[" << index_ << "]";
-    }
-    for (auto ie = guards_.end(); it != ie; ++it) {
-        out << " " << it->first << " " << *it->second;
-    }
+    print_aggr(out, fun_, global_, guards_, print_index ? index_ : stratified_index);
 }
 
 auto StateBdAggr::base() -> BaseBdAggr & {
@@ -675,7 +695,7 @@ void StmBdAggrElem::do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_un
     // been processed. Thus, all element aggregation rules have been
     // processed. Here, aggregates that can match are added to the base and
     // are enqueued.
-    if (state_->propagate() && state_->index() != stratified_index) {
+    if (state_->propagate()) {
         queue.propagate(state_->index());
     }
 }
@@ -685,18 +705,146 @@ auto StmBdAggrElem::do_priority() const -> size_t {
 }
 
 void StmBdAggrElem::do_print_head(std::ostream &out) const {
-    auto p_var = [](std::ostream &out, auto const &x) { out << "X_" << x; };
-    auto p_term = [](std::ostream &out, auto const &x) { out << *x; };
-    out << "#elem(g(" << Util::p_range(state_->global(), p_var) << "),t(" << Util::p_range(tuple_, p_term) << "))";
+    print_elem_head(out, state_->global(), tuple_);
 }
 
 void StmBdAggrElem::do_print(std::ostream &out) const {
     out << priority_ << ": ";
     print_head(out);
-    if (state_->index() != stratified_index) {
-        out << "[" << state_->index() << "]";
-    }
+    out << "[" << state_->index() << "]";
     out << " <- " << Util::p_range(body_, ", ", [](std::ostream &out, auto const &lit) { out << *lit; }) << ".";
+}
+
+// definition of StateBdAggrStrat
+
+auto StateBdAggrStrat::global() const -> VariableVec const & {
+    return global_;
+}
+
+auto StateBdAggrStrat::domain() const -> bool {
+    return domain_;
+}
+
+auto StateBdAggrStrat::add(EvalContext const &ctx) -> std::optional<bool> {
+    if (!AtomKeyBdAggr::construct(*mbr_, ctx, global_, guards_, atom_key_)) {
+        return std::nullopt;
+    }
+    auto [it, ins] = atoms_.try_emplace(atom_key_->syms());
+    if (ins) {
+        atom_key_ = nullptr;
+    }
+    current_ = it - atoms_.begin();
+    return ins;
+}
+
+auto StateBdAggrStrat::current() const -> size_t {
+    return current_;
+}
+
+auto StateBdAggrStrat::atom(size_t index) const -> AtomBdAggrStrat const & {
+    return atoms_.nth(index)->second;
+}
+
+void StateBdAggrStrat::add_elem(EvalContext const &ctx, ElemBdAggrStrat &elem) {
+    if (!ElementKeyBdAggr::construct(*mbr_, ctx, fun_, 0, elem.tuple_, elem.logged_, elem.elem_key_)) {
+        return;
+    }
+    auto [it, ins] = elems_.try_emplace(elem.elem_key_);
+    if (ins) {
+        elem.elem_key_ = nullptr;
+    }
+    auto &conds = it.value();
+    // NOTE: an empty vector indicates that one of the conditions is a fact
+    if (!ins && conds.empty()) {
+        return;
+    }
+    if (output_lits(ctx, elem.cond_, ctx.out().cond())) {
+        conds.clear();
+    } else {
+        conds.emplace_back(ctx.out().cond_id());
+        std::ranges::sort(conds);
+        conds.erase(std::ranges::unique(conds).begin(), conds.end());
+    }
+}
+
+void StateBdAggrStrat::derive() {
+    auto it = atoms_.nth(current_);
+    auto bound = BoundBdAggr{fun_};
+    for (auto const &[key, conds] : elems_) {
+        bound.accumulate(fun_, key->span(), conds.empty());
+    }
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    if (auto [match, fact] = bound.propagate(guards_, it.key() + global_.size()); match) {
+        // NOTE: all elements are known, so the elements of facts are not needed
+        auto elems = std::vector<AtomBdAggrStrat::Elem>{};
+        if (!fact) {
+            elems.reserve(elems_.size());
+            for (auto jt = elems_.begin(), je = elems_.end(); jt != je; ++jt) {
+                elems.emplace_back(jt.key()->span(), std::move(jt.value()));
+            }
+        }
+        it.value().derive(fact ? AtomBdAggrState::fact : AtomBdAggrState::derived, std::move(elems));
+    }
+    elems_.clear();
+}
+
+void StateBdAggrStrat::output_lit(EvalContext const &ctx, size_t index, Sign sign, OutputLit &out) {
+    auto it = atoms_.nth(index);
+    auto &atom = it.value();
+    if (auto uid = atom.uid(); uid) {
+        std::ignore = out.delayed(sign, uid);
+        return;
+    }
+    auto uid = out.delayed(sign, std::nullopt);
+    out_elems_.clear();
+    for (auto const &[tuple, conds] : atom.elems()) {
+        out_elems_.emplace_back(tuple, conds);
+    }
+    out_guards_.clear();
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    auto const *val = it.key() + global_.size();
+    for (auto const &guard : guards_) {
+        out_guards_.emplace_back(guard.first, *val);
+        val = std::next(val);
+    }
+    ctx.out().bd_aggr(uid, fun_, out_elems_, out_guards_);
+    atom.define(uid);
+}
+
+void StateBdAggrStrat::print(std::ostream &out) const {
+    print_aggr(out, fun_, global_, guards_, stratified_index);
+}
+
+void StateBdAggrStrat::output([[maybe_unused]] Logger &log, [[maybe_unused]] SymbolStore &store,
+                              [[maybe_unused]] OutputStm &out) {
+}
+
+// definition of ElemBdAggrStrat
+
+auto ElemBdAggrStrat::cond() const -> ULitVec const & {
+    return cond_;
+}
+
+auto ElemBdAggrStrat::important() const -> VariableSet {
+    auto res = VariableSet{};
+    res.insert(state_->global().begin(), state_->global().end());
+    for (auto const &term : tuple_) {
+        term->vars(res);
+    }
+    return res;
+}
+
+auto ElemBdAggrStrat::do_report(EvalContext const &ctx) -> bool {
+    state_->add_elem(ctx, *this);
+    return true;
+}
+
+auto ElemBdAggrStrat::do_priority() const -> size_t {
+    return 0;
+}
+
+void ElemBdAggrStrat::do_print_head(std::ostream &out) const {
+    print_elem_head(out, state_->global(), tuple_);
 }
 
 // definition of LitBdAggrStrat
@@ -705,7 +853,7 @@ namespace {
 
 class MatcherBdAggrStrat : public OnceMatcher {
   public:
-    MatcherBdAggrStrat(StateBdAggr &state, std::vector<Instantiator> insts, size_t &offset, bool positive)
+    MatcherBdAggrStrat(StateBdAggrStrat &state, std::vector<Instantiator> insts, size_t &offset, bool positive)
         : state_{&state}, insts_{std::move(insts)}, offset_{&offset}, positive_{positive} {}
 
   private:
@@ -715,29 +863,25 @@ class MatcherBdAggrStrat : public OnceMatcher {
         }
     }
     auto do_once(EvalContext const &ctx) -> bool override {
-        if (auto it = state_->insert_atom(ctx)) {
-            *offset_ = it->first - state_->base().atoms().begin();
-            if (it->second) {
-                // ground elems
-                CLINGO_REPORT(ctx.log(), trace) << "<<< begin nested instantiation";
-                for (auto &inst : insts_) {
-                    inst.bind(ctx.ass(), state_->global());
-                    std::ignore = inst.instantiate(ctx.log(), ctx.store(), ctx.out(), nullptr);
-                }
-                CLINGO_REPORT(ctx.log(), trace) << ">>> end nested instantiation";
-                // propagate aggregate
-                std::ignore = state_->propagate();
-                // ensure that base comprises all atoms
-                // (note that the call could be omitted as well)
-                state_->base().update(0);
-            }
-            return it->first.value().state() != (positive_ ? AtomBdAggrState::unknown : AtomBdAggrState::fact);
+        auto ins = state_->add(ctx);
+        if (!ins) {
+            return false;
         }
-        return false;
+        *offset_ = state_->current();
+        if (*ins) {
+            CLINGO_REPORT(ctx.log(), trace) << "<<< begin nested instantiation";
+            for (auto &inst : insts_) {
+                inst.bind(ctx.ass(), state_->global());
+                std::ignore = inst.instantiate(ctx.log(), ctx.store(), ctx.out(), nullptr);
+            }
+            CLINGO_REPORT(ctx.log(), trace) << ">>> end nested instantiation";
+            state_->derive();
+        }
+        return state_->atom(*offset_).state() != (positive_ ? AtomBdAggrState::unknown : AtomBdAggrState::fact);
     }
-    void do_print(std::ostream &out) const override { state_->print(out, false); }
+    void do_print(std::ostream &out) const override { state_->print(out); }
 
-    StateBdAggr *state_;
+    StateBdAggrStrat *state_;
     InstantiatorVec insts_;
     size_t *offset_;
     bool positive_;
@@ -752,23 +896,22 @@ void LitBdAggrStrat::do_vars(VariableSet &vars, VarSelectMode mode) const {
 }
 
 auto LitBdAggrStrat::do_domain() const -> bool {
-    assert(state_->single_pass_elems());
     return state_->domain();
 }
 
 auto LitBdAggrStrat::do_single_pass() const -> bool {
-    assert(state_->single_pass_elems());
     return true;
 }
 
 auto LitBdAggrStrat::do_matcher(std::pmr::monotonic_buffer_resource &mbr, [[maybe_unused]] MatcherType type,
                                 [[maybe_unused]] std::vector<bool> const &bound)
     -> std::pair<UMatcher, std::optional<size_t>> {
+    offset_ = invalid_offset;
     auto lin = Linearizer{mbr, EstimateFunction::average, EstimateSelector::pred, AssignmentHeuristic{}};
     auto queue = Queue{};
     lin.start(queue);
     for (auto &elem : elems_) {
-        lin.prepare(elem, elem.body(), elem.important(), state_->global());
+        lin.prepare(elem, elem.cond(), elem.important(), state_->global());
     }
     return {std::make_unique<MatcherBdAggrStrat>(*state_, queue.release(), offset_, sign_ != Sign::once), std::nullopt};
 }
@@ -781,26 +924,22 @@ auto LitBdAggrStrat::do_score([[maybe_unused]] std::vector<bool> const &bound, [
 }
 
 auto LitBdAggrStrat::do_domain_size([[maybe_unused]] EstimateSelector sel) const -> std::optional<double> {
-    // same note as above
     return std::nullopt;
 }
 
 void LitBdAggrStrat::do_print(std::ostream &out) const {
-    state_->print(out, true);
+    state_->print(out);
 }
 
-auto LitBdAggrStrat::do_output([[maybe_unused]] EvalContext const &ctx, OutputLit &out) const -> bool {
+auto LitBdAggrStrat::do_output(EvalContext const &ctx, OutputLit &out) const -> bool {
     if (domain()) {
         return false;
     }
     assert(offset_ != invalid_offset);
-    // Note: here the atom index and not the derived index can be used
-    auto it = state_->base().atoms().nth(offset_);
-    if (it.value().state() == (sign_ != Sign::once ? AtomBdAggrState::fact : AtomBdAggrState::unknown)) {
+    if (state_->atom(offset_).state() == (sign_ != Sign::once ? AtomBdAggrState::fact : AtomBdAggrState::unknown)) {
         return false;
     }
-    auto &state = it.value();
-    state.uid(out.delayed(sign_, state.uid()));
+    state_->output_lit(ctx, offset_, sign_, out);
     return true;
 }
 
