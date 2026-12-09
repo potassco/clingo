@@ -161,6 +161,13 @@ inline auto relevant_val(AggregateFunction fun, Symbol sym) -> bool {
     Util::unreachable();
 }
 
+//! Describe the weights accepted by the given aggregate function.
+//!
+//! This is used to report weights that are neither relevant nor neutral.
+inline auto expected_weight(AggregateFunction fun) -> char const * {
+    return fun == AggregateFunction::sump ? "non-negative number" : "number";
+}
+
 //! Enumeration of theory term tuple types.
 //!
 //! @related TheoryTermTuple

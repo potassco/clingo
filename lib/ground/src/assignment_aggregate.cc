@@ -235,7 +235,7 @@ StateAssignAggr::ElementKey::ElementKey([[maybe_unused]] priv_tag tag, EvalConte
                 *it = *val;
             } else {
                 neutral_val(fun) !=
-                    *val &&expect(ctx, (*jt)->loc(), elem.logged_, "non-negative number expected (got ", *val, ")");
+                    *val &&expect(ctx, (*jt)->loc(), elem.logged_, expected_weight(fun), " expected (got ", *val, ")");
                 return;
             }
         } else {

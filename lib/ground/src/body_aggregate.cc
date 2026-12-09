@@ -269,7 +269,7 @@ StateBdAggr::ElementKey::ElementKey([[maybe_unused]] priv_tag tag, EvalContext c
     }
     if (!relevant_val(fun, *val)) {
         neutral_val(fun) !=
-            *val &&expect(ctx, (*jt)->loc(), elem.logged_, "non-negative number expected (got ", *val, ")");
+            *val &&expect(ctx, (*jt)->loc(), elem.logged_, expected_weight(fun), " expected (got ", *val, ")");
         return;
     }
     *it = *val;
