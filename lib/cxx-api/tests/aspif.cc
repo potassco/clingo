@@ -197,6 +197,54 @@ TEST_CASE_METHOD(Fixture, "aspif output v2 cond", "[cxx][aspif][output_v2][cond]
                       });
 }
 
+TEST_CASE_METHOD(Fixture, "aspif output v2 cond out of bounds", "[cxx][aspif][output_v2][cond]") {
+    // condition atoms beyond the largest atom supported by clasp are rejected
+    // instead of being mistaken for bodies, which used to abort on teardown
+    REQUIRE_THROWS(parse(R"(asp 2 0 0
+1 0 1 1 0 0
+4 1 0 1 a
+4 2 0 1 268435457
+0
+)"));
+}
+
+// The disjunction with a weight body needs an aux atom, which must not reuse
+// atom 5 that only occurs in the statement after the heuristic. Atom 4 only
+// occurs in the condition of the heuristic.
+TEST_CASE_METHOD(Fixture, "aspif aux atoms", "[cxx][aspif][aux]") {
+    auto const *rules = "asp 1 0 0\n"
+                        "1 0 2 1 3 1 1 2 -1 1 -3 1\n"
+                        "7 3 3 0 2 1 -4\n";
+    auto models = std::vector<std::vector<std::string>>{};
+    SECTION("assumption") {
+        parse(std::string{rules} + "6 1 -5\n0\n");
+        REQUIRE(ctl.solve({}, MCB{models}).satisfiable());
+        REQUIRE(models.size() == 2);
+    }
+    SECTION("show term") {
+        parse(std::string{rules} + "4 1 x 2 5 5\n0\n");
+        REQUIRE(ctl.solve({}, MCB{models}).satisfiable());
+        REQUIRE(models == std::vector<std::vector<std::string>>{{}, {}});
+    }
+    SECTION("minimize") {
+        using Costs = std::vector<std::vector<int64_t>>;
+        struct CostHandler : SolveEventHandler {
+            explicit CostHandler(Costs &costs) : costs{&costs} {}
+            auto do_model(Model model) -> bool override {
+                auto cost = model.cost();
+                costs->emplace_back(cost.begin(), cost.end());
+                return true;
+            }
+            Costs *costs;
+        };
+        auto costs = Costs{};
+        parse(std::string{rules} + "2 0 1 -5 1\n0\n");
+        REQUIRE(ctl.solve({}, CostHandler{costs}).satisfiable());
+        REQUIRE(!costs.empty());
+        REQUIRE(std::ranges::all_of(costs, [](auto const &cost) { return cost == std::vector<int64_t>{1}; }));
+    }
+}
+
 TEST_CASE_METHOD(Fixture, "aspif output symbols", "[cxx][aspif][output_v2][symbols]") {
     parse(R"(asp 2 0 0 symbols
 1 0 1 1 0 0
