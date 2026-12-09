@@ -1,3 +1,5 @@
+#include "tempfile.hh"
+
 #include <clingo/ast.hh>
 
 #include <catch2/catch_test_macros.hpp>
@@ -942,6 +944,35 @@ TEST_CASE_METHOD(Fixture, "ast statement scanner", "[cxx][ast][scanner]") {
     auto res = std::vector<std::string>{};
     AST::parse(lib, "a. b. c.", [&](auto const &stm) { res.emplace_back(stm.to_string()); });
     REQUIRE(std::ranges::equal(res, std::array{"#program base.", "a.", "b.", "c."}));
+}
+
+TEST_CASE_METHOD(Fixture, "ast parse errors", "[cxx][ast][parse]") {
+    auto res = std::vector<std::string>{};
+    auto ctx = AST::RewriteContext{lib};
+    auto add = [&](AST::Node const &stm) {
+        for (auto const &rew : AST::rewrite(ctx, stm)) {
+            res.emplace_back(rew.to_string());
+        }
+    };
+    auto prg = std::string_view{"a. &sum{ x, y } = 1. b."};
+    auto tmp = TempFile{prg};
+    auto path = tmp.path().string();
+    SECTION("string") {
+        REQUIRE_THROWS(AST::parse(lib, prg, add));
+        REQUIRE(std::ranges::equal(res, std::array{"#program base.", "a."}));
+    }
+    SECTION("files") {
+        REQUIRE_THROWS(AST::parse(lib, {std::string_view{path}}, add));
+        REQUIRE(std::ranges::equal(res, std::array{"#program base.", "a."}));
+    }
+    SECTION("syntax string") {
+        REQUIRE_THROWS(AST::parse(lib, "a. b :- (.", [](AST::Node const &) {}));
+    }
+    SECTION("syntax files") {
+        auto bad = TempFile{"a. b :- (."};
+        auto bad_path = bad.path().string();
+        REQUIRE_THROWS(AST::parse(lib, {std::string_view{bad_path}}, [](AST::Node const &) {}));
+    }
 }
 
 TEST_CASE_METHOD(Fixture, "ast term variable comparison", "[cxx][ast][term_variable][cmp]") {

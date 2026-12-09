@@ -455,7 +455,7 @@ class Control {
         } builder;
 
         auto visitor = clingo_profile_visitor_t{&Builder::internal, &Builder::leaf};
-        clingo_control_profile(ctl_.get(), &visitor, &builder);
+        Detail::handle_error(clingo_control_profile(ctl_.get(), &visitor, &builder));
         return std::move(builder.roots);
     }
 

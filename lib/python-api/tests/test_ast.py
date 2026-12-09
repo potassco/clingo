@@ -1181,6 +1181,38 @@ class TestAST:
         ast.parse_string(self.lib, "a. b. c.", lambda stm: stms.append(str(stm)))
         assert stms == ["#program base.", "a.", "b.", "c."]
 
+    def test_scan_error(self, tmp_path):
+        """
+        Test that errors while scanning are raised.
+        """
+        ctx = ast.RewriteContext(self.lib)
+        prg = "a. &sum{ x, y } = 1. b."
+        path = tmp_path / "prg.lp"
+        path.write_text(prg)
+
+        stms = []
+
+        def add(stm):
+            stms.extend(str(rew) for rew in ast.rewrite_statement(ctx, stm))
+
+        with pytest.raises(RuntimeError, match="rewriting failed"):
+            ast.parse_string(self.lib, prg, add)
+        assert stms == ["#program base.", "a."]
+
+        stms.clear()
+        with pytest.raises(RuntimeError, match="rewriting failed"):
+            ast.parse_files(self.lib, [str(path)], add)
+        assert stms == ["#program base.", "a."]
+
+        with pytest.raises(RuntimeError, match="parsing failed"):
+            ast.parse_string(self.lib, "a. b :- (.", lambda stm: None)
+
+        def fail(stm):
+            raise ValueError("callback failed")
+
+        with pytest.raises(ValueError, match="callback failed"):
+            ast.parse_string(self.lib, "a.", fail)
+
     def test_visit(self):
         """
         Test visiting.

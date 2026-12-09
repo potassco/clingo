@@ -186,7 +186,7 @@ class Symbol {
     //! @return a string representation of the symbol
     [[nodiscard]] auto to_string() const -> std::string {
         auto bld = StringBuilder{};
-        clingo_symbol_to_string(rep_, c_cast(bld));
+        Detail::handle_error(clingo_symbol_to_string(rep_, c_cast(bld)));
         return std::string{bld.str()};
     }
 

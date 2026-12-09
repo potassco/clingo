@@ -902,16 +902,16 @@ template <class Callback>
 // NOLINTNEXTLINE
 inline void parse(Library const &lib, std::string_view program, Callback &&callback,
                   Clingo::Control const *control = nullptr) {
-    clingo_ast_parse_string(
+    Detail::handle_error(clingo_ast_parse_string(
         c_cast(lib), program.data(), program.size(), control != nullptr ? c_cast(*control) : nullptr,
         [](clingo_ast_t *ast, void *data) {
-            auto &callback = *static_cast<Callback *>(data);
+            auto &callback = *static_cast<std::remove_reference_t<Callback> *>(data);
             CLINGO_TRY {
                 callback(Node{ast, true});
             }
             CLINGO_CATCH;
         },
-        &callback);
+        &callback));
 }
 
 //! Parse the program in the given files.
@@ -925,16 +925,16 @@ template <class Callback>
 inline void parse(Library const &lib, std::span<std::string_view const> files, Callback &&callback,
                   Clingo::Control const *control = nullptr) {
     auto cfiles = Detail::transform(files, [](auto const &x) { return clingo_string_t{x.data(), x.size()}; });
-    clingo_ast_parse_files(
+    Detail::handle_error(clingo_ast_parse_files(
         c_cast(lib), cfiles.data(), cfiles.size(), control != nullptr ? c_cast(*control) : nullptr,
         [](clingo_ast_t *ast, void *data) {
             CLINGO_TRY {
-                auto &callback = *static_cast<Callback *>(data);
+                auto &callback = *static_cast<std::remove_reference_t<Callback> *>(data);
                 std::invoke(callback, Node{ast, true});
             }
             CLINGO_CATCH;
         },
-        &callback);
+        &callback));
 }
 
 //! Parse the program in the given files.
