@@ -50,7 +50,8 @@ namespace CppClingo::Ground {
 //! level, StateSortAggr::propagate accumulates the new values of the
 //! enqueued atoms (AtomSortAggr) and adds the pairs of atoms and new pairs to
 //! the base matched by LitSortAggr. The pairs are output by
-//! StateSortAggr::output with the elements whose values lie between them.
+//! StateSortAggr::output with the elements of their two values and of the
+//! values in between.
 //!
 //! **Example.** In the program
 //!

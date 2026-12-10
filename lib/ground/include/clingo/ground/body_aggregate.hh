@@ -37,12 +37,13 @@ namespace CppClingo::Ground {
 //! guards; in the code, it is called an atom. Each assignment of the local
 //! variables of an element that satisfies its condition gives one tuple,
 //! which collects the ids of all its conditions (a tuple with a fact
-//! condition has none and counts for sure). Count aggregates are translated
-//! into sum+ aggregates over tuples starting with weight 1.
+//! condition has none and counts for sure). Count aggregates and sum
+//! aggregates with non-negative constant weights are translated into sum+
+//! aggregates (count aggregates over tuples starting with weight 1).
 //!
 //! Control::build_bd_lit (lib/control/src/aggregate.cc) decides how a literal
-//! is grounded. Aggregates without conditions are handled by LitSimpleAggr.
-//! The others are single-pass if no condition depends positively on the
+//! is grounded. Aggregates without conditions are handled by LitSimpleAggr,
+//! unless they are negated once. The others are single-pass if no condition depends positively on the
 //! component of the rule.
 //!
 //! **Single-pass aggregates.** The rule body contains a LitBdAggrStrat. When
@@ -105,7 +106,6 @@ namespace CppClingo::Ground {
 //! @endcode
 //!
 //! Fact tuples like 1 are output without conditions.
-//!
 //!
 //! The translation of the output for the solver is done by the backend
 //! (lib/output/src/backend.cc).
@@ -276,7 +276,7 @@ class StateBdAggr : public State {
     //! Get the underlying atom base.
     [[nodiscard]] auto base() -> BaseBdAggr &;
 
-    //! Output all previously output aggregates.
+    //! Output the aggregates referenced by rules.
     void output(Logger &log, SymbolStore &store, OutputStm &out) override;
 
   private:

@@ -98,7 +98,7 @@ auto BaseHdAggr::atoms() -> AtomMap & {
     return atoms_;
 }
 
-// definition of StateAggr
+// definition of StateHdAggr
 
 // NOLINTBEGIN
 
@@ -438,8 +438,8 @@ auto StmHdAggrElem::do_report(EvalContext const &ctx) -> bool {
 
 void StmHdAggrElem::do_propagate([[maybe_unused]] SymbolStore &store, OutputStm &out, Queue &queue) {
     // This is called after all statements on the current priority have been
-    // processed. Thus, all element aggregation rules have been processed.
-    // Here, literals are derived by the head aggregate are propagated.
+    // processed. Thus, all element statements have been processed. Here, the
+    // heads derived by the head aggregate are propagated.
     state_->propagate(out, queue);
 }
 
@@ -516,6 +516,8 @@ auto LitHdAggr::do_output([[maybe_unused]] EvalContext const &ctx, [[maybe_unuse
 }
 
 auto LitHdAggr::do_copy() const -> ULit {
+    // NOTE: element statements reference their literal to get the matched
+    // atom, so copies must not end up in their bodies
     return std::make_unique<LitHdAggr>(state());
 }
 

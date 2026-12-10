@@ -23,6 +23,14 @@
 namespace CppClingo::Ground {
 
 //! @addtogroup ground_aggr
+//!
+//! Parts shared by the aggregate grounders. The atoms of body and head
+//! aggregates are identified by an AtomKeyAggr holding the values of their
+//! global variables and guards, and MatchAggr matches them in helper
+//! literals. An ElementKeyAggr identifies a tuple of an atom, so that the
+//! tuples of all atoms can be stored in one map. Each tuple collects the ids
+//! of its conditions (add_cond and update_conds), and BoundAggr bounds the
+//! value an atom can take given its tuples.
 //! @{
 
 //! The lower and upper bound for the value of a body or head aggregate.

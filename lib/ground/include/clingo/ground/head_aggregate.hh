@@ -35,28 +35,32 @@ namespace CppClingo::Ground {
 //!
 //! Control::build_hd_lit (lib/control/src/aggregate.cc) translates
 //! aggregates without guards into one choice rule `{ H } :- B, C.` per
-//! element with an atom as head. Otherwise, count aggregates become sum+
-//! aggregates over tuples starting with weight 1, and the rule is grounded
-//! by the following statements over a StateHdAggr:
+//! element with an atom as head; check literals drop the elements whose
+//! tuples cannot be evaluated or whose weights are invalid. Otherwise, count
+//! aggregates and sum aggregates with non-negative constant weights become
+//! sum+ aggregates (count aggregates over tuples starting with weight 1),
+//! and the rule is grounded by the following statements over a StateHdAggr:
 //!
 //! @code{.unparsed}
-//! aggr(G)   :- B.                (StmHdAggr)
-//! elem(G,T) :- aggr(G), C.       (StmHdAggrElem, one per element)
+//! aggr(G)     :- B.              (StmHdAggr)
+//! elem(G,H,T) :- aggr(G), C.     (StmHdAggrElem, one per element)
 //! @endcode
 //!
 //! where G are the global variables and guard values. StmHdAggr has a lower
-//! priority than the element statements, so the atoms of a sweep are known
-//! when the elements are gathered; it also outputs the rule of the atom.
-//! Each element collects its head and condition per tuple. After each sweep,
-//! StateHdAggr::propagate derives the heads of new elements. If all
-//! conditions are single-pass, all elements of an atom are known when it is
-//! first propagated: then AtomHdAggr bounds the value of the aggregate, where
-//! elements whose conditions and heads are facts count for sure, and the
-//! heads are only derived if the guards can be satisfied. Unlike in body
-//! aggregates, elements with neutral weights are kept because their heads
-//! can still be chosen. The atoms are output by StateHdAggr::output after
-//! each refined component; atoms whose guards cannot be satisfied keep their
-//! elements without heads, which makes the body false.
+//! priority than the element statements, so the atoms of a generation are
+//! known when the elements are gathered; it also outputs the rule of the
+//! atom. Each tuple collects the pairs of heads and conditions of its
+//! elements; elements with invalid weights are dropped. After the element
+//! statements of a generation, StateHdAggr::propagate derives the heads of
+//! new elements. If all conditions are single-pass, all elements of an atom
+//! are known when it is first propagated: then the value of the aggregate is
+//! bounded, where a tuple counts for sure if one of its pairs has a fact
+//! condition and a fact (or `#true`) head, and the heads are only derived if
+//! the guards can be satisfied. Unlike in body aggregates, elements with
+//! neutral weights are kept because their heads can still be chosen. The
+//! atoms are output by StateHdAggr::output after each refined component; the
+//! heads of atoms whose guards cannot be satisfied are not derived, and the
+//! unsatisfiable guards make the body false.
 //!
 //! **Example.** In the program
 //!
@@ -76,12 +80,12 @@ namespace CppClingo::Ground {
 //! #sum { 2,a: in(2,a); 1,b: in(2,b); 3,c: in(2,c) } >= 7 :- bag(2).
 //! @endcode
 //!
-//! only makes bag(2) false. Adding `ok(a). ok(b). ok(c) :- in(1,a).` and the
-//! condition ok(I) makes the conditions depend on the heads, so the aggregate
+//! only makes bag(2) false. Adding the rules `ok(a). ok(b). ok(c) :- in(1,a).`
+//! and the literal ok(I) to the element condition makes the conditions
+//! depend on the heads, so the aggregate
 //! becomes multi-pass and the guards do not prune: the heads for bag 2 are
 //! derived, too, and the rules for p(2) are grounded, although bag(2) still
 //! cannot be true.
-//!
 //!
 //! The translation of the output for the solver is done by the backend
 //! (lib/output/src/backend.cc).
@@ -156,8 +160,6 @@ class BaseHdAggr : public BaseImpl<Symbol const *, BaseHdAggr> {
     [[nodiscard]] auto size() const -> size_t;
 
     //! Get the atom index of the given symbol.
-    //!
-    //! Note that only derived atoms have indices.
     [[nodiscard]] auto index(Symbol const *sym) const -> size_t;
     //! Get the i-th atom in the base.
     [[nodiscard]] auto nth(size_t i) const -> AtomMap::const_iterator;
@@ -205,7 +207,7 @@ class StateHdAggr : public State {
         [[nodiscard]] auto span() const -> SymbolSpan;
         //! Compute a hash for the key.
         [[nodiscard]] auto hash() const -> size_t;
-        //! Compare to element keys.
+        //! Compare two element keys.
         friend auto operator==(ElementKey const &a, ElementKey const &b) -> bool;
 
       private:
@@ -268,7 +270,7 @@ class StateHdAggr : public State {
     //! Print a non-ground representation of the aggregate.
     void print(std::ostream &out, bool print_index) const;
 
-    //! Output all previously output aggregates.
+    //! Output the aggregates referenced by rules.
     void output(Logger &log, SymbolStore &store, OutputStm &out) override;
 
     //! Return the base of the aggregate.
@@ -367,7 +369,7 @@ class StmHdAggrElem : public Stm {
     bool logged_ = false;
 };
 
-//! Literal representing an aggregate.
+//! Literal matching the aggregate atoms in the bodies of element statements.
 class LitHdAggr : public Lit, private MatchAggr<StateHdAggr> {
   public:
     //! Construct the aggregate literal.
@@ -381,7 +383,7 @@ class LitHdAggr : public Lit, private MatchAggr<StateHdAggr> {
 
     [[nodiscard]] auto do_domain() const -> bool override;
 
-    //! Returns true if the aggregate needs only one grounding pass.
+    //! Returns true if the rule body is single-pass.
     [[nodiscard]] auto do_single_pass() const -> bool override;
 
     [[nodiscard]] auto do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type,
