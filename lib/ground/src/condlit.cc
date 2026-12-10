@@ -705,7 +705,10 @@ void StmCondLit::do_init(size_t gen) {
             break;
         }
         case StmCondLitType::premise: {
+            // NOTE: the premise statement also adds conditional literals that
+            // can be propagated right away (see do_propagate)
             state_->base_premise().ensure(gen);
+            state_->base_lit().ensure(gen);
             break;
         }
         case StmCondLitType::conclusion: {

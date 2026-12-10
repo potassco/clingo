@@ -13,14 +13,14 @@ void AtomSortAggr::accumulate(Symbol sym, bool fact) {
     dirty_ = true;
 }
 
-auto AtomSortAggr::todo_values(SymbolStore &store) -> std::span<Symbol const> {
+void AtomSortAggr::todo_pairs(SymbolStore &store, Pairs &pairs) {
     for (auto it = values_.begin(); it != values_.end(); ++it) {
         auto &[sym, state] = *it;
         if (!state.propagated) {
             for (auto jt = std::next(it); jt != values_.end(); ++jt) {
                 auto &[jsym, jstate] = *jt;
                 if (jstate.propagated) {
-                    pairs_.emplace_back(store.tup_ref(std::array{sym, jsym}));
+                    pairs.emplace_back(store.tup_ref(std::array{sym, jsym}));
                 }
                 if (jstate.fact) {
                     break;
@@ -28,7 +28,7 @@ auto AtomSortAggr::todo_values(SymbolStore &store) -> std::span<Symbol const> {
             }
             for (auto jt = std::make_reverse_iterator(it); jt != values_.rend(); ++jt) {
                 auto &[jsym, jstate] = *jt;
-                pairs_.emplace_back(store.tup_ref(std::array{jsym, sym}));
+                pairs.emplace_back(store.tup_ref(std::array{jsym, sym}));
                 if (jstate.fact) {
                     break;
                 }
@@ -36,9 +36,6 @@ auto AtomSortAggr::todo_values(SymbolStore &store) -> std::span<Symbol const> {
             state.propagated = true;
         }
     }
-    auto ib = std::next(pairs_.begin(), propagated_pairs_);
-    auto ie = std::next(pairs_.begin(), std::ssize(pairs_));
-    return std::span{ib, ie};
 }
 
 void AtomSortAggr::add_elem(size_t idx) {
@@ -60,7 +57,6 @@ auto AtomSortAggr::enqueue() -> bool {
 
 void AtomSortAggr::dequeue() {
     assert(enqueued_);
-    propagated_pairs_ = std::ssize(pairs_);
     propagated_elems_ = std::ssize(elems_);
     enqueued_ = false;
     dirty_ = false;
@@ -140,8 +136,10 @@ auto StateSortAggr::propagate(SymbolStore &store) -> bool {
             state.accumulate(elem.key().second, elem->second.empty());
         }
 
-        for (auto const &val : state.todo_values(store)) {
-            res = base_.add(atom_idx, val) || res;
+        pairs_.clear();
+        state.todo_pairs(store, pairs_);
+        for (auto const &pair : pairs_) {
+            res = base_.add(atom_idx, pair) || res;
         }
         state.dequeue();
     }
@@ -155,14 +153,13 @@ void StateSortAggr::enqueue_(AtomMap::iterator it) {
     }
 }
 
-auto StateSortAggr::insert_atom(EvalContext const &ctx) -> std::pair<AtomMap::iterator, bool> {
+auto StateSortAggr::insert_atom(EvalContext const &ctx) -> AtomMap::iterator {
     AtomKeyAssignAggr::construct(*mbr_, ctx.ass(), global_, atom_key_);
     auto [it, ins] = base_.atoms().try_emplace(atom_key_->syms());
     if (ins) {
         atom_key_ = nullptr;
-        enqueue_(it);
     }
-    return {it, ins};
+    return it;
 }
 
 void StateSortAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmSortAggrElem &elem) {
@@ -386,7 +383,7 @@ auto StmSortAggrElem::get_cond_(EvalContext const &ctx) -> std::pair<size_t, boo
 }
 
 auto StmSortAggrElem::do_report(EvalContext const &ctx) -> bool {
-    auto it = state_->insert_atom(ctx).first;
+    auto it = state_->insert_atom(ctx);
     state_->insert_elem(ctx, it, *this);
     return true;
 }
@@ -699,7 +696,10 @@ auto LitSortAggrStrat::do_matcher(std::pmr::monotonic_buffer_resource &mbr, [[ma
     auto free = VariableSet{};
     state_->term().vars(free, true);
     erase_if(free, [&bound](auto const &var) { return bound[var]; });
-    return {std::make_unique<MatcherSortAggrStrat>(*state_, queue.release(), free.release(), offset_, pair_),
+    // NOTE: the elements are single-pass, so each yields one instantiator
+    auto insts = queue.release();
+    assert(insts.size() == elems_.size());
+    return {std::make_unique<MatcherSortAggrStrat>(*state_, std::move(insts), free.release(), offset_, pair_),
             std::nullopt};
 }
 

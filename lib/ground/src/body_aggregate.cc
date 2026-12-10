@@ -1012,7 +1012,11 @@ auto LitBdAggrStrat::do_matcher(std::pmr::monotonic_buffer_resource &mbr, [[mayb
     for (auto &elem : elems_) {
         lin.prepare(elem, elem.cond(), elem.important(), state_->global());
     }
-    return {std::make_unique<MatcherBdAggrStrat>(*state_, queue.release(), offset_, sign_ != Sign::once), std::nullopt};
+    // NOTE: the elements are single-pass, so each yields one instantiator
+    auto insts = queue.release();
+    assert(insts.size() == elems_.size());
+    return {std::make_unique<MatcherBdAggrStrat>(*state_, std::move(insts), offset_, sign_ != Sign::once),
+            std::nullopt};
 }
 
 auto LitBdAggrStrat::do_score([[maybe_unused]] std::vector<bool> const &bound, [[maybe_unused]] double estimate) const

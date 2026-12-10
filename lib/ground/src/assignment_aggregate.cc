@@ -53,35 +53,21 @@ void AtomAssignAggr::accumulate(AggregateFunction fun, SymbolSpan tup, bool fact
                     val += num;
                 }
             } else {
-                auto m = std::ssize(vals);
-                auto n = std::ssize(vals);
-                auto p = static_cast<std::ptrdiff_t>(propagated_vals_);
-                for (auto i = std::ptrdiff_t{0}; i < n; ++i) {
-                    if (i == p) {
-                        m = std::ssize(vals);
-                    }
-                    // the value to insert
-                    auto iv = vals[i] + num;
-                    // there are 4 sorted ranges:
-                    // - [ib, ip) : values already propagated
-                    // - [ip, in) : values previously inserted
-                    // - [in, im) : fresh values from propagated ones
-                    // - [im, ie) : fresh values from not yet propagated ones
-                    auto const *ib = vals.begin();
-                    auto const *ip = std::next(ib, p);
-                    auto const *in = std::next(ib, n);
-                    auto const *im = std::next(ib, m);
-                    if (!std::binary_search(ib, ip, iv) && !std::binary_search(ip, in, iv) &&
-                        !std::binary_search(in, im, iv) && vals.back() != iv) {
-                        vals.emplace_back(std::move(iv));
-                    }
+                // NOTE: the values stay sorted and unique; the values before
+                // the first inserted one keep their propagation state
+                auto shifted = Util::small_vector<Number>{};
+                shifted.reserve(vals.size());
+                for (auto const &val : vals) {
+                    shifted.emplace_back(val + num);
                 }
-                // sort the range [ip, ie]
-                auto *ib = vals.begin();
-                auto *ie = vals.end();
-                std::inplace_merge(std::next(ib, n), std::next(ib, m), ie);
-                std::inplace_merge(std::next(ib, p), std::next(ib, n), ie);
+                auto merged = Util::small_vector<Number>{};
+                merged.reserve(2 * vals.size());
+                std::ranges::set_union(vals, shifted, std::back_inserter(merged));
+                auto first = std::ranges::mismatch(vals, merged).in1 - vals.begin();
+                propagated_vals_ = std::min(static_cast<size_t>(first), propagated_vals_);
+                vals = std::move(merged);
             }
+            assert(std::ranges::adjacent_find(vals, std::greater_equal{}) == vals.end());
         }
     }
 }
@@ -744,7 +730,8 @@ auto LitAssignAggrStrat::do_single_pass() const -> bool {
 }
 
 auto LitAssignAggrStrat::do_functional() const -> bool {
-    return true;
+    // NOTE: only domain aggregates have exactly one value
+    return state_->domain();
 }
 
 auto LitAssignAggrStrat::do_matcher(std::pmr::monotonic_buffer_resource &mbr, [[maybe_unused]] MatcherType type,
@@ -760,7 +747,10 @@ auto LitAssignAggrStrat::do_matcher(std::pmr::monotonic_buffer_resource &mbr, [[
     auto free = VariableSet{};
     state_->term().vars(free, true);
     erase_if(free, [&bound](auto const &var) { return bound[var]; });
-    return {std::make_unique<MatcherAssignAggrStrat>(*state_, queue.release(), free.release(), offset_, value_),
+    // NOTE: the elements are single-pass, so each yields one instantiator
+    auto insts = queue.release();
+    assert(insts.size() == elems_.size());
+    return {std::make_unique<MatcherAssignAggrStrat>(*state_, std::move(insts), free.release(), offset_, value_),
             std::nullopt};
 }
 

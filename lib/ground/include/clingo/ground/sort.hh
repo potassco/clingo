@@ -49,8 +49,9 @@ class AtomSortAggr {
 
     //! Accumulate a symbol.
     void accumulate(Symbol sym, bool fact);
-    //! Get the values to propagate.
-    [[nodiscard]] auto todo_values(SymbolStore &store) -> std::span<Symbol const>;
+    //! Add the pairs of values that became possible since the last
+    //! propagation to the given vector.
+    void todo_pairs(SymbolStore &store, Pairs &pairs);
 
     //! Add a new element.
     void add_elem(size_t idx);
@@ -66,8 +67,6 @@ class AtomSortAggr {
   private:
     Elems elems_;
     Values values_;
-    Pairs pairs_;
-    ptrdiff_t propagated_pairs_ = 0;
     ptrdiff_t propagated_elems_ = 0;
     bool dirty_ = false;
     bool enqueued_ = false;
@@ -159,9 +158,9 @@ class StateSortAggr : public State {
 
     //! Insert an aggregate atom (stemming from an aggregate element).
     //!
-    //! This function also enqueues freshly inserted atoms to cover the case
-    //! that the aggregate matches the empty element set.
-    auto insert_atom(EvalContext const &ctx) -> std::pair<AtomMap::iterator, bool>;
+    //! Fresh atoms are not enqueued because an aggregate without elements has
+    //! no pairs.
+    auto insert_atom(EvalContext const &ctx) -> AtomMap::iterator;
 
     //! Insert an aggregate element.
     void insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmSortAggrElem &elem);
@@ -187,6 +186,8 @@ class StateSortAggr : public State {
     VariableVec global_;
     UTerm term_;
     std::vector<size_t> queue_;
+    // NOTE: the pairs of the atom being propagated
+    AtomSortAggr::Pairs pairs_;
     std::pmr::monotonic_buffer_resource *mbr_;
     AtomKeyAssignAggr *atom_key_ = nullptr;
     size_t index_;
