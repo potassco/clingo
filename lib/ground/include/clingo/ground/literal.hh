@@ -134,6 +134,11 @@ class Lit {
 //! Returns true if all literals are facts, that is, none of them had to be output.
 auto output_lits(EvalContext const &ctx, std::span<ULit const> lits, OutputLit &out) -> bool;
 
+//! Output the given literals as a condition.
+//!
+//! Returns the id of the condition and whether it is a fact.
+auto output_cond(EvalContext const &ctx, std::span<ULit const> lits) -> std::pair<size_t, bool>;
+
 //! A literal representing a comparison.
 class LitComparison : public Lit {
   public:

@@ -48,6 +48,11 @@ auto output_lits(EvalContext const &ctx, std::span<ULit const> lits, OutputLit &
     return fact;
 }
 
+auto output_cond(EvalContext const &ctx, std::span<ULit const> lits) -> std::pair<size_t, bool> {
+    auto fact = output_lits(ctx, lits, ctx.out().cond());
+    return {ctx.out().cond_id(), fact};
+}
+
 void LitInterval::do_print(std::ostream &out) const {
     out << *lhs_ << "=" << *lower_ << ".." << *upper_;
 }

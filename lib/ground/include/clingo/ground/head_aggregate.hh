@@ -23,31 +23,42 @@
 
 namespace CppClingo::Ground {
 
-// Outline:
-// - A :- B.
-//   - atoms A are gathered in the aggregate domain
-//     (on lower priority than the elements)
-//   - there is no need to enqueue the aggregate
-//     - propagation only derives heads
-//     - element accumulation is independent
-// - accu :- A, E.
-//   - gathers aggregate elements
-//   - enqueues aggregate A for propagation
-// - propagate
-//   - if A can be derived, propagate heads of aggregate elements
-// - output
-//   - it might happen that there are aggregates that have not been derived
-//   - they are currently output as is but their heads are not propagated
-//   - in principle, one could stop grounding if such an aggregate has a true body
-// - classes
-//   - AtomHdAggr    (to collect head aggregates)
-//   - BaseHdAggr    (the base for grounding)
-//   - StateHdAggr   (to gather state for grounding/output)
-//   - StmHdAggr     (to derive atoms A)
-//   - StmHdAggrElem (to accumulate elements)
-//   - LitHdAggr     (to be used in StmHdAggrElem)
-
 //! @addtogroup ground_hdaggr
+//!
+//! A head aggregate `L F { T : H : C; ... } U :- B.` lets the heads H of the
+//! elements whose conditions C hold be chosen such that the aggregate
+//! function F applied to their tuples T lies within the guards L and U. Its
+//! variables are global if they also occur in the body B or the guards;
+//! the aggregate is grounded once per assignment of them, and in the code,
+//! it is called an atom.
+//!
+//! Control::build_hd_lit (lib/control/src/aggregate.cc) translates
+//! aggregates without guards into one choice rule `{ H } :- B, C.` per
+//! element with an atom as head. Otherwise, count aggregates become sum+
+//! aggregates over tuples starting with weight 1, and the rule is grounded
+//! by the following statements over a StateHdAggr:
+//!
+//! @code{.unparsed}
+//! aggr(G)   :- B.                (StmHdAggr)
+//! elem(G,T) :- aggr(G), C.       (StmHdAggrElem, one per element)
+//! @endcode
+//!
+//! where G are the global variables and guard values. StmHdAggr has a lower
+//! priority than the element statements, so the atoms of a sweep are known
+//! when the elements are gathered; it also outputs the rule of the atom.
+//! Each element collects its head and condition per tuple. After each sweep,
+//! StateHdAggr::propagate derives the heads of new elements. If all
+//! conditions are single-pass, all elements of an atom are known when it is
+//! first propagated: then AtomHdAggr bounds the value of the aggregate, where
+//! elements whose conditions and heads are facts count for sure, and the
+//! heads are only derived if the guards can be satisfied. Unlike in body
+//! aggregates, elements with neutral weights are kept because their heads
+//! can still be chosen. The atoms are output by StateHdAggr::output after
+//! each refined component; atoms whose guards cannot be satisfied keep their
+//! elements without heads, which makes the body false.
+//!
+//! The translation of the output for the solver is done by the backend
+//! (lib/output/src/backend.cc).
 //! @{
 
 //! Extensible ground representation of head aggregates.
@@ -211,8 +222,6 @@ class StateHdAggr : public State {
 
     //! Get the global variables in the aggregate.
     [[nodiscard]] auto global() const -> VariableVec const &;
-    //! Get a buffer to store values for global variables.
-    [[nodiscard]] auto symbols() -> SymbolVec &;
     //! Get the non-ground guards of the aggregate.
     [[nodiscard]] auto guards() const -> GuardVec const &;
     //! Get the aggregate function.
@@ -264,7 +273,6 @@ class StateHdAggr : public State {
     BaseHdAggr base_;
     ElementMap tuples_;
     VariableVec global_;
-    SymbolVec symbols_;
     GuardVec guards_;
     BaseVec bases_;
     std::vector<size_t> queue_;
@@ -354,7 +362,7 @@ class MatchHdAggr {
     [[nodiscard]] auto vars() const -> VariableSet;
 
     //! Get the signature of the matcher.
-    [[nodiscard]] auto signature(VariableSet const &bound, VariableSet const &bind) const -> VariableVec;
+    [[nodiscard]] static auto signature(VariableSet const &bound, VariableSet const &bind) -> VariableVec;
 
     //! Match a span of symbols representing an atom or element with the assignment.
     [[nodiscard]] auto match(EvalContext const &ctx, Symbol const *sym) const -> bool;

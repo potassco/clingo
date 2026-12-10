@@ -1748,36 +1748,36 @@ void accumulate(AggregateFunction fun, TermArray const &tuple, std::variant<Numb
     }
 }
 
-//! Check if the given tuple is relevant for the aggregate function.
-[[nodiscard]] auto check_tuple(AggregateFunction fun, TermArray const &tuple) -> bool {
+//! The result of checking the weight of a tuple.
+enum class TupleCheck : uint8_t {
+    invalid,  //!< the aggregate function is undefined for the weight
+    neutral,  //!< the weight does not change the aggregate value
+    relevant, //!< the weight might change the aggregate value
+};
+
+//! Check the weight of the given tuple for the aggregate function.
+[[nodiscard]] auto check_tuple(AggregateFunction fun, TermArray const &tuple) -> TupleCheck {
     if (fun == AggregateFunction::count) {
-        return true;
+        return TupleCheck::relevant;
     }
     if (tuple.empty()) {
-        return false;
+        return TupleCheck::invalid;
     }
     auto const &weight = tuple.front();
     auto const *sym = std::get_if<TermSymbol>(&weight);
-    switch (fun) {
-        case AggregateFunction::sum: {
-            return sym == nullptr ? !never_numeric(weight)
-                                  : sym->value().type() == SymbolType::number && sym->value().num() != 0;
-        }
-        case AggregateFunction::sump: {
-            return sym == nullptr ? !never_numeric(weight)
-                                  : sym->value().type() == SymbolType::number && sym->value().num() > 0;
-        }
-        case AggregateFunction::min: {
-            return sym == nullptr || sym->value().type() != SymbolType::sup;
-        }
-        case AggregateFunction::max: {
-            return sym == nullptr || sym->value().type() != SymbolType::inf;
-        }
-        case AggregateFunction::count: {
-            break;
-        }
+    if (sym == nullptr) {
+        auto numeric = fun == AggregateFunction::min || fun == AggregateFunction::max || !never_numeric(weight);
+        return numeric ? TupleCheck::relevant : TupleCheck::invalid;
     }
-    Util::unreachable();
+    if (sym->value() == neutral_val(fun)) {
+        return TupleCheck::neutral;
+    }
+    if (fun == AggregateFunction::min || fun == AggregateFunction::max) {
+        return TupleCheck::relevant;
+    }
+    auto valid =
+        sym->value().type() == SymbolType::number && (fun == AggregateFunction::sum || sym->value().num() >= 0);
+    return valid ? TupleCheck::relevant : TupleCheck::invalid;
 }
 
 //! Shortcut for head/body aggregates.
@@ -1810,8 +1810,12 @@ template <bool head>
     for (auto const &elem : lit.elems()) {
         auto [state_elem, res_elem] = simplify_element(ctx, elem);
         auto const &tuple = (res_elem ? *res_elem : elem).tuple();
-        if (state_elem == TruthValue::bot || !check_tuple(lit.fun(), tuple)) {
-            if (state_elem != TruthValue::bot && !ctx.keep_parts()) {
+        // NOTE: elements with neutral weights are dropped from body
+        // aggregates but kept in head aggregates, where their heads can still
+        // be chosen
+        auto check = check_tuple(lit.fun(), tuple);
+        if (state_elem == TruthValue::bot || check == TupleCheck::invalid || (!head && check == TupleCheck::neutral)) {
+            if (state_elem != TruthValue::bot && check == TupleCheck::invalid && !ctx.keep_parts()) {
                 CLINGO_REPORT_LOC(ctx.logger(), info_operation_undefined, elem.loc())
                     << "aggregate function undefined for tuple:\n"
                     << "  " << elem << "\n";

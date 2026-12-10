@@ -943,6 +943,21 @@ TEST_CASE("grounder_text") {
                     "1 <= #sum+ { 1,0,q(1): q(1); 1,0,q(2): q(2); 1,0,q(3): q(3); 1,0,q(4): q(4) } <= 1.\n"
                     "#show.\n");
         }
+        SECTION("hd_aggr_neutral") {
+            // elements with neutral weights do not change the value but their
+            // heads can still be chosen
+            grd.parse(R"(
+                #show.
+                p(0).
+                #sum { 0 : a; X : b : p(X); 1 : c } = 1.
+                #min { #sup : d } = #sup.
+                )");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "p(0).\n"
+                                  "#sum { 0: a; 0: b; 1: c } = 1.\n"
+                                  "#min { #sup: d } = #sup.\n"
+                                  "#show.\n");
+        }
         SECTION("bd_theory_elems") {
             grd.parse(R"(
                 #show.

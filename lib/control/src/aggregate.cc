@@ -86,8 +86,8 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::P
     using TermBase = std::optional<std::pair<Ground::UTerm, Ground::AtomBase *>>;
     auto elems = std::vector<std::tuple<Ground::UTermVec, TermBase, Ground::ULitVec>>{};
     elems.reserve(lit.elems().size());
-    Ground::BaseVec bases;
-    bases.reserve(elems.size());
+    auto bases = Ground::BaseVec{};
+    bases.reserve(lit.elems().size());
     for (auto const &elem : lit.elems()) {
         auto elem_vars = Ground::VariableSet{};
         // tuple
@@ -138,7 +138,7 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::P
             if (vars_body.contains(var)) {
                 vars_global.emplace(var);
             }
-        };
+        }
         // append element
         elems.emplace_back(std::move(tuple), std::move(head), std::move(cond));
     }

@@ -128,11 +128,6 @@ class BoundBdAggr {
 //! appended in the common case.
 void add_cond(Util::small_vector<size_t> &conds, size_t cond);
 
-//! Output the given condition literals.
-//!
-//! Returns the id of the condition and whether it is a fact.
-auto output_cond(EvalContext const &ctx, std::span<ULit const> lits) -> std::pair<size_t, bool>;
-
 //! Add the condition of a tuple to its condition ids.
 //!
 //! An empty vector of a tuple that is not fresh indicates that one of its

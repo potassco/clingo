@@ -10,33 +10,31 @@ namespace CppClingo::Ground {
 // definition of AtomAggr
 
 void AtomHdAggr::accumulate(AggregateFunction fun, SymbolSpan tup, bool fact) {
-    assert(fun != AggregateFunction::count);
-    if (!tup.empty()) {
-        if (fun == AggregateFunction::min) {
-            auto &val = std::get<1>(bound_);
-            val.first = std::min(tup.front(), val.first);
-            if (fact) {
-                val.second = std::min(tup.front(), val.second);
-            }
-        } else if (fun == AggregateFunction::max) {
-            auto &val = std::get<1>(bound_);
-            val.second = std::max(tup.front(), val.second);
-            if (fact) {
-                val.first = std::max(tup.front(), val.first);
-            }
-        } else if (tup.front().type() == SymbolType::number) {
-            auto const &num = tup.front().num();
-            if (fun == AggregateFunction::sum || num > 0) {
-                auto &val = std::get<0>(bound_);
-                if (fact) {
-                    val.first += num;
-                    val.second += num;
-                } else if (num < 0) {
-                    val.first += num;
-                } else {
-                    val.second += num;
-                }
-            }
+    assert(fun != AggregateFunction::count && !tup.empty());
+    if (fun == AggregateFunction::min) {
+        auto &val = std::get<1>(bound_);
+        val.first = std::min(tup.front(), val.first);
+        if (fact) {
+            val.second = std::min(tup.front(), val.second);
+        }
+    } else if (fun == AggregateFunction::max) {
+        auto &val = std::get<1>(bound_);
+        val.second = std::max(tup.front(), val.second);
+        if (fact) {
+            val.first = std::max(tup.front(), val.first);
+        }
+    } else {
+        // NOTE: the element key only stores numeric weights, non-negative ones
+        // for #sum+; zero weights do not change the bounds
+        auto const &num = tup.front().num();
+        auto &val = std::get<0>(bound_);
+        if (fact) {
+            val.first += num;
+            val.second += num;
+        } else if (num < 0) {
+            val.first += num;
+        } else {
+            val.second += num;
         }
     }
 }
@@ -226,14 +224,19 @@ StateHdAggr::ElementKey::ElementKey([[maybe_unused]] priv_tag tag, EvalContext c
     : n_{elem.tuple_.size() << 1}, atom_idx_{atom_idx} {
     assert(fun != AggregateFunction::count);
     auto *it = syms_;
+    // NOTE: count aggregates add a weight and rewriting drops elements of
+    // other aggregates without one
+    assert(!elem.tuple_.empty());
     if (auto jt = elem.tuple_.begin(), je = elem.tuple_.end(); jt != je) {
         // check the weight of the tuple
+        //
+        // NOTE: unlike in body aggregates, elements with neutral weights are
+        // kept because their heads can still be chosen
         if (auto val = (*jt)->eval(ctx); val) {
-            if (relevant_val(fun, *val)) {
+            if (relevant_val(fun, *val) || neutral_val(fun) == *val) {
                 *it = *val;
             } else {
-                neutral_val(fun) !=
-                    *val &&expect(ctx, (*jt)->loc(), elem.logged_, expected_weight(fun), " expected (got ", *val, ")");
+                expect(ctx, (*jt)->loc(), elem.logged_, expected_weight(fun), " expected (got ", *val, ")");
                 return;
             }
         } else {
@@ -297,11 +300,6 @@ auto StateHdAggr::global() const -> VariableVec const & {
     return global_;
 }
 
-auto StateHdAggr::symbols() -> SymbolVec & {
-    symbols_.resize(global_.size());
-    return symbols_;
-}
-
 auto StateHdAggr::guards() const -> GuardVec const & {
     return guards_;
 }
@@ -343,18 +341,17 @@ void StateHdAggr::propagate(OutputStm &out, Queue &queue) {
     for (auto atom_idx : queue_) {
         auto it = base_.nth(atom_idx);
         auto &state = it.value();
-        // accumulate the elements
-        for (auto elem_idx : state.todo()) {
-            auto elem = tuples_.nth(elem_idx);
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-array-to-pointer-decay)
-            state.accumulate(fun_, elem.key()->span(), elem.key()->fact());
-        }
-        // propagate the elements
-        //
         // NOTE: Guards can only prune heads if all elements are known.
-        // Otherwise, conditions might depend on the heads.
+        // Otherwise, conditions might depend on the heads, and the bounds are
+        // not needed.
         static auto const no_guards = GuardVec{};
         auto const &guards = single_pass_elems_ ? guards_ : no_guards;
+        if (single_pass_elems_) {
+            for (auto elem_idx : state.todo()) {
+                auto elem = tuples_.nth(elem_idx);
+                state.accumulate(fun_, elem.key()->span(), elem.key()->fact());
+            }
+        }
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
         if (state.propagate(guards, it.key() + global_.size())) {
             auto add_heads = [&](size_t elem_idx) {
@@ -439,21 +436,14 @@ void StateHdAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmH
         if (fact && (elem.head_ == nullptr || head_is_fact_(sym))) {
             jt.key()->mark_fact();
         }
-        auto &cond = jt.value();
-        cond.emplace_back(sym, 0, cond_id);
-        // Note: we prefer conditions that already have a literal
-        auto lt = [](auto &a, auto &b) {
-            if (auto cmp = get<0>(a) <=> get<0>(b); cmp != 0) {
-                return cmp < 0;
-            }
-            if (auto cmp = get<2>(a) <=> get<2>(b); cmp != 0) {
-                return cmp < 0;
-            }
-            return get<1>(b) < get<1>(a);
-        };
-        auto eq = [](auto &a, auto &b) { return get<0>(a) == get<0>(b) && get<2>(a) == get<2>(b); };
-        std::ranges::sort(cond, lt);
-        cond.erase(std::ranges::unique(cond, eq).begin(), cond.end());
+        // NOTE: the conditions are kept sorted and unique by head and
+        // condition id; an existing entry keeps the id of its head
+        auto &conds = jt.value();
+        auto key = [](auto const &x) { return std::pair{std::get<0>(x), std::get<2>(x)}; };
+        auto *kt = std::ranges::lower_bound(conds, std::pair{sym, cond_id}, std::less{}, key);
+        if (kt == conds.end() || key(*kt) != std::pair{sym, cond_id}) {
+            conds.emplace(kt, sym, 0, cond_id);
+        }
     }
 }
 
@@ -569,8 +559,7 @@ void StmHdAggrElem::do_init(size_t gen) {
 }
 
 auto StmHdAggrElem::get_cond_(EvalContext const &ctx) -> std::pair<size_t, bool> {
-    auto fact = output_lits(ctx, body_, ctx.out().cond());
-    return {ctx.out().cond_id(), fact};
+    return output_cond(ctx, body_);
 }
 
 auto StmHdAggrElem::do_report(EvalContext const &ctx) -> bool {
@@ -618,20 +607,15 @@ auto MatchHdAggr::vars() const -> VariableSet {
     return VariableSet{state_->global().begin(), state_->global().end()};
 }
 
-auto MatchHdAggr::signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind) const -> VariableVec {
-    static_cast<void>(this);
+auto MatchHdAggr::signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind) -> VariableVec {
     return {bound.begin(), bound.end()};
 }
 
 auto MatchHdAggr::match(EvalContext const &ctx, Symbol const *sym) const -> bool {
     for (auto var : state_->global()) {
-        if (auto &opt = ctx.ass()[var]; opt) {
-            if (*opt != *sym) {
-                return false;
-            }
-        } else {
-            ctx.ass()[var] = *sym;
-        }
+        // NOTE: the matchers unbind all variables of the literal before matching
+        assert(!ctx.ass()[var].has_value());
+        ctx.ass()[var] = *sym;
         sym = std::next(sym);
     }
     return true;
@@ -714,12 +698,13 @@ auto LitHdAggr::do_copy() const -> ULit {
 }
 
 auto LitHdAggr::do_hash() const -> size_t {
-    // NOLINTNEXTLINE
-    return Util::value_hash(reinterpret_cast<uintptr_t>(this));
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    return Util::value_hash(reinterpret_cast<uintptr_t>(&state()));
 }
 
 auto LitHdAggr::do_equal_to(Lit const &other) const -> bool {
-    return this == &other;
+    auto const *x = dynamic_cast<LitHdAggr const *>(&other);
+    return x != nullptr && &state() == &x->state();
 }
 
 } // namespace CppClingo::Ground

@@ -296,11 +296,6 @@ void print_aggr(std::ostream &out, AggregateFunction fun, VariableVec const &glo
 
 } // namespace
 
-auto output_cond(EvalContext const &ctx, std::span<ULit const> lits) -> std::pair<size_t, bool> {
-    auto fact = output_lits(ctx, lits, ctx.out().cond());
-    return {ctx.out().cond_id(), fact};
-}
-
 void add_cond(Util::small_vector<size_t> &conds, size_t cond) {
     if (conds.empty() || conds.back() < cond) {
         conds.emplace_back(cond);
