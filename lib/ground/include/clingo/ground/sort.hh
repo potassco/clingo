@@ -354,6 +354,8 @@ class AtomSortAggrStrat {
     [[nodiscard]] auto pairs() const -> std::span<Pair const>;
     //! Get the elements from the first to the second value of the given pair.
     [[nodiscard]] auto elems(Pair const &pair) const -> std::span<Elem const>;
+    //! Get the unique id of the pair with the given index.
+    [[nodiscard]] auto uid(size_t index) const -> std::optional<size_t>;
     //! Mark the pair with the given index as defined.
     //!
     //! The elements are released once all pairs that are not facts are

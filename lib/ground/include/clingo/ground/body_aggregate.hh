@@ -128,6 +128,30 @@ class BoundBdAggr {
 //! appended in the common case.
 void add_cond(Util::small_vector<size_t> &conds, size_t cond);
 
+//! Output the given condition literals.
+//!
+//! Returns the id of the condition and whether it is a fact.
+auto output_cond(EvalContext const &ctx, std::span<ULit const> lits) -> std::pair<size_t, bool>;
+
+//! Add the condition of a tuple to its condition ids.
+//!
+//! An empty vector of a tuple that is not fresh indicates that one of its
+//! conditions is a fact; then the tuple is skipped and get_cond is not
+//! called. Otherwise, get_cond returns the id of the condition and whether
+//! it is a fact. The function returns true if the tuple became a fact.
+template <class F> auto update_conds(Util::small_vector<size_t> &conds, bool fresh, F &&get_cond) -> bool {
+    if (!fresh && conds.empty()) {
+        return false;
+    }
+    auto [cond_id, fact] = std::forward<F>(get_cond)();
+    if (!fact) {
+        add_cond(conds, cond_id);
+        return false;
+    }
+    conds.clear();
+    return true;
+}
+
 //! Print the head of an aggregate element.
 void print_elem_head(std::ostream &out, VariableVec const &global, UTermVec const &tuple);
 
@@ -514,7 +538,8 @@ class AtomBdAggrStrat {
     }
     //! Mark the aggregate as defined with the given unique id.
     //!
-    //! This releases the elements.
+    //! This releases the element vector; the tuples stay in the buffer they
+    //! were copied to.
     void define(size_t uid) {
         assert(uid_ == invalid_offset && state_ == AtomBdAggrState::derived);
         uid_ = uid;

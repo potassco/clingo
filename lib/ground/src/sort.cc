@@ -183,20 +183,11 @@ void StateSortAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, St
         enqueue_(it);
     }
 
-    // NOTE: an empty vector indicates that one of the conditions is a fact
-    auto &conds = kt.value();
-    if (!kns && conds.empty()) {
-        return;
-    }
-    if (auto [cond_id, fact] = elem.get_cond_(ctx); fact) {
-        // NOTE: a tuple is accumulated once, so a condition that becomes a fact
-        // later does not update what was derived from the tuple; this is sound
-        // because the derived information only overapproximates, at worst some
-        // fact is missed or some value is derived that cannot hold
-        conds.clear();
-    } else {
-        add_cond(conds, cond_id);
-    }
+    // NOTE: a tuple is accumulated once, so a condition that becomes a fact
+    // later does not update what was derived from the tuple; this is sound
+    // because the derived information only overapproximates, at worst some
+    // fact is missed or some value is derived that cannot hold
+    std::ignore = update_conds(kt.value(), kns, [&] { return elem.get_cond_(ctx); });
 }
 
 auto StateSortAggr::atom_index(AtomMap::iterator it) -> size_t {
@@ -383,8 +374,7 @@ void StmSortAggrElem::do_init(size_t gen) {
 }
 
 auto StmSortAggrElem::get_cond_(EvalContext const &ctx) -> std::pair<size_t, bool> {
-    auto fact = output_lits(ctx, std::span{body_}.first(num_cond_), ctx.out().cond());
-    return {ctx.out().cond_id(), fact};
+    return output_cond(ctx, std::span{body_}.first(num_cond_));
 }
 
 auto StmSortAggrElem::do_report(EvalContext const &ctx) -> bool {
@@ -434,6 +424,11 @@ auto AtomSortAggrStrat::pairs() const -> std::span<Pair const> {
 
 auto AtomSortAggrStrat::elems(Pair const &pair) const -> std::span<Elem const> {
     return std::span{elems_}.subspan(pair.first, pair.last - pair.first + 1);
+}
+
+auto AtomSortAggrStrat::uid(size_t index) const -> std::optional<size_t> {
+    auto uid = pairs_[index].uid;
+    return uid != invalid_offset ? std::make_optional(uid) : std::nullopt;
 }
 
 void AtomSortAggrStrat::define(size_t index, size_t uid) {
@@ -494,16 +489,11 @@ void StateSortAggrStrat::add_elem(EvalContext const &ctx, ElemSortAggrStrat &ele
         }
     }
     auto [it, ins] = elems_.try_emplace(*sym);
-    auto &conds = it.value();
-    // NOTE: an empty vector indicates that one of the conditions is a fact
-    if (domain_ || (!ins && conds.empty())) {
+    // NOTE: the conditions of domain aggregates are facts
+    if (domain_) {
         return;
     }
-    if (!output_lits(ctx, elem.cond_, ctx.out().cond())) {
-        add_cond(conds, ctx.out().cond_id());
-        return;
-    }
-    conds.clear();
+    std::ignore = update_conds(it.value(), ins, [&] { return output_cond(ctx, elem.cond_); });
 }
 
 void StateSortAggrStrat::derive(SymbolStore &store) {
@@ -540,8 +530,8 @@ auto StateSortAggrStrat::output_lit(EvalContext const &ctx, size_t index, size_t
     if (elem.fact) {
         return false;
     }
-    if (elem.uid != invalid_offset) {
-        std::ignore = out.delayed(Sign::none, elem.uid);
+    if (auto uid = atom.uid(pair); uid) {
+        std::ignore = out.delayed(Sign::none, uid);
         return true;
     }
     auto uid = out.delayed(Sign::none, std::nullopt);

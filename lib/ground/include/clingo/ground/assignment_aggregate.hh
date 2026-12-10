@@ -389,7 +389,8 @@ class AtomAssignAggrStrat {
     }
     //! Mark the aggregate with the value at the given index as defined.
     //!
-    //! The elements are released once all values are defined.
+    //! The element vector is released once all values are defined; the
+    //! tuples stay in the buffer they were copied to.
     void define(size_t index, size_t uid) {
         assert(uids_[index] == invalid_offset);
         uids_[index] = uid;

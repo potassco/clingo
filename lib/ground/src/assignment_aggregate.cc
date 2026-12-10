@@ -256,20 +256,11 @@ void StateAssignAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, 
             enqueue_(it);
         }
 
-        // NOTE: an empty vector indicates that one of the conditions is a fact
-        auto &conds = jt.value();
-        if (!jns && conds.empty()) {
-            return;
-        }
-        if (auto [cond_id, fact] = elem.get_cond_(ctx); fact) {
-            // NOTE: a tuple is accumulated once, so a condition that becomes a fact
-            // later does not update what was derived from the tuple; this is sound
-            // because the derived information only overapproximates, at worst some
-            // fact is missed or some value is derived that cannot hold
-            conds.clear();
-        } else {
-            add_cond(conds, cond_id);
-        }
+        // NOTE: a tuple is accumulated once, so a condition that becomes a fact
+        // later does not update what was derived from the tuple; this is sound
+        // because the derived information only overapproximates, at worst some
+        // fact is missed or some value is derived that cannot hold
+        std::ignore = update_conds(jt.value(), jns, [&] { return elem.get_cond_(ctx); });
     }
 }
 
@@ -454,8 +445,7 @@ void StmAssignAggrElem::do_init(size_t gen) {
 }
 
 auto StmAssignAggrElem::get_cond_(EvalContext const &ctx) -> std::pair<size_t, bool> {
-    auto fact = output_lits(ctx, std::span{body_}.first(num_cond_), ctx.out().cond());
-    return {ctx.out().cond_id(), fact};
+    return output_cond(ctx, std::span{body_}.first(num_cond_));
 }
 
 auto StmAssignAggrElem::do_report(EvalContext const &ctx) -> bool {
@@ -542,16 +532,11 @@ void StateAssignAggrStrat::add_elem(EvalContext const &ctx, ElemAssignAggrStrat 
     if (ins) {
         elem_key_ = nullptr;
     }
-    auto &conds = it.value();
-    // NOTE: an empty vector indicates that one of the conditions is a fact
-    if (domain_ || (!ins && conds.empty())) {
+    // NOTE: the conditions of domain aggregates are facts
+    if (domain_) {
         return;
     }
-    if (!output_lits(ctx, elem.cond_, ctx.out().cond())) {
-        add_cond(conds, ctx.out().cond_id());
-        return;
-    }
-    conds.clear();
+    std::ignore = update_conds(it.value(), ins, [&] { return output_cond(ctx, elem.cond_); });
 }
 
 void StateAssignAggrStrat::derive(SymbolStore &store) {

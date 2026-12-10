@@ -296,6 +296,11 @@ void print_aggr(std::ostream &out, AggregateFunction fun, VariableVec const &glo
 
 } // namespace
 
+auto output_cond(EvalContext const &ctx, std::span<ULit const> lits) -> std::pair<size_t, bool> {
+    auto fact = output_lits(ctx, lits, ctx.out().cond());
+    return {ctx.out().cond_id(), fact};
+}
+
 void add_cond(Util::small_vector<size_t> &conds, size_t cond) {
     if (conds.empty() || conds.back() < cond) {
         conds.emplace_back(cond);
@@ -495,20 +500,11 @@ void StateBdAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmB
             enqueue_(it);
         }
 
-        // NOTE: an empty vector indicates that one of the conditions is a fact
-        auto &conds = jt.value();
-        if (!jns && conds.empty()) {
-            return;
-        }
-        if (auto [cond_id, fact] = elem.get_cond_(ctx); fact) {
-            // NOTE: a tuple is accumulated once, so a condition that becomes a fact
-            // later does not update what was derived from the tuple; this is sound
-            // because the derived information only overapproximates, at worst some
-            // fact is missed or some value is derived that cannot hold
-            conds.clear();
-        } else {
-            add_cond(conds, cond_id);
-        }
+        // NOTE: a tuple is accumulated once, so a condition that becomes a fact
+        // later does not update what was derived from the tuple; this is sound
+        // because the derived information only overapproximates, at worst some
+        // fact is missed or some value is derived that cannot hold
+        std::ignore = update_conds(jt.value(), jns, [&] { return elem.get_cond_(ctx); });
     }
 }
 
@@ -721,8 +717,7 @@ void StmBdAggrElem::do_init(size_t gen) {
 }
 
 auto StmBdAggrElem::get_cond_(EvalContext const &ctx) -> std::pair<size_t, bool> {
-    auto fact = output_lits(ctx, std::span{body_}.first(num_cond_), ctx.out().cond());
-    return {ctx.out().cond_id(), fact};
+    return output_cond(ctx, std::span{body_}.first(num_cond_));
 }
 
 auto StmBdAggrElem::do_report(EvalContext const &ctx) -> bool {
@@ -808,17 +803,11 @@ auto StateBdAggrStrat::add_elem(EvalContext const &ctx, ElemBdAggrStrat &elem) -
     if (ins) {
         elem_key_ = nullptr;
     }
-    auto &conds = it.value();
-    // NOTE: an empty vector indicates that one of the conditions is a fact
-    if (!ins && conds.empty()) {
-        return true;
-    }
     // NOTE: the conditions of domain aggregates are facts
-    if (!domain_ && !output_lits(ctx, elem.cond_, ctx.out().cond())) {
-        add_cond(conds, ctx.out().cond_id());
+    auto get_cond = [&] { return domain_ ? std::pair{size_t{0}, true} : output_cond(ctx, elem.cond_); };
+    if (!update_conds(it.value(), ins, get_cond)) {
         return true;
     }
-    conds.clear();
     // the tuple became a fact, which might decide the aggregate
     if (fun_ != AggregateFunction::sum) {
         facts_.accumulate(fun_, it.key()->span(), true);
