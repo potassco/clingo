@@ -72,8 +72,8 @@ class AtomHdAggr {
     //! Initialize for the given aggregate function.
     explicit AtomHdAggr(AggregateFunction fun) : bound_{fun} {}
 
-    //! Accumulate a tuple.
-    void accumulate(AggregateFunction fun, SymbolSpan tup, bool fact);
+    //! Get the bound of the aggregate value.
+    [[nodiscard]] auto bound() -> BoundAggr &;
 
     //! Check if the aggregate matches the guards.
     //!
@@ -146,7 +146,6 @@ class BaseHdAggr : public BaseImpl<Symbol const *, BaseHdAggr> {
     AtomMap atoms_;
 };
 
-// Note: this could as well be a small container class
 class StmHdAggrElem;
 
 //! State storing all necessary information to ground head aggregates.
@@ -241,7 +240,7 @@ class StateHdAggr : public State {
     void insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmHdAggrElem &elem);
 
     //! Print a non-ground representation of the aggregate.
-    void print(std::ostream &out, bool print_index);
+    void print(std::ostream &out, bool print_index) const;
 
     //! Output all previously output aggregates.
     void output(Logger &log, SymbolStore &store, OutputStm &out) override;
@@ -339,45 +338,11 @@ class StmHdAggrElem : public Stm {
     bool logged_ = false;
 };
 
-//! A term like object used to match head aggregates.
-class MatchHdAggr {
-  public:
-    //! The key to match against.
-    using Key = Symbol const *;
-
-    //! Construct the matcher.
-    explicit MatchHdAggr(StateHdAggr &state) : state_{&state} {
-        eval_.reserve(state_->global().size() + state_->guards().size());
-    }
-
-    //! Get the variables of the matcher.
-    [[nodiscard]] auto vars() const -> VariableSet;
-
-    //! Get the signature of the matcher.
-    [[nodiscard]] static auto signature(VariableSet const &bound, VariableSet const &bind) -> VariableVec;
-
-    //! Match a span of symbols representing an atom or element with the assignment.
-    [[nodiscard]] auto match(EvalContext const &ctx, Symbol const *sym) const -> bool;
-
-    //! Evaluate w.r.t. the given assignment and return a span representing an atom or element.
-    [[nodiscard]] auto eval(EvalContext const &ctx) const -> std::optional<Symbol const *>;
-
-    //! Print a string representation of the matcher.
-    friend auto operator<<(std::ostream &out, MatchHdAggr const &m) -> std::ostream &;
-
-    //! Get the associated state.
-    [[nodiscard]] auto state() const -> StateHdAggr &;
-
-  private:
-    std::vector<Symbol> mutable eval_;
-    StateHdAggr *state_;
-};
-
 //! Literal representing an aggregate.
-class LitHdAggr : public Lit, private MatchHdAggr {
+class LitHdAggr : public Lit, private MatchAggr<StateHdAggr> {
   public:
     //! Construct the aggregate literal.
-    explicit LitHdAggr(StateHdAggr &state) : MatchHdAggr{state} {}
+    explicit LitHdAggr(StateHdAggr &state) : MatchAggr{state} {}
 
   private:
     void do_vars(VariableSet &vars, VarSelectMode mode) const override;

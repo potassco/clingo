@@ -9,8 +9,8 @@ namespace CppClingo::Ground {
 
 // definition of AtomAggr
 
-void AtomHdAggr::accumulate(AggregateFunction fun, SymbolSpan tup, bool fact) {
-    bound_.accumulate(fun, tup, fact);
+auto AtomHdAggr::bound() -> BoundAggr & {
+    return bound_;
 }
 
 auto AtomHdAggr::propagate(GuardVec const &guards, Symbol const *vals) -> bool {
@@ -232,7 +232,7 @@ void StateHdAggr::propagate(OutputStm &out, Queue &queue) {
         if (single_pass_elems_) {
             for (auto elem_idx : state.todo()) {
                 auto elem = tuples_.nth(elem_idx);
-                state.accumulate(fun_, elem.key()->span(), elem.key()->fact());
+                state.bound().accumulate(fun_, elem.key()->span(), elem.key()->fact());
             }
         }
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
@@ -334,27 +334,22 @@ auto StateHdAggr::atom_index_(AtomMap::iterator it) -> size_t {
     return it - base_.atoms().begin();
 }
 
-void StateHdAggr::print(std::ostream &out, bool print_index) {
+void StateHdAggr::print(std::ostream &out, bool print_index) const {
     print_aggr(out, fun_, global_, guards_, print_index ? index_ : stratified_index);
 }
 
 void StateHdAggr::output([[maybe_unused]] Logger &log, [[maybe_unused]] SymbolStore &store, OutputStm &out) {
     std::vector<std::pair<SymbolSpan, std::span<std::tuple<Symbol, size_t, size_t> const>>> elems;
-    std::vector<std::pair<Relation, Symbol>> guards;
-    for (auto const &[tuple, atom] : base_.atoms()) {
+    std::vector<OutputStm::Guard> guards;
+    for (auto const &[key, atom] : base_.atoms()) {
         if (auto uid = atom.uid(); uid) {
             elems.clear();
-            guards.clear();
             for (auto const &elem_idx : atom.elems()) {
                 auto const &[tuple, conds] = *tuples_.nth(elem_idx);
                 elems.emplace_back(tuple->span(), conds);
             }
             // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-            auto const *it = tuple + global_.size();
-            for (auto &guard : guards_) {
-                guards.emplace_back(guard.first, *it);
-                it = std::next(it);
-            }
+            guard_values(guards_, key + global_.size(), guards);
             out.hd_aggr(*uid, fun_, elems, guards);
         }
     }
@@ -473,51 +468,6 @@ void StmHdAggrElem::do_print(std::ostream &out) const {
     out << " <- " << Util::p_range(body_, ", ", [](std::ostream &out, auto const &lit) { out << *lit; }) << ".";
 }
 
-// definition of MatchHdAggr
-
-auto MatchHdAggr::vars() const -> VariableSet {
-    return VariableSet{state_->global().begin(), state_->global().end()};
-}
-
-auto MatchHdAggr::signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind) -> VariableVec {
-    return {bound.begin(), bound.end()};
-}
-
-auto MatchHdAggr::match(EvalContext const &ctx, Symbol const *sym) const -> bool {
-    for (auto var : state_->global()) {
-        // NOTE: the matchers unbind all variables of the literal before matching
-        assert(!ctx.ass()[var].has_value());
-        ctx.ass()[var] = *sym;
-        sym = std::next(sym);
-    }
-    return true;
-}
-
-auto MatchHdAggr::eval(EvalContext const &ctx) const -> std::optional<Symbol const *> {
-    eval_.clear();
-    for (auto var : state_->global()) {
-        // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-        eval_.emplace_back(ctx.ass()[var].value());
-    }
-    for (auto const &guard : state().guards()) {
-        if (auto sym = guard.second->eval(ctx); sym) {
-            eval_.emplace_back(*sym);
-        } else {
-            return std::nullopt;
-        }
-    }
-    return eval_.data();
-}
-
-auto MatchHdAggr::state() const -> StateHdAggr & {
-    return *state_;
-}
-
-auto operator<<(std::ostream &out, MatchHdAggr const &m) -> std::ostream & {
-    m.state_->print(out, false);
-    return out;
-}
-
 // definition of LitHdAggr
 
 void LitHdAggr::do_vars(VariableSet &vars, VarSelectMode mode) const {
@@ -538,7 +488,7 @@ auto LitHdAggr::do_single_pass() const -> bool {
 auto LitHdAggr::do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type, std::vector<bool> const &bound)
     -> std::pair<UMatcher, std::optional<size_t>> {
     offset_ = invalid_offset;
-    auto &match = static_cast<MatchHdAggr &>(*this);
+    auto &match = static_cast<MatchAggr<StateHdAggr> &>(*this);
     auto index = std::optional<size_t>{};
     if (state().index() != stratified_index && type == MatcherType::new_atoms) {
         index = state().index();

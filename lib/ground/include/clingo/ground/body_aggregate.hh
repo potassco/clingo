@@ -270,50 +270,15 @@ class StateBdAggr : public State {
     bool monotone_;
 };
 
-//! A term like object used to match body aggregates.
-class MatchBdAggr {
-  public:
-    //! The key to match against.
-    using Key = Symbol const *;
-
-    //! Construct the matcher.
-    explicit MatchBdAggr(StateBdAggr &state) : state_{&state} {
-        eval_.reserve(state_->global().size() + state_->guards().size());
-    }
-
-    //! Get the variables of the matcher.
-    [[nodiscard]] auto vars() const -> VariableSet;
-
-    //! Get the signature of the matcher.
-    [[nodiscard]] static auto signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind)
-        -> VariableVec;
-
-    //! Match a span of symbols representing an atom or element with the assignment.
-    [[nodiscard]] auto match(EvalContext const &ctx, Symbol const *sym) const -> bool;
-
-    //! Evaluate w.r.t. the given assignment and return a span representing an atom or element.
-    [[nodiscard]] auto eval(EvalContext const &ctx) const -> std::optional<Symbol const *>;
-
-    //! Print a string representation of the matcher.
-    friend auto operator<<(std::ostream &out, MatchBdAggr const &m) -> std::ostream &;
-
-    //! Get the associated state.
-    [[nodiscard]] auto state() const -> StateBdAggr &;
-
-  private:
-    std::vector<Symbol> mutable eval_;
-    StateBdAggr *state_;
-};
-
 //! Literal representing a body aggregate whose elements need multiple
 //! grounding passes.
 //!
 //! Aggregates whose elements can be grounded in a single pass use
 //! LitBdAggrStrat.
-class LitBdAggr : public Lit, private MatchBdAggr {
+class LitBdAggr : public Lit, private MatchAggr<StateBdAggr> {
   public:
     //! Construct the aggregate literal.
-    LitBdAggr(StateBdAggr &state, Sign sign) : MatchBdAggr{state}, sign_{sign} {
+    LitBdAggr(StateBdAggr &state, Sign sign) : MatchAggr{state}, sign_{sign} {
         assert(state.index() != stratified_index);
     }
 

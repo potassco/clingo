@@ -288,4 +288,12 @@ void print_elem_head(std::ostream &out, VariableVec const &global, UTermVec cons
     out << "#elem(g(" << Util::p_range(global, p_var) << "),t(" << Util::p_range(tuple, p_term) << "))";
 }
 
+void guard_values(GuardVec const &guards, Symbol const *vals, std::vector<OutputStm::Guard> &out) {
+    out.clear();
+    for (auto const &guard : guards) {
+        out.emplace_back(guard.first, *vals);
+        vals = std::next(vals);
+    }
+}
+
 } // namespace CppClingo::Ground

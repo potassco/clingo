@@ -215,69 +215,19 @@ auto StateBdAggr::base() -> BaseBdAggr & {
 
 void StateBdAggr::output([[maybe_unused]] Logger &log, [[maybe_unused]] SymbolStore &store, OutputStm &out) {
     std::vector<std::pair<SymbolSpan, std::span<size_t const>>> elems;
-    std::vector<std::pair<Relation, Symbol>> guards;
+    std::vector<OutputStm::Guard> guards;
     for (auto const &[key, atom] : base_.atoms()) {
         if (auto uid = atom.uid(); uid) {
             elems.clear();
-            guards.clear();
             for (auto const &elem_idx : atom.elems()) {
                 auto const &[tuple, conds] = *tuples_.nth(elem_idx);
                 elems.emplace_back(tuple->span(), conds);
             }
             // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-            auto const *it = key + global_.size();
-            for (auto &guard : guards_) {
-                guards.emplace_back(guard.first, *it);
-                it = std::next(it);
-            }
+            guard_values(guards_, key + global_.size(), guards);
             out.bd_aggr(*uid, fun_, elems, guards);
         }
     }
-}
-
-// definition of MatchBdAggr
-
-auto MatchBdAggr::vars() const -> VariableSet {
-    return VariableSet{state_->global().begin(), state_->global().end()};
-}
-
-auto MatchBdAggr::signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind) -> VariableVec {
-    return {bound.begin(), bound.end()};
-}
-
-auto MatchBdAggr::match(EvalContext const &ctx, Symbol const *sym) const -> bool {
-    for (auto var : state_->global()) {
-        // NOTE: the matchers unbind all variables of the literal before matching
-        assert(!ctx.ass()[var].has_value());
-        ctx.ass()[var] = *sym;
-        sym = std::next(sym);
-    }
-    return true;
-}
-
-auto MatchBdAggr::eval(EvalContext const &ctx) const -> std::optional<Symbol const *> {
-    eval_.clear();
-    for (auto var : state_->global()) {
-        // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-        eval_.emplace_back(ctx.ass()[var].value());
-    }
-    for (auto const &guard : state().guards()) {
-        if (auto sym = guard.second->eval(ctx); sym) {
-            eval_.emplace_back(*sym);
-        } else {
-            return std::nullopt;
-        }
-    }
-    return eval_.data();
-}
-
-auto MatchBdAggr::state() const -> StateBdAggr & {
-    return *state_;
-}
-
-auto operator<<(std::ostream &out, MatchBdAggr const &m) -> std::ostream & {
-    m.state_->print(out, false);
-    return out;
 }
 
 // definition of LitBdAggr
@@ -316,7 +266,7 @@ auto LitBdAggr::do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType
     -> std::pair<UMatcher, std::optional<size_t>> {
     symbol_ = nullptr;
     offset_ = invalid_offset;
-    auto &match = static_cast<MatchBdAggr &>(*this);
+    auto &match = static_cast<MatchAggr<StateBdAggr> &>(*this);
     if (sign_ == Sign::once) {
         return {make_non_fact_matcher(state().base(), match, symbol_), std::nullopt};
     }
@@ -568,13 +518,8 @@ auto StateBdAggrStrat::output_lit(EvalContext const &ctx, size_t index, Sign sig
     for (auto const &[tuple, conds] : atom.elems()) {
         out_elems_.emplace_back(tuple, conds);
     }
-    out_guards_.clear();
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-    auto const *val = it.key() + global_.size();
-    for (auto const &guard : guards_) {
-        out_guards_.emplace_back(guard.first, *val);
-        val = std::next(val);
-    }
+    guard_values(guards_, it.key() + global_.size(), out_guards_);
     ctx.out().bd_aggr(uid, fun_, out_elems_, out_guards_);
     atom.define(uid);
     return true;

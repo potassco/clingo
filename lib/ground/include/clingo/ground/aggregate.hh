@@ -5,16 +5,20 @@
 
 #include <clingo/core/core.hh>
 #include <clingo/core/number.hh>
+#include <clingo/core/output.hh>
 #include <clingo/core/symbol.hh>
 
 #include <clingo/util/compiler.hh>
 #include <clingo/util/small_vector.hh>
 
+#include <cassert>
+#include <iterator>
 #include <memory_resource>
 #include <optional>
 #include <ostream>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace CppClingo::Ground {
 
@@ -171,6 +175,80 @@ class ElementKeyAggr {
     Symbol syms_[0];
     CLINGO_IGNORE_ZERO_SIZED_ARRAY_E
     // NOLINTEND
+};
+
+//! Get the guard values of an aggregate atom for output.
+//!
+//! The values follow the values of the global variables in the atom key.
+void guard_values(GuardVec const &guards, Symbol const *vals, std::vector<OutputStm::Guard> &out);
+
+//! A term like object used to match body and head aggregate atoms.
+//!
+//! The atoms are identified by the values of the global variables followed
+//! by the values of the guards.
+template <class State> class MatchAggr {
+  public:
+    //! The key to match against.
+    using Key = Symbol const *;
+
+    //! Construct the matcher.
+    explicit MatchAggr(State &state) : state_{&state} {
+        eval_.reserve(state_->global().size() + state_->guards().size());
+    }
+
+    //! Get the variables of the matcher.
+    [[nodiscard]] auto vars() const -> VariableSet {
+        return VariableSet{state_->global().begin(), state_->global().end()};
+    }
+
+    //! Get the signature of the matcher.
+    [[nodiscard]] static auto signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind)
+        -> VariableVec {
+        return {bound.begin(), bound.end()};
+    }
+
+    //! Match the given atom by binding the global variables.
+    [[nodiscard]] auto match(EvalContext const &ctx, Symbol const *sym) const -> bool {
+        for (auto var : state_->global()) {
+            // NOTE: the matchers unbind all variables of the literal before matching
+            assert(!ctx.ass()[var].has_value());
+            ctx.ass()[var] = *sym;
+            sym = std::next(sym);
+        }
+        return true;
+    }
+
+    //! Evaluate the atom w.r.t. the given assignment.
+    //!
+    //! Returns nothing if a guard cannot be evaluated.
+    [[nodiscard]] auto eval(EvalContext const &ctx) const -> std::optional<Symbol const *> {
+        eval_.clear();
+        for (auto var : state_->global()) {
+            // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+            eval_.emplace_back(ctx.ass()[var].value());
+        }
+        for (auto const &guard : state_->guards()) {
+            if (auto sym = guard.second->eval(ctx); sym) {
+                eval_.emplace_back(*sym);
+            } else {
+                return std::nullopt;
+            }
+        }
+        return eval_.data();
+    }
+
+    //! Print a string representation of the matcher.
+    friend auto operator<<(std::ostream &out, MatchAggr const &m) -> std::ostream & {
+        m.state_->print(out, false);
+        return out;
+    }
+
+    //! Get the associated state.
+    [[nodiscard]] auto state() const -> State & { return *state_; }
+
+  private:
+    std::vector<Symbol> mutable eval_;
+    State *state_;
 };
 
 //! @}
