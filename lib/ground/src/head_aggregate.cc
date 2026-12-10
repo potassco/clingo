@@ -5,11 +5,6 @@
 
 #include <functional>
 
-// #define DEBUG_AGGR
-#ifdef DEBUG_AGGR
-#include <iostream>
-#endif
-
 namespace CppClingo::Ground {
 
 // definition of AtomAggr
@@ -353,16 +348,6 @@ void StateHdAggr::propagate(OutputStm &out, Queue &queue) {
             auto elem = tuples_.nth(elem_idx);
             // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-array-to-pointer-decay)
             state.accumulate(fun_, elem.key()->span(), elem.key()->fact());
-#ifdef DEBUG_AGGR
-            std::cerr << "accumulate: a: " << atom_idx << " e: " << elem_idx << " t:";
-            for (auto val : elem.key()->span()) {
-                std::cerr << " " << val;
-            }
-            if (elem->second.empty()) {
-                std::cerr << " [f]";
-            }
-            std::cerr << "\n";
-#endif
         }
         // propagate the elements
         //
@@ -383,9 +368,6 @@ void StateHdAggr::propagate(OutputStm &out, Queue &queue) {
             std::ranges::for_each(state.todo(), add_heads);
             // NOTE: conditions added to existing elements need heads, too
             std::ranges::for_each(state.updated(), add_heads);
-#ifdef DEBUG_AGGR
-            std::cerr << "propagate: a: " << atom_idx << "\n";
-#endif
         }
         state.dequeue();
     }

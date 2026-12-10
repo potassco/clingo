@@ -6,11 +6,6 @@
 #include <algorithm>
 #include <limits>
 
-// #define DEBUG_AGGR
-#ifdef DEBUG_AGGR
-#include <iostream>
-#endif
-
 namespace CppClingo::Ground {
 
 // definition of BoundBdAggr
@@ -299,10 +294,8 @@ void print_aggr(std::ostream &out, AggregateFunction fun, VariableVec const &glo
     }
 }
 
-//! Add a condition id to the sorted and unique ids of a tuple.
-//!
-//! Condition ids are mostly created in increasing order, so they are
-//! appended in the common case.
+} // namespace
+
 void add_cond(Util::small_vector<size_t> &conds, size_t cond) {
     if (conds.empty() || conds.back() < cond) {
         conds.emplace_back(cond);
@@ -311,14 +304,11 @@ void add_cond(Util::small_vector<size_t> &conds, size_t cond) {
     }
 }
 
-//! Print the head of an aggregate element.
 void print_elem_head(std::ostream &out, VariableVec const &global, UTermVec const &tuple) {
     auto p_var = [](std::ostream &out, auto const &x) { out << "X_" << x; };
     auto p_term = [](std::ostream &out, auto const &x) { out << *x; };
     out << "#elem(g(" << Util::p_range(global, p_var) << "),t(" << Util::p_range(tuple, p_term) << "))";
 }
-
-} // namespace
 
 // definition of AtomBdAggr
 
@@ -449,16 +439,6 @@ auto StateBdAggr::propagate() -> bool {
             auto elem = tuples_.nth(elem_idx);
             // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-array-to-pointer-decay)
             state.bound().accumulate(fun_, elem.key()->span(), elem->second.empty());
-#ifdef DEBUG_AGGR
-            std::cerr << "accumulate: a: " << atom_idx << " e: " << elem_idx << " t:";
-            for (auto val : elem.key()->span()) {
-                std::cerr << " " << val;
-            }
-            if (elem->second.empty()) {
-                std::cerr << " [f]";
-            }
-            std::cerr << "\n";
-#endif
         }
 
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
@@ -467,14 +447,8 @@ auto StateBdAggr::propagate() -> bool {
             // non-monotone aggregates
             if (fact && monotone()) {
                 state.state(AtomBdAggrState::fact);
-#ifdef DEBUG_AGGR
-                std::cerr << "propagate: a: " << atom_idx << " [f]\n";
-#endif
             } else {
                 state.state(AtomBdAggrState::derived);
-#ifdef DEBUG_AGGR
-                std::cerr << "propagate: a: " << atom_idx << "\n";
-#endif
             }
             res = true;
             base_.add(it);

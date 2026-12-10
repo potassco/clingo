@@ -3,11 +3,6 @@
 #include <clingo/util/print.hh>
 #include <clingo/util/type_traits.hh>
 
-// #define DEBUG_AGGR
-#ifdef DEBUG_AGGR
-#include <iostream>
-#endif
-
 namespace CppClingo::Ground {
 
 // definition of AtomAssignAggr
@@ -204,18 +199,6 @@ class AtomKeyAssignAggr {
 
 namespace {
 
-//! Add a condition id to the sorted and unique ids of a tuple.
-//!
-//! Condition ids are mostly created in increasing order, so they are
-//! appended in the common case.
-void add_cond(Util::small_vector<size_t> &conds, size_t cond) {
-    if (conds.empty() || conds.back() < cond) {
-        conds.emplace_back(cond);
-    } else if (auto *it = std::ranges::lower_bound(conds, cond); *it != cond) {
-        conds.emplace(it, cond);
-    }
-}
-
 //! Print a non-ground representation of an assignment aggregate.
 void print_aggr(std::ostream &out, AggregateFunction fun, VariableVec const &global, Term const &term, size_t index) {
     out << fun << "(" << Util::p_range(global, [](std::ostream &out, auto var) { out << "X_" << var; }) << ")";
@@ -223,13 +206,6 @@ void print_aggr(std::ostream &out, AggregateFunction fun, VariableVec const &glo
         out << "[" << index << "]";
     }
     out << " = " << term;
-}
-
-//! Print the head of an aggregate element.
-void print_elem_head(std::ostream &out, VariableVec const &global, UTermVec const &tuple) {
-    auto p_var = [](std::ostream &out, auto const &x) { out << "X_" << x; };
-    auto p_term = [](std::ostream &out, auto const &x) { out << *x; };
-    out << "#elem(g(" << Util::p_range(global, p_var) << "),t(" << Util::p_range(tuple, p_term) << "))";
 }
 
 } // namespace
@@ -242,10 +218,6 @@ auto StateAssignAggr::global() const -> VariableVec const & {
 
 auto StateAssignAggr::term() const -> Term const & {
     return *term_;
-}
-
-auto StateAssignAggr::fun() const -> AggregateFunction {
-    return fun_;
 }
 
 auto StateAssignAggr::index() const -> size_t {
@@ -262,16 +234,6 @@ auto StateAssignAggr::propagate(SymbolStore &store) -> bool {
             auto elem = tuples_.nth(elem_idx);
             // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-array-to-pointer-decay)
             state.accumulate(fun_, elem.key()->span(), elem->second.empty());
-#ifdef DEBUG_AGGR
-            std::cerr << "accumulate: a: " << atom_idx << " e: " << elem_idx << " t:";
-            for (auto const &val : elem.key()->span()) {
-                std::cerr << " " << val;
-            }
-            if (elem->second.empty()) {
-                std::cerr << " [f]";
-            }
-            std::cerr << "\n";
-#endif
         }
 
         std::visit(
@@ -282,10 +244,6 @@ auto StateAssignAggr::propagate(SymbolStore &store) -> bool {
                     } else {
                         res = base().add(atom_idx, val) || res;
                     }
-#ifdef DEBUG_AGGR
-                    std::cerr << "propagate: a: " << atom_idx << " v: " << val << (state.is_fact() ? " [f]" : "")
-                              << "\n";
-#endif
                 }
             },
             state.todo_values());
@@ -425,7 +383,7 @@ auto MatchAssignAggr::state() const -> StateAssignAggr & {
 void LitAssignAggr::do_vars(VariableSet &vars, VarSelectMode mode) const {
     if (mode != VarSelectMode::depend) {
         vars.insert(state().global().begin(), state().global().end());
-        state().term().vars(vars);
+        state().term().vars(vars, mode == VarSelectMode::provide);
     }
 }
 
@@ -476,12 +434,13 @@ auto LitAssignAggr::do_copy() const -> ULit {
 }
 
 auto LitAssignAggr::do_hash() const -> size_t {
-    // NOLINTNEXTLINE
-    return Util::value_hash(reinterpret_cast<uintptr_t>(this));
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    return Util::value_hash(reinterpret_cast<uintptr_t>(&state()));
 }
 
 auto LitAssignAggr::do_equal_to(Lit const &other) const -> bool {
-    return this == &other;
+    auto const *x = dynamic_cast<LitAssignAggr const *>(&other);
+    return x != nullptr && &state() == &x->state();
 }
 
 // definition of StmAssignAggrElem
@@ -629,9 +588,6 @@ void StateAssignAggrStrat::derive(SymbolStore &store) {
             return res;
         },
         values_.todo_values());
-    // NOTE: values are sorted w.r.t. the aggregate function, which is
-    // descending for maximum aggregates
-    std::ranges::sort(values);
     auto elems = std::vector<AtomAssignAggrStrat::Elem>{};
     if (values.size() > 1) {
         // NOTE: the tuples are copied because the keys are released below
@@ -737,26 +693,16 @@ class MatcherAssignAggrStrat : public Matcher {
             state_->derive(ctx.store());
         }
         *offset_ = state_->current();
-        auto values = state_->atom(*offset_).values();
-        begin_ = 0;
-        end_ = 0;
-        if (!free_.empty()) {
-            end_ = values.size();
-        } else if (auto val = state_->term().eval(ctx); val) {
-            // NOTE: when used as a check, the value is looked up directly
-            if (auto it = std::ranges::lower_bound(values, *val); it != values.end() && *it == *val) {
-                begin_ = it - values.begin();
-                end_ = begin_ + 1;
-            }
-        }
+        index_ = 0;
     }
     [[nodiscard]] auto do_next(EvalContext const &ctx) -> bool override {
+        // NOTE: if the assigned term is bound, matching compares the values
         auto values = state_->atom(*offset_).values();
-        while (begin_ < end_) {
+        while (index_ < values.size()) {
             for (auto const &var : free_) {
                 ctx.ass()[var] = std::nullopt;
             }
-            auto index = begin_++;
+            auto index = index_++;
             if (state_->term().match(ctx, values[index])) {
                 *value_ = index;
                 return true;
@@ -771,8 +717,7 @@ class MatcherAssignAggrStrat : public Matcher {
     VariableVec free_;
     size_t *offset_;
     size_t *value_;
-    size_t begin_ = 0;
-    size_t end_ = 0;
+    size_t index_ = 0;
 };
 
 } // namespace

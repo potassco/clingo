@@ -122,6 +122,15 @@ class BoundBdAggr {
     Bound bound_;
 };
 
+//! Add a condition id to the sorted and unique ids of a tuple.
+//!
+//! Condition ids are mostly created in increasing order, so they are
+//! appended in the common case.
+void add_cond(Util::small_vector<size_t> &conds, size_t cond);
+
+//! Print the head of an aggregate element.
+void print_elem_head(std::ostream &out, VariableVec const &global, UTermVec const &tuple);
+
 //! Helper class to construct symbol arrays identifying aggregate atoms.
 //!
 //! The array holds the values of the global variables followed by the values

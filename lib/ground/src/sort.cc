@@ -2,11 +2,6 @@
 
 #include <clingo/util/print.hh>
 
-// #define DEBUG_AGGR
-#ifdef DEBUG_AGGR
-#include <iostream>
-#endif
-
 namespace CppClingo::Ground {
 
 // definition of AtomSortAggr
@@ -198,21 +193,10 @@ auto StateSortAggr::propagate(SymbolStore &store) -> bool {
             assert(elem_idx < tuples_.size());
             auto elem = tuples_.nth(elem_idx);
             state.accumulate(elem.key().second, elem->second.empty());
-#ifdef DEBUG_AGGR
-            std::cerr << "accumulate: a: " << atom_idx << " e: " << elem_idx << " t:";
-            std::cerr << " " << elem.key().second;
-            if (elem->second.empty()) {
-                std::cerr << " [f]";
-            }
-            std::cerr << "\n";
-#endif
         }
 
         for (auto const &val : state.todo_values(store)) {
             res = base().add(atom_idx, val) || res;
-#ifdef DEBUG_AGGR
-            std::cerr << "propagate: a: " << atom_idx << " v: " << val << (state.is_fact(val) ? " [f]" : "") << "\n";
-#endif
         }
         state.dequeue();
     }

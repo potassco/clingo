@@ -138,8 +138,6 @@ class StateAssignAggr : public State {
     [[nodiscard]] auto global() const -> VariableVec const &;
     //! Get the target term to assign values to.
     [[nodiscard]] auto term() const -> Term const &;
-    //! Get the aggregate function.
-    [[nodiscard]] auto fun() const -> AggregateFunction;
     //! Get the update index.
     [[nodiscard]] auto index() const -> size_t;
 
@@ -321,8 +319,7 @@ class AtomAssignAggrStrat {
 
     //! Set the possible values and the elements of the aggregate.
     //!
-    //! The values must be sorted and the elements are only needed if there
-    //! is more than one value.
+    //! The elements are only needed if there is more than one value.
     void derive(std::vector<Symbol> values, std::vector<Elem> elems) {
         values_ = std::move(values);
         elems_ = std::move(elems);
@@ -330,7 +327,7 @@ class AtomAssignAggrStrat {
             uids_.resize(values_.size(), invalid_offset);
         }
     }
-    //! Get the sorted values the aggregate can take.
+    //! Get the values the aggregate can take.
     [[nodiscard]] auto values() const -> std::span<Symbol const> { return values_; }
     //! Check if the aggregate has exactly one value, which is then a fact.
     [[nodiscard]] auto fact() const -> bool { return values_.size() == 1; }

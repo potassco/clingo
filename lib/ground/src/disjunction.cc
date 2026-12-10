@@ -2,11 +2,6 @@
 
 #include <clingo/util/print.hh>
 
-// #define DEBUG_AGGR
-#ifdef DEBUG_AGGR
-#include <iostream>
-#endif
-
 namespace CppClingo::Ground {
 
 // definition of AtomAggr
@@ -137,13 +132,6 @@ void StateDisjunction::propagate(OutputStm &out, Queue &queue) {
                         state.mark_fact();
                     }
                 }
-#ifdef DEBUG_AGGR
-                std::cerr << "accumulate: a: " << atom_idx << " e: " << elem_idx << " h:" << " " << elem.key().first;
-                if (it.value().is_fact()) {
-                    std::cerr << " [f]";
-                }
-                std::cerr << "\n";
-#endif
             }
         }
         // propagate the elements
@@ -158,9 +146,6 @@ void StateDisjunction::propagate(OutputStm &out, Queue &queue) {
                 elem.value().first =
                     std::get<1>(*jt)->add(sym, StateAtom::derived, [&out] { return out.uid(); }).first.value().id;
             }
-#ifdef DEBUG_AGGR
-            std::cerr << "propagate: a: " << atom_idx << "\n";
-#endif
         }
         state.dequeue();
     }
