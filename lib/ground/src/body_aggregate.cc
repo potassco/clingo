@@ -34,38 +34,11 @@ void AtomBdAggr::state(AtomBdAggrState state) {
 }
 
 auto AtomBdAggr::enqueue() -> bool {
-    if (!enqueued_ && state_ == AtomBdAggrState::unknown && (propagated_ < elems_.size() || elems_.empty())) {
-        enqueued_ = true;
-        return true;
-    }
-    return false;
+    return enqueue_(state_ == AtomBdAggrState::unknown && (!todo().empty() || elems().empty()));
 }
 
 void AtomBdAggr::dequeue() {
-    assert(enqueued_);
-    propagated_ = elems_.size();
-    enqueued_ = false;
-}
-
-void AtomBdAggr::add_elem(size_t idx) {
-    elems_.emplace_back(idx);
-}
-
-auto AtomBdAggr::elems() const -> std::span<size_t const> {
-    return std::span{elems_.begin(), elems_.end()};
-}
-
-auto AtomBdAggr::todo() -> std::span<size_t const> {
-    return std::span{elems_.begin() + static_cast<std::ptrdiff_t>(propagated_), elems_.end()};
-}
-
-auto AtomBdAggr::uid() const -> std::optional<size_t> {
-    return uid_ != invalid_offset ? std::make_optional(uid_) : std::nullopt;
-}
-
-void AtomBdAggr::uid(size_t uid) {
-    assert(uid_ == invalid_offset || uid_ == uid);
-    uid_ = uid;
+    dequeue_();
 }
 
 // definition of BaseBdAggr
@@ -163,16 +136,16 @@ void StateBdAggr::enqueue_(AtomMap::iterator it) {
     }
 }
 
-auto StateBdAggr::insert_atom(EvalContext const &ctx) -> std::optional<std::pair<AtomMap::iterator, bool>> {
-    if (AtomKeyAggr::construct(*mbr_, ctx, global_, guards_, atom_key_)) {
-        auto [it, ins] = base_.atoms().try_emplace(atom_key_->syms(), fun_);
-        if (ins) {
-            atom_key_ = nullptr;
-            enqueue_(it);
-        }
-        return std::make_optional<std::pair<AtomMap::iterator, bool>>(it, ins);
+auto StateBdAggr::insert_atom(EvalContext const &ctx) -> std::optional<AtomMap::iterator> {
+    if (!AtomKeyAggr::construct(*mbr_, ctx, global_, guards_, atom_key_)) {
+        return std::nullopt;
     }
-    return std::nullopt;
+    auto [it, ins] = base_.atoms().try_emplace(atom_key_->syms(), fun_);
+    if (ins) {
+        atom_key_ = nullptr;
+        enqueue_(it);
+    }
+    return it;
 }
 
 auto StateBdAggr::insert_atom(Symbol const *tuple) -> AtomMap::iterator {
@@ -214,20 +187,8 @@ auto StateBdAggr::base() -> BaseBdAggr & {
 }
 
 void StateBdAggr::output([[maybe_unused]] Logger &log, [[maybe_unused]] SymbolStore &store, OutputStm &out) {
-    std::vector<std::pair<SymbolSpan, std::span<size_t const>>> elems;
-    std::vector<OutputStm::Guard> guards;
-    for (auto const &[key, atom] : base_.atoms()) {
-        if (auto uid = atom.uid(); uid) {
-            elems.clear();
-            for (auto const &elem_idx : atom.elems()) {
-                auto const &[tuple, conds] = *tuples_.nth(elem_idx);
-                elems.emplace_back(tuple->span(), conds);
-            }
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-            guard_values(guards_, key + global_.size(), guards);
-            out.bd_aggr(*uid, fun_, elems, guards);
-        }
-    }
+    output_aggr(base_.atoms(), tuples_, global_.size(), guards_,
+                [&](size_t uid, auto const &elems, auto const &guards) { out.bd_aggr(uid, fun_, elems, guards); });
 }
 
 // definition of LitBdAggr
@@ -365,7 +326,7 @@ auto StmBdAggrElem::get_cond_(EvalContext const &ctx) -> std::pair<size_t, bool>
 
 auto StmBdAggrElem::do_report(EvalContext const &ctx) -> bool {
     if (auto it = state_->insert_atom(ctx)) {
-        state_->insert_elem(ctx, it->first, *this);
+        state_->insert_elem(ctx, *it, *this);
     }
     return true;
 }

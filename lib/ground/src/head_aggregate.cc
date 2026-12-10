@@ -7,52 +7,15 @@
 
 namespace CppClingo::Ground {
 
-// definition of AtomAggr
-
-auto AtomHdAggr::bound() -> BoundAggr & {
-    return bound_;
-}
-
-auto AtomHdAggr::propagate(GuardVec const &guards, Symbol const *vals) -> bool {
-    if (matched_) {
-        return true;
-    }
-    if (!bound_.propagate(guards, vals).first) {
-        return false;
-    }
-    // NOTE: Guards only prune heads if all conditions are single pass. Then
-    // all elements of an atom are known when it is first propagated, so no
-    // element without a head remains once the guards match.
-    assert(propagated_ == 0);
-    matched_ = true;
-    return true;
-}
+// definition of AtomHdAggr
 
 auto AtomHdAggr::enqueue() -> bool {
-    if (!enqueued_ && (propagated_ < elems_.size() || !updated_.empty())) {
-        enqueued_ = true;
-        return true;
-    }
-    return false;
+    return enqueue_(!todo().empty() || !updated_.empty());
 }
 
 void AtomHdAggr::dequeue() {
-    assert(enqueued_);
-    propagated_ = elems_.size();
+    dequeue_();
     updated_.clear();
-    enqueued_ = false;
-}
-
-void AtomHdAggr::add_elem(size_t idx) {
-    elems_.emplace_back(idx);
-}
-
-auto AtomHdAggr::elems() const -> std::span<size_t const> {
-    return std::span{elems_.begin(), elems_.end()};
-}
-
-auto AtomHdAggr::todo() -> std::span<size_t const> {
-    return std::span{elems_.begin() + static_cast<std::ptrdiff_t>(propagated_), elems_.end()};
 }
 
 void AtomHdAggr::update_elem(size_t idx) {
@@ -63,19 +26,10 @@ auto AtomHdAggr::updated() const -> std::span<size_t const> {
     return updated_;
 }
 
-auto AtomHdAggr::uid() const -> std::optional<size_t> {
-    return uid_ != invalid_offset ? std::make_optional(uid_) : std::nullopt;
-}
-
-void AtomHdAggr::uid(size_t uid) {
-    assert(uid_ == invalid_offset || uid_ == uid);
-    uid_ = uid;
-}
-
 // definition of BaseHdAggr
 
-auto BaseHdAggr::add(Symbol const *sym, AggregateFunction fun) -> std::pair<AtomMap::iterator, bool> {
-    return atoms_.try_emplace(sym, fun);
+auto BaseHdAggr::add(Symbol const *sym) -> std::pair<AtomMap::iterator, bool> {
+    return atoms_.try_emplace(sym);
 }
 
 auto BaseHdAggr::size() const -> size_t {
@@ -103,52 +57,42 @@ auto BaseHdAggr::atoms() -> AtomMap & {
 // NOLINTBEGIN
 
 StateHdAggr::ElementKey::ElementKey([[maybe_unused]] priv_tag tag, EvalContext const &ctx, AggregateFunction fun,
-                                    size_t atom_idx, StmHdAggrElem &elem, bool &res)
-    : n_{elem.tuple_.size() << 1}, atom_idx_{atom_idx} {
-    assert(fun != AggregateFunction::count);
+                                    size_t atom_idx, UTermVec const &tuple, bool &logged, bool &res)
+    : n_{tuple.size() << 1}, atom_idx_{atom_idx} {
+    // NOTE: the rewrite drops elements with empty tuples and count
+    // aggregates have a weight
+    assert(fun != AggregateFunction::count && !tuple.empty());
     auto *it = syms_;
-    // NOTE: count aggregates add a weight and rewriting drops elements of
-    // other aggregates without one
-    assert(!elem.tuple_.empty());
-    if (auto jt = elem.tuple_.begin(), je = elem.tuple_.end(); jt != je) {
-        // check the weight of the tuple
-        //
-        // NOTE: unlike in body aggregates, elements with neutral weights are
-        // kept because their heads can still be chosen
+    auto jt = tuple.begin();
+    // NOTE: unlike in body aggregates, elements with neutral weights are kept
+    // because their heads can still be chosen
+    if (auto val = eval_weight(ctx, fun, **jt, logged, true); val) {
+        *it = *val;
+    } else {
+        return;
+    }
+    // evaluate the remaining terms
+    for (++jt, ++it; jt != tuple.end(); ++jt, ++it) {
         if (auto val = (*jt)->eval(ctx); val) {
-            if (relevant_val(fun, *val) || neutral_val(fun) == *val) {
-                *it = *val;
-            } else {
-                expect(ctx, (*jt)->loc(), elem.logged_, expected_weight(fun), " expected (got ", *val, ")");
-                return;
-            }
+            *it = *val;
         } else {
             return;
         }
-        // evaluate the remaining terms
-        for (++jt, ++it; jt != je; ++jt, ++it) {
-            if (auto val = (*jt)->eval(ctx); val) {
-                *it = *val;
-            } else {
-                return;
-            }
-        }
-    } else {
-        return;
     }
     res = true;
 }
 
-auto StateHdAggr::ElementKey::construct(auto &mbr, EvalContext const &ctx, AggregateFunction fun, size_t atom_idx,
-                                        StmHdAggrElem &elem) -> bool {
-    if (elem.elem_key_ == nullptr) {
-        auto n = sizeof(ElementKey) + elem.tuple_.size() * sizeof(Symbol);
-        elem.elem_key_ = static_cast<ElementKey *>(mbr.allocate(n, alignof(ElementKey)));
+auto StateHdAggr::ElementKey::construct(std::pmr::monotonic_buffer_resource &mbr, EvalContext const &ctx,
+                                        AggregateFunction fun, size_t atom_idx, UTermVec const &tuple, bool &logged,
+                                        ElementKey *&target) -> bool {
+    if (target == nullptr) {
+        auto n = sizeof(ElementKey) + tuple.size() * sizeof(Symbol);
+        target = static_cast<ElementKey *>(mbr.allocate(n, alignof(ElementKey)));
     } else {
-        std::destroy_at(elem.elem_key_);
+        std::destroy_at(target);
     }
     bool res = false;
-    std::construct_at(elem.elem_key_, priv_tag{}, ctx, fun, atom_idx, elem, res);
+    std::construct_at(target, priv_tag{}, ctx, fun, atom_idx, tuple, logged, res);
     return res;
 }
 
@@ -187,10 +131,6 @@ auto StateHdAggr::guards() const -> GuardVec const & {
     return guards_;
 }
 
-auto StateHdAggr::fun() const -> AggregateFunction {
-    return fun_;
-}
-
 auto StateHdAggr::single_pass_body() const -> bool {
     return single_pass_body_;
 }
@@ -213,30 +153,12 @@ auto StateHdAggr::base() -> BaseHdAggr & {
     return base_;
 }
 
-void StateHdAggr::enqueue(Queue &queue) {
-    if (index_ != stratified_index && base_.has_update()) {
-        queue.propagate(index_);
-    }
-}
-
 void StateHdAggr::propagate(OutputStm &out, Queue &queue) {
     // process enqueued atoms
     for (auto atom_idx : queue_) {
         auto it = base_.nth(atom_idx);
-        auto &state = it.value();
-        // NOTE: Guards can only prune heads if all elements are known.
-        // Otherwise, conditions might depend on the heads, and the bounds are
-        // not needed.
-        static auto const no_guards = GuardVec{};
-        auto const &guards = single_pass_elems_ ? guards_ : no_guards;
-        if (single_pass_elems_) {
-            for (auto elem_idx : state.todo()) {
-                auto elem = tuples_.nth(elem_idx);
-                state.bound().accumulate(fun_, elem.key()->span(), elem.key()->fact());
-            }
-        }
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-        if (state.propagate(guards, it.key() + global_.size())) {
+        auto &atom = it.value();
+        if (satisfiable_(it)) {
             auto add_heads = [&](size_t elem_idx) {
                 for (auto &[sym, head, cond] : tuples_.nth(elem_idx).value()) {
                     if (sym.signature() && head == 0) {
@@ -245,11 +167,11 @@ void StateHdAggr::propagate(OutputStm &out, Queue &queue) {
                     }
                 }
             };
-            std::ranges::for_each(state.todo(), add_heads);
-            // NOTE: conditions added to existing elements need heads, too
-            std::ranges::for_each(state.updated(), add_heads);
+            std::ranges::for_each(atom.todo(), add_heads);
+            // NOTE: heads and conditions added to existing elements need heads, too
+            std::ranges::for_each(atom.updated(), add_heads);
         }
-        state.dequeue();
+        atom.dequeue();
     }
     queue_.clear();
     // propagate modified bases
@@ -260,6 +182,22 @@ void StateHdAggr::propagate(OutputStm &out, Queue &queue) {
             }
         }
     }
+}
+
+auto StateHdAggr::satisfiable_(AtomMap::const_iterator it) const -> bool {
+    // NOTE: Guards can only prune heads if all elements are known. Otherwise,
+    // conditions might depend on the heads. With single-pass conditions, all
+    // elements of an atom are known when it is first propagated.
+    if (!single_pass_elems_) {
+        return true;
+    }
+    auto bound = BoundAggr{fun_};
+    for (auto elem_idx : it->second.elems()) {
+        auto elem = tuples_.nth(elem_idx);
+        bound.accumulate(fun_, elem.key()->span(), elem.key()->fact());
+    }
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    return bound.propagate(guards_, it->first + global_.size()).first;
 }
 
 auto StateHdAggr::head_base_(Symbol sym) -> AtomBase & {
@@ -282,16 +220,15 @@ void StateHdAggr::enqueue_(AtomMap::iterator it) {
     }
 }
 
-auto StateHdAggr::insert_atom(EvalContext const &ctx) -> std::optional<std::pair<AtomMap::iterator, bool>> {
-    if (AtomKeyAggr::construct(*mbr_, ctx, global_, guards_, atom_key_)) {
-        auto [it, ins] = base_.add(atom_key_->syms(), fun_);
-        if (ins) {
-            atom_key_ = nullptr;
-            enqueue_(it);
-        }
-        return std::make_optional<std::pair<AtomMap::iterator, bool>>(it, ins);
+auto StateHdAggr::insert_atom(EvalContext const &ctx) -> std::optional<AtomMap::iterator> {
+    if (!AtomKeyAggr::construct(*mbr_, ctx, global_, guards_, atom_key_)) {
+        return std::nullopt;
     }
-    return std::nullopt;
+    auto [it, ins] = base_.add(atom_key_->syms());
+    if (ins) {
+        atom_key_ = nullptr;
+    }
+    return it;
 }
 
 void StateHdAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmHdAggrElem &elem) {
@@ -303,31 +240,35 @@ void StateHdAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmH
             return;
         }
     }
-    if (ElementKey::construct(*mbr_, ctx, fun_, atom_index_(it), elem)) {
-        auto [jt, jns] = tuples_.try_emplace(elem.elem_key_);
-        if (jns) {
-            elem.elem_key_ = nullptr;
-            it.value().add_elem(jt - tuples_.begin());
-        } else {
-            it.value().update_elem(jt - tuples_.begin());
-        }
-        enqueue_(it);
-
-        auto [cond_id, fact] = elem.get_cond_(ctx);
-        // NOTE: elements whose condition and head are facts are counted for
-        // sure, which lets guards prune heads like in a constraint
-        if (fact && (elem.head_ == nullptr || head_is_fact_(sym))) {
-            jt.key()->mark_fact();
-        }
-        // NOTE: the conditions are kept sorted and unique by head and
-        // condition id; an existing entry keeps the id of its head
-        auto &conds = jt.value();
-        auto key = [](auto const &x) { return std::pair{std::get<0>(x), std::get<2>(x)}; };
-        auto *kt = std::ranges::lower_bound(conds, std::pair{sym, cond_id}, std::less{}, key);
-        if (kt == conds.end() || key(*kt) != std::pair{sym, cond_id}) {
-            conds.emplace(kt, sym, 0, cond_id);
-        }
+    if (!ElementKey::construct(*mbr_, ctx, fun_, atom_index_(it), elem.tuple_, elem.logged_, elem.elem_key_)) {
+        return;
     }
+    auto [jt, jns] = tuples_.try_emplace(elem.elem_key_);
+    if (jns) {
+        elem.elem_key_ = nullptr;
+    }
+    auto [cond_id, fact] = output_cond(ctx, elem.body_);
+    // NOTE: tuples with a fact condition and head count for sure, which lets
+    // guards prune heads like in a constraint; this is only needed to bound
+    // aggregates with single-pass conditions
+    if (single_pass_elems_ && fact && (elem.head_ == nullptr || head_is_fact_(sym))) {
+        jt.key()->mark_fact();
+    }
+    // NOTE: an existing entry keeps the id of its head
+    auto &conds = jt.value();
+    auto key = [](auto const &x) { return std::pair{std::get<0>(x), std::get<2>(x)}; };
+    auto *kt = std::ranges::lower_bound(conds, std::pair{sym, cond_id}, std::less{}, key);
+    if (kt != conds.end() && key(*kt) == std::pair{sym, cond_id}) {
+        return;
+    }
+    conds.emplace(kt, sym, 0, cond_id);
+    auto &atom = it.value();
+    if (jns) {
+        atom.add_elem(jt - tuples_.begin());
+    } else {
+        atom.update_elem(jt - tuples_.begin());
+    }
+    enqueue_(it);
 }
 
 auto StateHdAggr::atom_index_(AtomMap::iterator it) -> size_t {
@@ -339,20 +280,8 @@ void StateHdAggr::print(std::ostream &out, bool print_index) const {
 }
 
 void StateHdAggr::output([[maybe_unused]] Logger &log, [[maybe_unused]] SymbolStore &store, OutputStm &out) {
-    std::vector<std::pair<SymbolSpan, std::span<std::tuple<Symbol, size_t, size_t> const>>> elems;
-    std::vector<OutputStm::Guard> guards;
-    for (auto const &[key, atom] : base_.atoms()) {
-        if (auto uid = atom.uid(); uid) {
-            elems.clear();
-            for (auto const &elem_idx : atom.elems()) {
-                auto const &[tuple, conds] = *tuples_.nth(elem_idx);
-                elems.emplace_back(tuple->span(), conds);
-            }
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-            guard_values(guards_, key + global_.size(), guards);
-            out.hd_aggr(*uid, fun_, elems, guards);
-        }
-    }
+    output_aggr(base_.atoms(), tuples_, global_.size(), guards_,
+                [&](size_t uid, auto const &elems, auto const &guards) { out.hd_aggr(uid, fun_, elems, guards); });
 }
 
 // definition of StmHdAggr
@@ -372,8 +301,8 @@ void StmHdAggr::do_init(size_t gen) {
 }
 
 auto StmHdAggr::do_report(EvalContext const &ctx) -> bool {
-    if (auto res = state_->insert_atom(ctx)) {
-        auto &aggr = res->first.value();
+    if (auto it = state_->insert_atom(ctx)) {
+        auto &aggr = it->value();
         output_lits(ctx, body_, ctx.out().body());
         aggr.uid(ctx.out().aggr_rule(aggr.uid()));
     }
@@ -384,7 +313,9 @@ auto StmHdAggr::do_report(EvalContext const &ctx) -> bool {
 
 void StmHdAggr::do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_unused]] OutputStm &out, Queue &queue) {
     // enqueue the aggregate element statements for propagation
-    state_->enqueue(queue);
+    if (state_->index() != stratified_index && state_->base().has_update()) {
+        queue.propagate(state_->index());
+    }
 }
 
 auto StmHdAggr::do_priority() const -> size_t {
@@ -425,10 +356,6 @@ void StmHdAggrElem::do_init(size_t gen) {
     }
 }
 
-auto StmHdAggrElem::get_cond_(EvalContext const &ctx) -> std::pair<size_t, bool> {
-    return output_cond(ctx, body_);
-}
-
 auto StmHdAggrElem::do_report(EvalContext const &ctx) -> bool {
     // NOTE: the body matched the aggregate atom, so it is not looked up again
     assert(lit_->offset() != invalid_offset);
@@ -448,15 +375,7 @@ auto StmHdAggrElem::do_priority() const -> size_t {
 }
 
 void StmHdAggrElem::do_print_head(std::ostream &out) const {
-    auto p_var = [](std::ostream &out, auto const &x) { out << "X_" << x; };
-    auto p_term = [](std::ostream &out, auto const &x) { out << *x; };
-    out << "#elem(g(" << Util::p_range(state_->global(), p_var) << "),";
-    if (head_ != nullptr) {
-        out << *head_;
-    } else {
-        out << "#true";
-    }
-    out << ",t(" << Util::p_range(tuple_, p_term) << "))";
+    print_elem_head(out, state_->global(), tuple_, head_.get());
 }
 
 void StmHdAggrElem::do_print(std::ostream &out) const {

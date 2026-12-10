@@ -383,6 +383,14 @@ class LitFailCheck : public LitCheck {
     UTermVec terms_;
 };
 
+//! Evaluate the weight of an aggregate element.
+//!
+//! Returns nothing if the weight cannot be evaluated or is invalid for the
+//! aggregate function; invalid weights are reported. Neutral weights are
+//! dropped silently unless keep_neutral is set.
+auto eval_weight(EvalContext const &ctx, AggregateFunction fun, Term const &weight, bool &logged, bool keep_neutral)
+    -> std::optional<Symbol>;
+
 //! Literal that checks that the weight of an aggregate element is valid.
 //!
 //! Elements with invalid weights are dropped; their heads cannot be chosen.

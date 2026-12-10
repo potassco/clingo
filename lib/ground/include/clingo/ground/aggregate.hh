@@ -1,6 +1,7 @@
 #pragma once
 
 #include <clingo/ground/literal.hh>
+#include <clingo/ground/matcher.hh>
 #include <clingo/ground/term.hh>
 
 #include <clingo/core/core.hh>
@@ -16,6 +17,7 @@
 #include <memory_resource>
 #include <optional>
 #include <ostream>
+#include <span>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -72,6 +74,38 @@ class BoundAggr {
     Bound bound_;
 };
 
+//! The elements of an atom of a multi-pass body or head aggregate.
+//!
+//! The elements are given by their indices in the element map of the
+//! aggregate and are propagated in the order they are added. The atom also
+//! stores its unique id once it has been output.
+class AtomAggrElems {
+  public:
+    //! Add a new element.
+    void add_elem(size_t idx);
+    //! Get the aggregate elements.
+    [[nodiscard]] auto elems() const -> std::span<size_t const>;
+    //! Get the aggregate elements to propagate.
+    [[nodiscard]] auto todo() const -> std::span<size_t const>;
+
+    //! Get the unique id of the aggregate.
+    [[nodiscard]] auto uid() const -> std::optional<size_t>;
+    //! Set the unique id of the aggregate.
+    void uid(size_t uid);
+
+  protected:
+    //! Enqueue the atom if it is not yet enqueued and has pending changes.
+    auto enqueue_(bool pending) -> bool;
+    //! Dequeue the atom and mark all elements as propagated.
+    void dequeue_();
+
+  private:
+    std::vector<size_t> elems_;
+    size_t propagated_ = 0;
+    size_t uid_ = invalid_offset;
+    bool enqueued_ = false;
+};
+
 //! Add a condition id to the sorted and unique ids of a tuple.
 //!
 //! Condition ids are mostly created in increasing order, so they are
@@ -98,7 +132,11 @@ template <class F> auto update_conds(Util::small_vector<size_t> &conds, bool fre
 }
 
 //! Print the head of an aggregate element.
-void print_elem_head(std::ostream &out, VariableVec const &global, UTermVec const &tuple);
+//!
+//! The head of a head aggregate element is printed between the global
+//! variables and the tuple if given, where a null pointer stands for #true.
+void print_elem_head(std::ostream &out, VariableVec const &global, UTermVec const &tuple,
+                     std::optional<Term const *> head = std::nullopt);
 
 //! Print a non-ground representation of a body or head aggregate.
 void print_aggr(std::ostream &out, AggregateFunction fun, VariableVec const &global, GuardVec const &guards,
@@ -189,6 +227,32 @@ class ElementKeyAggr {
 //!
 //! The values follow the values of the global variables in the atom key.
 void guard_values(GuardVec const &guards, Symbol const *vals, std::vector<OutputStm::Guard> &out);
+
+//! Output the atoms of a multi-pass body or head aggregate referenced by
+//! rules.
+//!
+//! The atoms are given by an atom map whose keys hold the values of the
+//! global variables followed by the guards, and the elements by an element
+//! map. The function out is called with the unique id, the elements, and
+//! the guards of each atom.
+template <class AtomMap, class ElementMap, class Out>
+void output_aggr(AtomMap const &atoms, ElementMap const &tuples, size_t num_global, GuardVec const &guards, Out out) {
+    using Conds = std::span<typename ElementMap::mapped_type::value_type const>;
+    auto elems = std::vector<std::pair<SymbolSpan, Conds>>{};
+    auto vals = std::vector<OutputStm::Guard>{};
+    for (auto const &[key, atom] : atoms) {
+        if (auto uid = atom.uid(); uid) {
+            elems.clear();
+            for (auto const &elem_idx : atom.elems()) {
+                auto const &[tuple, conds] = *tuples.nth(elem_idx);
+                elems.emplace_back(tuple->span(), conds);
+            }
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+            guard_values(guards, key + num_global, vals);
+            out(*uid, elems, vals);
+        }
+    }
+}
 
 //! A term like object used to match body and head aggregate atoms.
 //!

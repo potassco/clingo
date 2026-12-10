@@ -1771,26 +1771,24 @@ class OutputBackend : public OutputStm, OutputTheory {
         bd_elems.reserve(elems.size());
         bd_conds.reserve(elems.size());
         for (auto const &[tuple, conds] : elems) {
-            if (conds.empty()) {
-                bd_elems.emplace_back(tuple, IndexSpan{});
-            } else {
-                bd_conds.emplace_back();
-                bd_conds.back().reserve(conds.size());
-                for (auto const &[sym, huid, cuid] : conds) {
-                    auto clit = uid_to_lit(cuid);
-                    if (huid > 0) {
-                        auto hlit = uid_to_lit(huid);
-                        auto elit = bld_.clause(std::array{hlit, clit}, ClauseType::conjunctive);
-                        bd_conds.back().emplace_back(elit);
-                        bld_.mark(uid_to_lit(elit), EQType::implication);
-                        bld_.mark(clit, EQType::implication);
-                        rule_.add(bld_, std::array{hlit}, std::array{blit, clit}, true);
-                    } else {
-                        bd_conds.back().emplace_back(clit);
-                    }
+            // NOTE: each tuple has at least one head and condition
+            assert(!conds.empty());
+            bd_conds.emplace_back();
+            bd_conds.back().reserve(conds.size());
+            for (auto const &[sym, huid, cuid] : conds) {
+                auto clit = uid_to_lit(cuid);
+                if (huid > 0) {
+                    auto hlit = uid_to_lit(huid);
+                    auto elit = bld_.clause(std::array{hlit, clit}, ClauseType::conjunctive);
+                    bd_conds.back().emplace_back(elit);
+                    bld_.mark(elit, EQType::implication);
+                    bld_.mark(clit, EQType::implication);
+                    rule_.add(bld_, std::array{hlit}, std::array{blit, clit}, true);
+                } else {
+                    bd_conds.back().emplace_back(clit);
                 }
-                bd_elems.emplace_back(tuple, bd_conds.back());
             }
+            bd_elems.emplace_back(tuple, bd_conds.back());
         }
         auto lit = bld_.next_lit();
         bd_aggr(lit, fun, bd_elems, guards);

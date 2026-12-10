@@ -94,22 +94,9 @@ namespace CppClingo::Ground {
 //! Extensible ground representation of head aggregates.
 //!
 //! Elements can be added to this representation and it can be enqueued for
-//! later propagation. Propagation adjust the stored bounds capturing an
-//! interval of possible values the aggregate can take.
-class AtomHdAggr {
+//! later propagation, which derives the heads of its elements.
+class AtomHdAggr : public AtomAggrElems {
   public:
-    //! Initialize for the given aggregate function.
-    explicit AtomHdAggr(AggregateFunction fun) : bound_{fun} {}
-
-    //! Get the bound of the aggregate value.
-    [[nodiscard]] auto bound() -> BoundAggr &;
-
-    //! Check if the aggregate matches the guards.
-    //!
-    //! Only the relation of the given non-ground guards is accessed; the
-    //! values for the terms are stored in the aggregate atom.
-    auto propagate(GuardVec const &guards, Symbol const *vals) -> bool;
-
     //! Enqueue the atom for propagation.
     auto enqueue() -> bool;
     //! Dequeue the atom after propagation.
@@ -117,30 +104,13 @@ class AtomHdAggr {
     //! Also marks elements as propagated.
     void dequeue();
 
-    //! Add a new element.
-    void add_elem(size_t idx);
-    //! Get the aggregate elements.
-    [[nodiscard]] auto elems() const -> std::span<size_t const>;
-    //! Get the aggregate elements to propagate.
-    [[nodiscard]] auto todo() -> std::span<size_t const>;
-    //! Mark an already added element whose conditions changed.
+    //! Mark an already added element that got a new head or condition.
     void update_elem(size_t idx);
-    //! Get the already added elements whose conditions changed.
+    //! Get the already added elements that got a new head or condition.
     [[nodiscard]] auto updated() const -> std::span<size_t const>;
 
-    //! Get the unique id of the aggregate.
-    [[nodiscard]] auto uid() const -> std::optional<size_t>;
-    //! Set the unique id of the aggregate.
-    void uid(size_t uid);
-
   private:
-    std::vector<size_t> elems_;
     std::vector<size_t> updated_;
-    BoundAggr bound_;
-    size_t propagated_ = 0;
-    size_t uid_ = invalid_offset;
-    bool enqueued_ = false;
-    bool matched_ = false;
 };
 
 //! The base capturing derived head aggregate atoms.
@@ -153,8 +123,10 @@ class BaseHdAggr : public BaseImpl<Symbol const *, BaseHdAggr> {
     //! Construct an empty base.
     explicit BaseHdAggr(size_t size) : atoms_{0, Util::array_hash{size}, Util::array_equal_to{size}} {}
 
-    //! Add an atom to the current generation.
-    auto add(Symbol const *sym, AggregateFunction fun) -> std::pair<AtomMap::iterator, bool>;
+    //! Add an atom to the base.
+    //!
+    //! The atom is matched by matchers initialized afterward.
+    auto add(Symbol const *sym) -> std::pair<AtomMap::iterator, bool>;
 
     //! Get the number of derived atoms.
     [[nodiscard]] auto size() const -> size_t;
@@ -188,13 +160,16 @@ class StateHdAggr : public State {
 
       public:
         //! Private constructor.
-        ElementKey(priv_tag tag, EvalContext const &ctx, AggregateFunction fun, size_t atom_idx, StmHdAggrElem &elem,
-                   bool &res);
+        ElementKey(priv_tag tag, EvalContext const &ctx, AggregateFunction fun, size_t atom_idx, UTermVec const &tuple,
+                   bool &logged, bool &res);
         //! Prevent copying and moving.
         ElementKey(ElementKey const &other) = delete;
         //! Construct an element key evaluating the given tuple.
-        [[nodiscard]] static auto construct(auto &mbr, EvalContext const &ctx, AggregateFunction fun, size_t atom_idx,
-                                            StmHdAggrElem &elem) -> bool;
+        //!
+        //! Like ElementKeyAggr::construct but keeps neutral weights.
+        [[nodiscard]] static auto construct(std::pmr::monotonic_buffer_resource &mbr, EvalContext const &ctx,
+                                            AggregateFunction fun, size_t atom_idx, UTermVec const &tuple, bool &logged,
+                                            ElementKey *&target) -> bool;
 
         //! Mark as fact.
         void mark_fact() const;
@@ -223,11 +198,11 @@ class StateHdAggr : public State {
 
     //! A map from global variables (including the guards) to the aggregate representation.
     using AtomMap = BaseHdAggr::AtomMap;
-    //! A map from tuples to their head atoms and conditions.
+    //! A map from tuples to the heads and conditions of their elements.
     //!
-    //! Head atoms must be either true or symbolic atoms. We use \#sup to
-    //! represent true. Whether an element is fact is stored in the key.
-    using ElementMap = Util::ordered_map<ElementKey *, Util::small_vector<std::tuple<Symbol, size_t, size_t>, 1>>;
+    //! The heads and conditions are kept sorted and unique by head symbol and
+    //! condition id. Whether a tuple counts for sure is stored in the key.
+    using ElementMap = Util::ordered_map<ElementKey *, Util::small_vector<OutputStm::HdCond, 1>>;
 
     //! Initialize an aggregate state.
     //!
@@ -243,10 +218,9 @@ class StateHdAggr : public State {
     [[nodiscard]] auto global() const -> VariableVec const &;
     //! Get the non-ground guards of the aggregate.
     [[nodiscard]] auto guards() const -> GuardVec const &;
-    //! Get the aggregate function.
-    [[nodiscard]] auto fun() const -> AggregateFunction;
-    //! Indicates that all necessary elements can be grounded in a single
-    //! pass.
+    //! Indicates that the rule body is single-pass.
+    //!
+    //! Then the aggregate atoms are matched without an update index.
     [[nodiscard]] auto single_pass_body() const -> bool;
     //! Get the update index for the aggregate.
     [[nodiscard]] auto index() const -> size_t;
@@ -255,14 +229,11 @@ class StateHdAggr : public State {
     //! Unoptimized and intended for debug printing.
     [[nodiscard]] auto indices() const -> std::vector<size_t>;
 
-    //! Enqueue aggregate element rules.
-    void enqueue(Queue &queue);
-
     //! Propagate enqueued aggregates.
     void propagate(OutputStm &out, Queue &queue);
 
     //! Insert an aggregate atom.
-    auto insert_atom(EvalContext const &ctx) -> std::optional<std::pair<AtomMap::iterator, bool>>;
+    auto insert_atom(EvalContext const &ctx) -> std::optional<AtomMap::iterator>;
 
     //! Insert an aggregate element.
     void insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmHdAggrElem &elem);
@@ -281,9 +252,9 @@ class StateHdAggr : public State {
     void enqueue_(AtomMap::iterator it);
 
     //! Get the index of an aggregate atom.
-    //!
-    //! This index also captures not yet derived atoms.
     auto atom_index_(AtomMap::iterator it) -> size_t;
+    //! Check if the guards of the given atom can be satisfied.
+    [[nodiscard]] auto satisfiable_(AtomMap::const_iterator it) const -> bool;
     //! Get the base of the given head atom.
     auto head_base_(Symbol sym) -> AtomBase &;
     //! Check if the given head atom is a fact.
@@ -307,8 +278,8 @@ class StateHdAggr : public State {
 class StmHdAggr : public Stm {
   public:
     //! Construct the statement.
-    StmHdAggr(StateHdAggr &state, Ground::ULitVec body, size_t priority, ProfileNodeInternal *profile)
-        : state_{&state}, body_{std::move(body)}, priority_{priority}, profile_{profile} {}
+    StmHdAggr(StateHdAggr &state, Ground::ULitVec body, size_t priority, ProfileNodeInternal *node)
+        : state_{&state}, body_{std::move(body)}, priority_{priority}, node_{node} {}
 
   private:
     // Stm interface
@@ -323,12 +294,12 @@ class StmHdAggr : public Stm {
     [[nodiscard]] auto do_report(EvalContext const &ctx) -> bool override;
     void do_propagate(SymbolStore &store, OutputStm &out, Queue &queue) override;
     [[nodiscard]] auto do_priority() const -> size_t override;
-    [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return profile_; }
+    [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return node_; }
 
     StateHdAggr *state_;
     ULitVec body_;
     size_t priority_;
-    ProfileNodeInternal *profile_;
+    ProfileNodeInternal *node_;
 };
 
 //! Gather aggregate elements.
@@ -337,14 +308,15 @@ class StmHdAggrElem : public Stm {
     //! Construct the statement.
     //!
     //! The body must contain the given literal matching the aggregate atoms.
+    //! It is referenced to get the matched atom, so the body must not be
+    //! copied.
     StmHdAggrElem(StateHdAggr &state, std::optional<std::pair<UTerm, AtomBase *>> head, UTermVec tuple, ULitVec body,
-                  LitHdAggr const &lit, ProfileNodeInternal *profile)
+                  LitHdAggr const &lit, ProfileNodeInternal *node)
         : state_{&state}, head_{head ? std::move(head->first) : nullptr}, base_{head ? head->second : nullptr},
-          tuple_{std::move(tuple)}, body_{std::move(body)}, lit_{&lit}, profile_{profile} {}
+          tuple_{std::move(tuple)}, body_{std::move(body)}, lit_{&lit}, node_{node} {}
 
   private:
     friend class StateHdAggr;
-    friend class StateHdAggr::ElementKey;
 
     [[nodiscard]] auto do_body() const -> ULitVec const & override;
     [[nodiscard]] auto do_important() const -> VariableSet override;
@@ -354,9 +326,7 @@ class StmHdAggrElem : public Stm {
     [[nodiscard]] auto do_priority() const -> size_t override;
     void do_print_head(std::ostream &out) const override;
     void do_print(std::ostream &out) const override;
-    [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return profile_; }
-
-    auto get_cond_(EvalContext const &ctx) -> std::pair<size_t, bool>;
+    [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return node_; }
 
     StateHdAggr *state_;
     StateHdAggr::ElementKey *elem_key_ = nullptr;
@@ -365,7 +335,7 @@ class StmHdAggrElem : public Stm {
     UTermVec tuple_;
     ULitVec body_;
     LitHdAggr const *lit_;
-    ProfileNodeInternal *profile_;
+    ProfileNodeInternal *node_;
     bool logged_ = false;
 };
 

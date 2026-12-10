@@ -97,12 +97,17 @@ class OutputStm {
     using BdElemSpan = std::span<BdElem const>;
     //! A span of sort aggregate elements.
     using BdSortElemSpan = std::span<std::pair<Symbol, IndexSpan> const>;
+    //! The head and condition of a head aggregate element.
+    //!
+    //! The head is given by its symbol (`#sup` is used to represent `#true`)
+    //! and its id (zero if the head has not been derived), and the condition
+    //! by its id.
+    using HdCond = std::tuple<Symbol, size_t, size_t>;
     //! A head aggregate element.
     //!
-    //! The span captures the heads (`#sup` is used to represent `#true`) and
-    //! the ids of conditions.
-    using HdElem = std::pair<SymbolSpan, std::span<std::tuple<Symbol, size_t, size_t> const>>;
-    //! A span of body aggregate elements.
+    //! The span captures the heads and conditions of the element.
+    using HdElem = std::pair<SymbolSpan, std::span<HdCond const>>;
+    //! A span of head aggregate elements.
     using HdElemSpan = std::span<HdElem const>;
     //! A rhs guard.
     using Guard = std::pair<Relation, Symbol>;

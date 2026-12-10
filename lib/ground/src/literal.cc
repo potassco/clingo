@@ -734,15 +734,23 @@ void LitFailCheck::do_vars(VariableSet &vars, VarSelectMode mode) const {
 
 // LitWeightCheck
 
-auto LitWeightCheck::do_check(EvalContext const &ctx) -> bool {
-    auto val = weight_->eval(ctx);
+auto eval_weight(EvalContext const &ctx, AggregateFunction fun, Term const &weight, bool &logged, bool keep_neutral)
+    -> std::optional<Symbol> {
+    auto val = weight.eval(ctx);
     if (!val) {
-        return false;
+        return std::nullopt;
     }
-    if (relevant_val(fun_, *val) || neutral_val(fun_) == *val) {
-        return true;
+    if (relevant_val(fun, *val) || (keep_neutral && neutral_val(fun) == *val)) {
+        return val;
     }
-    return expect(ctx, weight_->loc(), logged_, expected_weight(fun_), " expected (got ", *val, ")");
+    if (neutral_val(fun) != *val) {
+        expect(ctx, weight.loc(), logged, expected_weight(fun), " expected (got ", *val, ")");
+    }
+    return std::nullopt;
+}
+
+auto LitWeightCheck::do_check(EvalContext const &ctx) -> bool {
+    return eval_weight(ctx, fun_, *weight_, logged_, true).has_value();
 }
 
 void LitWeightCheck::do_print(std::ostream &out) const {

@@ -150,6 +150,43 @@ auto BoundAggr::init_(AggregateFunction fun) -> Bound {
     return Bound{std::in_place_index<0>, 0, 0};
 }
 
+// definition of AtomAggrElems
+
+void AtomAggrElems::add_elem(size_t idx) {
+    elems_.emplace_back(idx);
+}
+
+auto AtomAggrElems::elems() const -> std::span<size_t const> {
+    return elems_;
+}
+
+auto AtomAggrElems::todo() const -> std::span<size_t const> {
+    return std::span{elems_}.subspan(propagated_);
+}
+
+auto AtomAggrElems::uid() const -> std::optional<size_t> {
+    return uid_ != invalid_offset ? std::make_optional(uid_) : std::nullopt;
+}
+
+void AtomAggrElems::uid(size_t uid) {
+    assert(uid_ == invalid_offset || uid_ == uid);
+    uid_ = uid;
+}
+
+auto AtomAggrElems::enqueue_(bool pending) -> bool {
+    if (!enqueued_ && pending) {
+        enqueued_ = true;
+        return true;
+    }
+    return false;
+}
+
+void AtomAggrElems::dequeue_() {
+    assert(enqueued_);
+    propagated_ = elems_.size();
+    enqueued_ = false;
+}
+
 // definition of AtomKeyAggr and ElementKeyAggr
 
 // NOLINTBEGIN
@@ -209,17 +246,11 @@ ElementKeyAggr::ElementKeyAggr([[maybe_unused]] priv_tag tag, EvalContext const 
     assert(fun != AggregateFunction::count && !tuple.empty());
     auto *it = syms_;
     auto jt = tuple.begin();
-    // check the weight of the tuple
-    auto val = (*jt)->eval(ctx);
-    if (!val) {
+    if (auto val = eval_weight(ctx, fun, **jt, logged, false); val) {
+        *it = *val;
+    } else {
         return;
     }
-    if (!relevant_val(fun, *val)) {
-        neutral_val(fun) !=
-            *val &&expect(ctx, (*jt)->loc(), logged, expected_weight(fun), " expected (got ", *val, ")");
-        return;
-    }
-    *it = *val;
     // evaluate the remaining terms
     for (++jt, ++it; jt != tuple.end(); ++jt, ++it) {
         if (auto val = (*jt)->eval(ctx); val) {
@@ -282,10 +313,20 @@ void add_cond(Util::small_vector<size_t> &conds, size_t cond) {
     }
 }
 
-void print_elem_head(std::ostream &out, VariableVec const &global, UTermVec const &tuple) {
+void print_elem_head(std::ostream &out, VariableVec const &global, UTermVec const &tuple,
+                     std::optional<Term const *> head) {
     auto p_var = [](std::ostream &out, auto const &x) { out << "X_" << x; };
     auto p_term = [](std::ostream &out, auto const &x) { out << *x; };
-    out << "#elem(g(" << Util::p_range(global, p_var) << "),t(" << Util::p_range(tuple, p_term) << "))";
+    out << "#elem(g(" << Util::p_range(global, p_var) << "),";
+    if (head) {
+        if (*head != nullptr) {
+            out << **head;
+        } else {
+            out << "#true";
+        }
+        out << ",";
+    }
+    out << "t(" << Util::p_range(tuple, p_term) << "))";
 }
 
 void guard_values(GuardVec const &guards, Symbol const *vals, std::vector<OutputStm::Guard> &out) {

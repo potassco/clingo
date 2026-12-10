@@ -119,7 +119,7 @@ enum class AtomBdAggrState : uint8_t {
 };
 
 //! Extensible ground representation of multi-pass body aggregates.
-class AtomBdAggr {
+class AtomBdAggr : public AtomAggrElems {
   public:
     //! Initialize for the given aggregate function.
     explicit AtomBdAggr(AggregateFunction fun) : bound_{fun} {}
@@ -150,27 +150,10 @@ class AtomBdAggr {
     //! Also marks elements as propagated.
     void dequeue();
 
-    //! Add a new element.
-    void add_elem(size_t idx);
-    //! Get the aggregate elements.
-    [[nodiscard]] auto elems() const -> std::span<size_t const>;
-    //! Get the aggregate elements to propagate.
-    [[nodiscard]] auto todo() -> std::span<size_t const>;
-
-    //! Get the unique id of the aggregate.
-    [[nodiscard]] auto uid() const -> std::optional<size_t>;
-
-    //! Set the unique id of the aggregate.
-    void uid(size_t uid);
-
   private:
-    std::vector<size_t> elems_;
     BoundAggr bound_;
-    size_t propagated_ = 0;
     size_t derived_idx_ = 0;
-    size_t uid_ = invalid_offset;
     AtomBdAggrState state_ = AtomBdAggrState::unknown;
-    bool enqueued_ = false;
 };
 
 //! The base capturing derived body aggregate atoms.
@@ -260,7 +243,7 @@ class StateBdAggr : public State {
     //!
     //! This function also enqueues freshly inserted atoms to cover the case
     //! that the aggregate matches the empty element set.
-    auto insert_atom(EvalContext const &ctx) -> std::optional<std::pair<AtomMap::iterator, bool>>;
+    auto insert_atom(EvalContext const &ctx) -> std::optional<AtomMap::iterator>;
 
     //! Insert a previously evaluated atom.
     //!

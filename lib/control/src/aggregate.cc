@@ -27,10 +27,63 @@ auto init_guards(BuildContext &ctx, Ground::VariableSet &vars_global, auto &lit)
     return guards;
 }
 
+//! Build the tuple of an aggregate element and collect its variables.
+//!
+//! Count aggregates get a weight of 1. For sum aggregates, the second value
+//! is true if the weight is a constant that is not a negative number, which
+//! allows for translating them into sum+ aggregates.
+auto build_tuple(BuildContext &ctx, AggregateFunction fun, auto const &elem, Ground::VariableSet &vars)
+    -> std::pair<Ground::UTermVec, bool> {
+    auto tuple = Ground::UTermVec{};
+    if (fun == AggregateFunction::count) {
+        tuple.reserve(elem.tuple().size() + 1);
+        tuple.emplace_back(std::make_unique<Ground::TermSymbol>(elem.loc(), SymbolStore::num_ref(1)));
+    } else {
+        tuple.reserve(elem.tuple().size());
+    }
+    for (auto const &term : elem.tuple()) {
+        tuple.emplace_back(build_term(ctx.var_map(), term));
+        tuple.back()->vars(vars);
+    }
+    // NOTE: the tuples of count aggregates can be empty
+    auto pos = fun == AggregateFunction::sum && std::visit(
+                                                    []<class T>(T const &weight) {
+                                                        if constexpr (Util::matches<T, Input::TermSymbol>) {
+                                                            auto sym = weight.value();
+                                                            return sym.type() != SymbolType::number || sym.num() >= 0;
+                                                        }
+                                                        return false;
+                                                    },
+                                                    elem.tuple().front());
+    return {std::move(tuple), pos};
+}
+
+//! Get the aggregate function used for grounding.
+//!
+//! Count aggregates and sum aggregates whose weights are all non-negative
+//! constants (pos) become sum+ aggregates.
+auto ground_fun(AggregateFunction fun, bool pos) -> AggregateFunction {
+    // NOTE: this slightly increases the required storage for count aggregates
+    if (fun == AggregateFunction::count || pos) {
+        return AggregateFunction::sump;
+    }
+    return fun;
+}
+
+//! Add the variables of an element that also occur in the body to the global
+//! variables.
+void add_global(Ground::VariableSet const &elem_vars, Ground::VariableSet const &vars_body,
+                Ground::VariableSet &vars_global) {
+    for (auto const &var : elem_vars) {
+        if (vars_body.contains(var)) {
+            vars_global.emplace(var);
+        }
+    }
+}
+
 } // namespace
 
 void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::ProfileNodeInternal *node) {
-    Ground::ProfileNodeInternal *node_lit = nullptr;
     auto vars_global = Ground::VariableSet{};
     auto vars_body = ctx.body_vars();
     auto guards = init_guards(ctx, vars_global, lit);
@@ -102,26 +155,8 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::P
     for (auto const &elem : lit.elems()) {
         auto elem_vars = Ground::VariableSet{};
         // tuple
-        auto tuple = Ground::UTermVec{};
-        if (lit.fun() == AggregateFunction::count) {
-            tuple.reserve(elem.tuple().size() + 1);
-            tuple.emplace_back(std::make_unique<Ground::TermSymbol>(elem.loc(), SymbolStore::num_ref(1)));
-        } else {
-            tuple.reserve(elem.tuple().size());
-        }
-        for (auto const &term : elem.tuple()) {
-            tuple.emplace_back(build_term(ctx.var_map(), term));
-            tuple.back()->vars(elem_vars);
-        }
-        pos = pos && std::visit(
-                         []<class T>(T const &weight) {
-                             if constexpr (Util::matches<T, Input::TermSymbol>) {
-                                 auto sym = weight.value();
-                                 return sym.type() != SymbolType::number || sym.num() >= 0;
-                             }
-                             return false;
-                         },
-                         elem.tuple().front());
+        auto [tuple, elem_pos] = build_tuple(ctx, lit.fun(), elem, elem_vars);
+        pos = pos && elem_pos;
         // head
         auto head = TermBase{};
         ctx.with_simple_lit(
@@ -144,21 +179,10 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::P
                           cond.emplace_back(std::forward<Lit>(glit));
                       });
         }
-        // compute global variables
-        for (auto const &var : elem_vars) {
-            if (vars_body.contains(var)) {
-                vars_global.emplace(var);
-            }
-        }
-        // append element
+        add_global(elem_vars, vars_body, vars_global);
         elems.emplace_back(std::move(tuple), std::move(head), std::move(cond));
     }
-    auto fun = pos ? AggregateFunction::sump : lit.fun();
-    // Note that this slightly increases the required storage for count
-    // aggregates.
-    if (fun == AggregateFunction::count) {
-        fun = AggregateFunction::sump;
-    }
+    auto fun = ground_fun(lit.fun(), pos);
 
     auto sp_body = ctx.single_pass_body();
     auto elem_priority = ctx.inc_priority();
@@ -171,21 +195,17 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::P
                                                  fun, index, sp_body, sp_elems);
 
     // add accumulation rules for tuples
-    auto add_elem = [&](auto &state) {
-        for (auto &[tuple, head, cond] : elems) {
-            if (node != nullptr && node_lit == nullptr) {
-                node_lit =
-                    &node->add_child(std::make_unique<Ground::ProfileNodeExpression<Input::HdLitAggregate>>(lit));
-            }
-            auto aggr = std::make_unique<Ground::LitHdAggr>(state);
-            auto const &aggr_ref = *aggr;
-            cond.emplace_back(std::move(aggr));
-            ctx.gcomp().add(std::make_unique<Ground::StmHdAggrElem>(state, std::move(head), std::move(tuple),
-                                                                    std::move(cond), aggr_ref, node_lit));
-        }
-    };
-
-    add_elem(state);
+    Ground::ProfileNodeInternal *sub_node = nullptr;
+    if (node != nullptr && !elems.empty()) {
+        sub_node = &node->add_child(std::make_unique<Ground::ProfileNodeExpression<Input::HdLitAggregate>>(lit));
+    }
+    for (auto &[tuple, head, cond] : elems) {
+        auto aggr = std::make_unique<Ground::LitHdAggr>(state);
+        auto const &aggr_ref = *aggr;
+        cond.emplace_back(std::move(aggr));
+        ctx.gcomp().add(std::make_unique<Ground::StmHdAggrElem>(state, std::move(head), std::move(tuple),
+                                                                std::move(cond), aggr_ref, sub_node));
+    }
     ctx.gcomp().add(std::make_unique<Ground::StmHdAggr>(state, std::move(ctx.body()), elem_priority, node));
 }
 
@@ -210,26 +230,8 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
     for (auto const &elem : lit.elems()) {
         auto elem_vars = Ground::VariableSet{};
         // tuple
-        auto tuple = Ground::UTermVec{};
-        if (lit.fun() == AggregateFunction::count) {
-            tuple.reserve(elem.tuple().size() + 1);
-            tuple.emplace_back(std::make_unique<Ground::TermSymbol>(elem.loc(), SymbolStore::num_ref(1)));
-        } else {
-            tuple.reserve(elem.tuple().size());
-        }
-        for (auto const &term : elem.tuple()) {
-            tuple.emplace_back(build_term(ctx.var_map(), term));
-            tuple.back()->vars(elem_vars);
-        }
-        pos = pos && std::visit(
-                         []<class T>(T const &weight) {
-                             if constexpr (Util::matches<T, Input::TermSymbol>) {
-                                 auto sym = weight.value();
-                                 return sym.type() != SymbolType::number || sym.num() >= 0;
-                             }
-                             return false;
-                         },
-                         elem.tuple().front());
+        auto [tuple, elem_pos] = build_tuple(ctx, lit.fun(), elem, elem_vars);
+        pos = pos && elem_pos;
         // condition
         auto cond = Ground::ULitVec{};
         cond.reserve(elem.cond().size());
@@ -243,20 +245,11 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
                           dom = dom && cond.back()->domain();
                       });
         }
-        for (auto const &var : elem_vars) {
-            if (vars_body.contains(var)) {
-                vars_global.emplace(var);
-            }
-        }
+        add_global(elem_vars, vars_body, vars_global);
         has_cond = has_cond || !cond.empty();
         elems.emplace_back(std::move(tuple), std::move(cond));
     }
-    auto fun = pos ? AggregateFunction::sump : lit.fun();
-    // Note that this slightly increases the required storage for count
-    // aggregates.
-    if (fun == AggregateFunction::count) {
-        fun = AggregateFunction::sump;
-    }
+    auto fun = ground_fun(lit.fun(), pos);
 
     // NOTE: the negation of an aggregate with two guards is a disjunction,
     // which cannot be expressed with one literal per guard, so negated
