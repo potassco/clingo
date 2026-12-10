@@ -375,7 +375,7 @@ class MatchBdAggr {
     [[nodiscard]] auto vars() const -> VariableSet;
 
     //! Get the signature of the matcher.
-    [[nodiscard]] auto signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind) const
+    [[nodiscard]] static auto signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind)
         -> VariableVec;
 
     //! Match a span of symbols representing an atom or element with the assignment.
@@ -539,9 +539,10 @@ class StateBdAggrStrat : public State {
     StateBdAggrStrat(std::pmr::monotonic_buffer_resource &mbr, VariableVec global, GuardVec guards,
                      AggregateFunction fun, bool domain)
         : global_{std::move(global)}, guards_{std::move(guards)},
-          atoms_{0, Util::array_hash{global_.size() + guards_.size()},
-                 Util::array_equal_to{global_.size() + guards_.size()}},
-          facts_{fun}, mbr_{&mbr}, fun_{fun}, domain_{domain} {}
+          // NOTE: the global variables include the variables of the guards,
+          // so they determine the guard values in the keys
+          atoms_{0, Util::array_hash{global_.size()}, Util::array_equal_to{global_.size()}}, facts_{fun}, mbr_{&mbr},
+          fun_{fun}, domain_{domain} {}
 
     //! Get the global variables in the aggregate.
     [[nodiscard]] auto global() const -> VariableVec const &;

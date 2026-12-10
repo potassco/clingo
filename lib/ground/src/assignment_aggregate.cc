@@ -262,6 +262,10 @@ void StateAssignAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, 
             return;
         }
         if (auto [cond_id, fact] = elem.get_cond_(ctx); fact) {
+            // NOTE: a tuple is accumulated once, so a condition that becomes a fact
+            // later does not update what was derived from the tuple; this is sound
+            // because the derived information only overapproximates, at worst some
+            // fact is missed or some value is derived that cannot hold
             conds.clear();
         } else {
             add_cond(conds, cond_id);
@@ -284,15 +288,20 @@ auto StateAssignAggr::base() -> BaseAssignAggr & {
 void StateAssignAggr::output([[maybe_unused]] Logger &log, [[maybe_unused]] SymbolStore &store, OutputStm &out) {
     std::vector<std::pair<SymbolSpan, std::span<size_t const>>> elems;
     std::vector<std::pair<Relation, Symbol>> guards;
+    // NOTE: the values of an aggregate are mostly derived together, so its
+    // elements are only gathered when the aggregate changes
+    auto current = invalid_offset;
     for (auto const &[key, uid] : base_.derived()) {
         if (uid != invalid_offset) {
-            auto &atom = base_.atoms().nth(key.first).value();
-            elems.clear();
-            guards.clear();
-            for (auto const &elem_idx : atom.elems()) {
-                auto const &[tuple, conds] = *tuples_.nth(elem_idx);
-                elems.emplace_back(tuple->span(), conds);
+            if (key.first != current) {
+                current = key.first;
+                elems.clear();
+                for (auto const &elem_idx : base_.atoms().nth(current).value().elems()) {
+                    auto const &[tuple, conds] = *tuples_.nth(elem_idx);
+                    elems.emplace_back(tuple->span(), conds);
+                }
             }
+            guards.clear();
             guards.emplace_back(Relation::equal, key.second);
             out.bd_aggr(uid, fun_, elems, guards);
         }
@@ -307,9 +316,7 @@ auto MatchAssignAggr::vars() const -> VariableSet {
     return res;
 }
 
-auto MatchAssignAggr::signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind) const
-    -> VariableVec {
-    static_cast<void>(this);
+auto MatchAssignAggr::signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind) -> VariableVec {
     return {bound.begin(), bound.end()};
 }
 
@@ -317,13 +324,9 @@ auto MatchAssignAggr::match(EvalContext const &ctx, Key key) const -> bool {
     auto &ass = ctx.ass();
     auto const *sym = state().base().atoms().nth(key.first).key();
     for (auto var : state_->global()) {
-        if (auto &opt = ass[var]; opt) {
-            if (*opt != *sym) {
-                return false;
-            }
-        } else {
-            ass[var] = *sym;
-        }
+        // NOTE: the matchers unbind all variables of the literal before matching
+        assert(!ass[var].has_value());
+        ass[var] = *sym;
         sym = std::next(sym);
     }
     return state().term().match(ctx, key.second);

@@ -23,7 +23,34 @@
 
 namespace CppClingo::Ground {
 
-//! @addtogroup ground_assignaggr
+//! @addtogroup ground_sortaggr
+//!
+//! A sort aggregate `(X,Y) = #sort { T : C; ... }` holds for each pair X<Y
+//! of values that are consecutive among the first terms of the tuples T
+//! whose conditions C hold. Like for assignment aggregates, the global
+//! variables are the variables of the elements that also occur in the rest
+//! of the rule body, and an aggregate is grounded once per assignment of
+//! them; in the code, it is called an atom. A pair is possible if no value
+//! of a fact tuple lies between its values, and it is a fact if both values
+//! stem from fact tuples and no other value lies between them.
+//!
+//! Control::build_sort (lib/control/src/statement.cc) decides how a literal
+//! is grounded. It is single-pass if no condition depends positively on the
+//! component of the rule.
+//!
+//! **Single-pass aggregates.** The rule body contains a LitSortAggrStrat.
+//! When the global variables are bound, it grounds the conditions of its
+//! elements (ElemSortAggrStrat) with nested Instantiators, and
+//! StateSortAggrStrat derives the pairs of the current atom
+//! (AtomSortAggrStrat). A pair is defined in the output the first time a
+//! rule instance outputs it.
+//!
+//! **Multi-pass aggregates.** Otherwise, helper statements (StmSortAggrElem)
+//! add the tuples of the elements to a StateSortAggr. After each priority
+//! level, StateSortAggr::propagate accumulates the new values of the
+//! enqueued atoms (AtomSortAggr) and adds the pairs of atoms and new pairs to
+//! the base matched by LitSortAggr. The pairs are output by
+//! StateSortAggr::output with the elements whose values lie between them.
 //! @{
 
 //! Extensible ground representation of multi-pass sort aggregates.
@@ -88,8 +115,6 @@ class BaseSortAggr : public BaseImpl<std::pair<size_t, Symbol>, BaseSortAggr> {
     //! Construct an empty base.
     explicit BaseSortAggr(size_t size) : atoms_{0, Util::array_hash{size}, Util::array_equal_to{size}} {}
 
-    //! Atoms are never facts because further elements can be derived.
-    static auto is_fact([[maybe_unused]] Key sym) -> bool { return false; }
     //! Add an atom to the base.
     //!
     //! This function should be called during propagation if an aggregate can match.
@@ -206,7 +231,7 @@ class MatchSortAggr {
     [[nodiscard]] auto vars() const -> VariableSet;
 
     //! Get the signature of the matcher.
-    [[nodiscard]] auto signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind) const
+    [[nodiscard]] static auto signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind)
         -> VariableVec;
 
     //! Match a span of symbols representing an atom or element with the assignment.

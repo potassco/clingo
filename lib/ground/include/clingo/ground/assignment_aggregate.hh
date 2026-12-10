@@ -24,6 +24,36 @@
 namespace CppClingo::Ground {
 
 //! @addtogroup ground_assignaggr
+//!
+//! An assignment aggregate `X = F { T : C; ... }` is a body aggregate whose
+//! guard has variables that the rest of the rule body does not bind. Instead
+//! of comparing the aggregate value with the guard, all values the aggregate
+//! can take are computed and the guard is matched against each of them. The
+//! global variables are the variables of the elements that also occur in the
+//! rest of the rule body; an aggregate is grounded once per assignment of
+//! them, and in the code, it is called an atom. AtomAssignAggr accumulates
+//! the tuples of an atom and enumerates its possible values, where fact
+//! tuples count for sure and the others might count or not.
+//!
+//! Control::build_bd_lit (lib/control/src/aggregate.cc) decides how a literal
+//! is grounded. It is single-pass if no condition depends positively on the
+//! component of the rule.
+//!
+//! **Single-pass aggregates.** The rule body contains a LitAssignAggrStrat.
+//! When the global variables are bound, it grounds the conditions of its
+//! elements (ElemAssignAggrStrat) with nested Instantiators, and
+//! StateAssignAggrStrat derives the values of the current atom
+//! (AtomAssignAggrStrat). If all conditions are domain, the atom has exactly
+//! one value, which is a fact. Each other value is defined in the output
+//! the first time a rule instance outputs it.
+//!
+//! **Multi-pass aggregates.** Otherwise, like multi-pass body aggregates,
+//! helper statements (StmAssignAggrElem) add the tuples of the elements and
+//! the neutral element of the empty aggregate to a StateAssignAggr. After
+//! each priority level, StateAssignAggr::propagate accumulates the new
+//! tuples of the enqueued atoms and adds the pairs of atoms and new values
+//! to the base matched by LitAssignAggr. The atoms are output by
+//! StateAssignAggr::output as body aggregates with an equality guard.
 //! @{
 
 //! Extensible ground representation of assignment aggregates.
@@ -80,8 +110,6 @@ class BaseAssignAggr : public BaseImpl<std::pair<size_t, Symbol>, BaseAssignAggr
     //! Construct an empty base.
     explicit BaseAssignAggr(size_t size) : atoms_{0, Util::array_hash{size}, Util::array_equal_to{size}} {}
 
-    //! Atoms are never facts because further elements can be derived.
-    static auto is_fact([[maybe_unused]] Key sym) -> bool { return false; }
     //! Add an atom to the base.
     //!
     //! This function should be called during propagation if an aggregate can match.
@@ -226,7 +254,7 @@ class MatchAssignAggr {
     [[nodiscard]] auto vars() const -> VariableSet;
 
     //! Get the signature of the matcher.
-    [[nodiscard]] auto signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind) const
+    [[nodiscard]] static auto signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind)
         -> VariableVec;
 
     //! Match a span of symbols representing an atom or element with the assignment.

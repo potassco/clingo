@@ -501,6 +501,10 @@ void StateBdAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmB
             return;
         }
         if (auto [cond_id, fact] = elem.get_cond_(ctx); fact) {
+            // NOTE: a tuple is accumulated once, so a condition that becomes a fact
+            // later does not update what was derived from the tuple; this is sound
+            // because the derived information only overapproximates, at worst some
+            // fact is missed or some value is derived that cannot hold
             conds.clear();
         } else {
             add_cond(conds, cond_id);
@@ -523,7 +527,7 @@ auto StateBdAggr::base() -> BaseBdAggr & {
 void StateBdAggr::output([[maybe_unused]] Logger &log, [[maybe_unused]] SymbolStore &store, OutputStm &out) {
     std::vector<std::pair<SymbolSpan, std::span<size_t const>>> elems;
     std::vector<std::pair<Relation, Symbol>> guards;
-    for (auto const &[tuple, atom] : base_.atoms()) {
+    for (auto const &[key, atom] : base_.atoms()) {
         if (auto uid = atom.uid(); uid) {
             elems.clear();
             guards.clear();
@@ -532,7 +536,7 @@ void StateBdAggr::output([[maybe_unused]] Logger &log, [[maybe_unused]] SymbolSt
                 elems.emplace_back(tuple->span(), conds);
             }
             // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-            auto const *it = tuple + global_.size();
+            auto const *it = key + global_.size();
             for (auto &guard : guards_) {
                 guards.emplace_back(guard.first, *it);
                 it = std::next(it);
@@ -548,20 +552,15 @@ auto MatchBdAggr::vars() const -> VariableSet {
     return VariableSet{state_->global().begin(), state_->global().end()};
 }
 
-auto MatchBdAggr::signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind) const -> VariableVec {
-    static_cast<void>(this);
+auto MatchBdAggr::signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind) -> VariableVec {
     return {bound.begin(), bound.end()};
 }
 
 auto MatchBdAggr::match(EvalContext const &ctx, Symbol const *sym) const -> bool {
     for (auto var : state_->global()) {
-        if (auto &opt = ctx.ass()[var]; opt) {
-            if (*opt != *sym) {
-                return false;
-            }
-        } else {
-            ctx.ass()[var] = *sym;
-        }
+        // NOTE: the matchers unbind all variables of the literal before matching
+        assert(!ctx.ass()[var].has_value());
+        ctx.ass()[var] = *sym;
         sym = std::next(sym);
     }
     return true;
@@ -664,22 +663,16 @@ auto LitBdAggr::do_output([[maybe_unused]] EvalContext const &ctx, OutputLit &ou
         return false;
     }
     auto it = StateBdAggr::AtomMap::iterator{};
-    if (sign_ != Sign::once) {
-        if (offset_ != invalid_offset) {
-            // the atom was used for matching
-            it = state().base().nth(offset_);
-            if (it.value().state() == AtomBdAggrState::fact) {
-                return false;
-            }
-        } else {
-            // the atom could not be used for matching
-            assert(symbol_ != nullptr && sign_ == Sign::twice);
-            // ensure presence of atom for output
-            it = state().insert_atom(symbol_);
+    if (sign_ == Sign::none) {
+        // the atom was used for matching
+        it = state().base().nth(offset_);
+        if (it.value().state() == AtomBdAggrState::fact) {
+            return false;
         }
     } else {
+        // negated atoms are evaluated, so their presence has to be ensured
+        // for output
         assert(symbol_ != nullptr);
-        // ensure presence of atom for output
         it = state().insert_atom(symbol_);
     }
     auto &state = it.value();
@@ -820,7 +813,8 @@ auto StateBdAggrStrat::add_elem(EvalContext const &ctx, ElemBdAggrStrat &elem) -
     if (!ins && conds.empty()) {
         return true;
     }
-    if (!output_lits(ctx, elem.cond_, ctx.out().cond())) {
+    // NOTE: the conditions of domain aggregates are facts
+    if (!domain_ && !output_lits(ctx, elem.cond_, ctx.out().cond())) {
         add_cond(conds, ctx.out().cond_id());
         return true;
     }

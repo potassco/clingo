@@ -189,6 +189,10 @@ void StateSortAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, St
         return;
     }
     if (auto [cond_id, fact] = elem.get_cond_(ctx); fact) {
+        // NOTE: a tuple is accumulated once, so a condition that becomes a fact
+        // later does not update what was derived from the tuple; this is sound
+        // because the derived information only overapproximates, at worst some
+        // fact is missed or some value is derived that cannot hold
         conds.clear();
     } else {
         add_cond(conds, cond_id);
@@ -209,20 +213,26 @@ auto StateSortAggr::base() -> BaseSortAggr & {
 
 void StateSortAggr::output([[maybe_unused]] Logger &log, [[maybe_unused]] SymbolStore &store, OutputStm &out) {
     std::vector<std::pair<Symbol, std::span<size_t const>>> elems;
+    // NOTE: the pairs of an aggregate are mostly derived together, so its
+    // elements are only gathered and sorted when the aggregate changes; each
+    // pair then outputs the elements between its values
+    auto current = invalid_offset;
+    auto value = [](auto const &elem) { return elem.first; };
     for (auto const &[key, uid] : base_.derived()) {
         if (uid != invalid_offset) {
-            auto args = key.second.args();
-            auto a = args[0];
-            auto b = args[1];
-            auto &atom = base_.atoms().nth(key.first).value();
-            elems.clear();
-            for (auto const &elem_idx : atom.elems()) {
-                auto const &[tuple, conds] = *tuples_.nth(elem_idx);
-                if (tuple.second >= a && tuple.second <= b) {
+            if (key.first != current) {
+                current = key.first;
+                elems.clear();
+                for (auto const &elem_idx : base_.atoms().nth(current).value().elems()) {
+                    auto const &[tuple, conds] = *tuples_.nth(elem_idx);
                     elems.emplace_back(tuple.second, conds);
                 }
+                std::ranges::sort(elems, std::less{}, value);
             }
-            out.bd_sort(uid, elems, key.second);
+            auto args = key.second.args();
+            auto ib = std::ranges::lower_bound(elems, args[0], std::less{}, value);
+            auto ie = std::ranges::upper_bound(ib, elems.end(), args[1], std::less{}, value);
+            out.bd_sort(uid, std::span{ib, ie}, key.second);
         }
     }
 }
@@ -235,8 +245,7 @@ auto MatchSortAggr::vars() const -> VariableSet {
     return res;
 }
 
-auto MatchSortAggr::signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind) const -> VariableVec {
-    static_cast<void>(this);
+auto MatchSortAggr::signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind) -> VariableVec {
     return {bound.begin(), bound.end()};
 }
 
@@ -244,13 +253,9 @@ auto MatchSortAggr::match(EvalContext const &ctx, Key key) const -> bool {
     auto &ass = ctx.ass();
     auto const *sym = state().base().atoms().nth(key.first).key();
     for (auto var : state_->global()) {
-        if (auto &opt = ass[var]; opt) {
-            if (*opt != *sym) {
-                return false;
-            }
-        } else {
-            ass[var] = *sym;
-        }
+        // NOTE: the matchers unbind all variables of the literal before matching
+        assert(!ass[var].has_value());
+        ass[var] = *sym;
         sym = std::next(sym);
     }
     return state().term().match(ctx, key.second);

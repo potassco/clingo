@@ -335,6 +335,8 @@ class StateCondLit : public State {
           elems_{0, CondLitElemHash{local_.size() + 1}, Util::array_equal_to{local_.size() + 1}}, base_empty_{atoms_},
           base_premise_{elems_}, base_lit_{atoms_}, index_{index}, has_conclusion_{has_conclusion},
           sp_premise_{sp_premise}, domain_{domain} {
+        // NOTE: the premise or the conclusion is multi-pass
+        assert(index_ != stratified_index);
         temp_syms_.reserve(std::max(global_.size(), local_.size() + 1));
     }
 

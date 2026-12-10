@@ -525,6 +525,11 @@
 //! @{
 //! @}
 
+//! @defgroup ground_sortaggr Sort Aggregates
+//! Data structures and functions to ground sort aggregates.
+//! @{
+//! @}
+
 //! @defgroup ground_theory Theory Atoms
 //! Data structures and functions to ground theory atoms.
 //! @{

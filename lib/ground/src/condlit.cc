@@ -304,7 +304,8 @@ auto StateCondLitStrat::atom(size_t index) const -> AtomCondLitStrat const & {
 auto StateCondLitStrat::add_premise(EvalContext const &ctx, std::span<ULit const> premise) -> bool {
     auto &atom = atoms_.nth(current_).value();
     assert(!atom.is_false());
-    if (output_lits(ctx, premise, ctx.out().cond())) {
+    // NOTE: the premises of domain literals are facts
+    if (domain_ || output_lits(ctx, premise, ctx.out().cond())) {
         atom.set_false();
         return false;
     }
@@ -762,7 +763,7 @@ void StmCondLit::do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_unuse
             }
 
             // conditional literals without blocked elements can be propagated right away
-            if (state_->propagate() && state_->index() != stratified_index) {
+            if (state_->propagate()) {
                 queue.propagate(state_->index());
             }
             break;
@@ -770,7 +771,7 @@ void StmCondLit::do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_unuse
         case StmCondLitType::conclusion: {
             // NOTE: the base of conditional literals only grows in
             // StateCondLit::propagate, which signals its own updates
-            if (state_->propagate() && state_->index() != stratified_index) {
+            if (state_->propagate()) {
                 queue.propagate(state_->index());
             }
             break;
