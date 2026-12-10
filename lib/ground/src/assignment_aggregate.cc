@@ -165,35 +165,27 @@ auto BaseAssignAggr::derived() -> AtomSet & {
 
 // NOLINTBEGIN
 
-class AtomKeyAssignAggr {
-  private:
-    struct priv_tag {};
-
-  public:
-    AtomKeyAssignAggr([[maybe_unused]] priv_tag tag, Assignment &ass, VariableVec const &global) {
-        auto *it = syms_;
-        for (auto const &var : global) {
-            *it++ = ass[var].value();
-        }
+AtomKeyAssignAggr::AtomKeyAssignAggr([[maybe_unused]] priv_tag tag, Assignment const &ass, VariableVec const &global) {
+    auto *it = syms_;
+    for (auto const &var : global) {
+        *it++ = ass[var].value();
     }
+}
 
-    static void construct(auto &mbr, Assignment &ass, VariableVec const &global, AtomKeyAssignAggr *&target) {
-        auto n = global.size() * sizeof(Symbol);
-        if (target == nullptr) {
-            target = static_cast<AtomKeyAssignAggr *>(mbr.allocate(n, alignof(AtomKeyAssignAggr)));
-        } else {
-            std::destroy_at(target);
-        }
-        std::construct_at(target, priv_tag{}, ass, global);
+void AtomKeyAssignAggr::construct(std::pmr::monotonic_buffer_resource &mbr, Assignment const &ass,
+                                  VariableVec const &global, AtomKeyAssignAggr *&target) {
+    auto n = global.size() * sizeof(Symbol);
+    if (target == nullptr) {
+        target = static_cast<AtomKeyAssignAggr *>(mbr.allocate(n, alignof(AtomKeyAssignAggr)));
+    } else {
+        std::destroy_at(target);
     }
+    std::construct_at(target, priv_tag{}, ass, global);
+}
 
-    auto syms() -> Symbol const * { return syms_; }
-
-  private:
-    CLINGO_IGNORE_ZERO_SIZED_ARRAY_B
-    Symbol syms_[0];
-    CLINGO_IGNORE_ZERO_SIZED_ARRAY_E
-};
+auto AtomKeyAssignAggr::syms() const -> Symbol const * {
+    return syms_;
+}
 
 // NOLINTEND
 

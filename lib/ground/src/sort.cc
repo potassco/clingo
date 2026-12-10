@@ -6,24 +6,10 @@ namespace CppClingo::Ground {
 
 // definition of AtomSortAggr
 
-auto AtomSortAggr::is_fact(Symbol sym) const -> bool {
-    if (fact_) {
-        return true;
-    }
-    assert(sym.type() == SymbolType::tuple);
-    auto args = sym.args();
-    assert(args.size() == 2);
-    auto a = values_.find(args[0]);
-    auto b = values_.find(args[1]);
-    return std::all_of(a, std::next(b), [](auto &&key) { return key.second.fact; });
-}
-
 void AtomSortAggr::accumulate(Symbol sym, bool fact) {
-    auto [it, ins] = values_.try_emplace(sym, ValueState{fact, false});
-    if (!ins) {
-        it->second.fact = it->second.fact || fact;
-    }
-    fact_ = fact_ && fact;
+    // NOTE: each element is accumulated once
+    [[maybe_unused]] auto ins = values_.try_emplace(sym, ValueState{fact, false}).second;
+    assert(ins);
     dirty_ = true;
 }
 
@@ -88,10 +74,6 @@ auto AtomSortAggr::todo_elems() -> std::span<size_t const> {
 
 // definition of BaseSortAggr
 
-auto BaseSortAggr::is_fact(Key sym) const -> bool {
-    return single_pass_elems_ && atoms_.nth(sym.first).value().is_fact(sym.second);
-}
-
 auto BaseSortAggr::add(size_t idx, Symbol val) -> bool {
     return derived_.emplace(Key{idx, val}, invalid_offset).second;
 }
@@ -120,49 +102,20 @@ auto BaseSortAggr::derived() -> AtomSet & {
     return derived_;
 }
 
-auto BaseSortAggr::domain_elems() const -> bool {
-    return domain_elems_;
-}
-
-auto BaseSortAggr::single_pass_elems() const -> bool {
-    return single_pass_elems_;
-}
-
 // definition of StateSortAggr
 
-// NOLINTBEGIN
+namespace {
 
-class StateSortAggr::AtomKey {
-  private:
-    struct priv_tag {};
-
-  public:
-    AtomKey([[maybe_unused]] priv_tag tag, Assignment &ass, VariableVec const &global) {
-        auto *it = syms_;
-        for (auto const &var : global) {
-            *it++ = ass[var].value();
-        }
+//! Print a non-ground representation of a sort aggregate.
+void print_sort(std::ostream &out, VariableVec const &global, Term const &term, size_t index) {
+    out << "#sort(" << Util::p_range(global, [](std::ostream &out, auto var) { out << "X_" << var; }) << ")";
+    if (index != stratified_index) {
+        out << "[" << index << "]";
     }
+    out << " = " << term;
+}
 
-    static void construct(auto &mbr, Assignment &ass, VariableVec const &global, AtomKey *&target) {
-        auto n = global.size() * sizeof(Symbol);
-        if (target == nullptr) {
-            target = static_cast<AtomKey *>(mbr.allocate(n, alignof(AtomKey)));
-        } else {
-            std::destroy_at(target);
-        }
-        std::construct_at(target, priv_tag{}, ass, global);
-    }
-
-    auto syms() -> Symbol const * { return syms_; }
-
-  private:
-    CLINGO_IGNORE_ZERO_SIZED_ARRAY_B
-    Symbol syms_[0];
-    CLINGO_IGNORE_ZERO_SIZED_ARRAY_E
-};
-
-// NOLINTEND
+} // namespace
 
 auto StateSortAggr::global() const -> VariableVec const & {
     return global_;
@@ -170,14 +123,6 @@ auto StateSortAggr::global() const -> VariableVec const & {
 
 auto StateSortAggr::term() const -> Term const & {
     return *term_;
-}
-
-auto StateSortAggr::domain_elems() const -> bool {
-    return base_.domain_elems();
-}
-
-auto StateSortAggr::single_pass_elems() const -> bool {
-    return base_.single_pass_elems();
 }
 
 auto StateSortAggr::index() const -> size_t {
@@ -196,7 +141,7 @@ auto StateSortAggr::propagate(SymbolStore &store) -> bool {
         }
 
         for (auto const &val : state.todo_values(store)) {
-            res = base().add(atom_idx, val) || res;
+            res = base_.add(atom_idx, val) || res;
         }
         state.dequeue();
     }
@@ -211,7 +156,7 @@ void StateSortAggr::enqueue_(AtomMap::iterator it) {
 }
 
 auto StateSortAggr::insert_atom(EvalContext const &ctx) -> std::pair<AtomMap::iterator, bool> {
-    AtomKey::construct(*mbr_, ctx.ass(), global_, atom_key_);
+    AtomKeyAssignAggr::construct(*mbr_, ctx.ass(), global_, atom_key_);
     auto [it, ins] = base_.atoms().try_emplace(atom_key_->syms());
     if (ins) {
         atom_key_ = nullptr;
@@ -241,12 +186,15 @@ void StateSortAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, St
         enqueue_(it);
     }
 
-    auto [cond_id, fact] = elem.get_cond_(ctx);
-    // we use an empty vector to indicate that one of the conditions is fact
-    if (fact) {
-        kt.value().clear();
-    } else if (kns || !kt.value().empty()) {
-        kt.value().emplace_back(cond_id);
+    // NOTE: an empty vector indicates that one of the conditions is a fact
+    auto &conds = kt.value();
+    if (!kns && conds.empty()) {
+        return;
+    }
+    if (auto [cond_id, fact] = elem.get_cond_(ctx); fact) {
+        conds.clear();
+    } else {
+        add_cond(conds, cond_id);
     }
 }
 
@@ -254,12 +202,8 @@ auto StateSortAggr::atom_index(AtomMap::iterator it) -> size_t {
     return it - base_.atoms().begin();
 }
 
-void StateSortAggr::print(std::ostream &out, bool print_index) {
-    out << "#sort" << "(" << Util::p_range(global_, [](std::ostream &out, auto var) { out << "X_" << var; }) << ")";
-    if (print_index && index_ != stratified_index) {
-        out << "[" << index_ << "]";
-    }
-    out << " = " << *term_;
+void StateSortAggr::print(std::ostream &out, bool print_index) const {
+    print_sort(out, global_, *term_, print_index ? index_ : stratified_index);
 }
 
 auto StateSortAggr::base() -> BaseSortAggr & {
@@ -350,16 +294,16 @@ auto MatchSortAggr::state() const -> StateSortAggr & {
 void LitSortAggr::do_vars(VariableSet &vars, VarSelectMode mode) const {
     if (mode != VarSelectMode::depend) {
         vars.insert(state().global().begin(), state().global().end());
-        state().term().vars(vars);
+        state().term().vars(vars, mode == VarSelectMode::provide);
     }
 }
 
 auto LitSortAggr::do_domain() const -> bool {
-    return state().domain_elems() && state().single_pass_elems();
+    return false;
 }
 
 auto LitSortAggr::do_single_pass() const -> bool {
-    return state().index() == stratified_index || state().single_pass_elems();
+    return false;
 }
 
 auto LitSortAggr::do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type, std::vector<bool> const &bound)
@@ -367,7 +311,7 @@ auto LitSortAggr::do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherTy
     offset_ = invalid_offset;
     auto &match = static_cast<MatchSortAggr &>(*this);
     auto index = std::optional<size_t>{};
-    if (state().index() != stratified_index && type == MatcherType::new_atoms) {
+    if (type == MatcherType::new_atoms) {
         index = state().index();
     }
     return {make_atom_matcher(mbr, bound, state().base(), match, type, offset_), index};
@@ -390,18 +334,8 @@ void LitSortAggr::do_print(std::ostream &out) const {
 }
 
 auto LitSortAggr::do_output([[maybe_unused]] EvalContext const &ctx, OutputLit &out) const -> bool {
-    if (domain()) {
-        return false;
-    }
-    auto &base = state().base();
-    auto it = base.nth(offset_);
-    auto jt = base.atoms().nth(it.key().first);
-    auto const &aggr = jt.value();
-    auto sym = it.key().second;
-    if (state().single_pass_elems() && aggr.is_fact(sym)) {
-        return false;
-    }
-    auto &state_elem = it.value();
+    // NOTE: further elements might be derived, so aggregates are never facts
+    auto &state_elem = state().base().nth(offset_).value();
     state_elem = out.delayed(Sign::none, state_elem != invalid_offset ? std::make_optional(state_elem) : std::nullopt);
     return true;
 }
@@ -411,15 +345,16 @@ auto LitSortAggr::do_copy() const -> ULit {
 }
 
 auto LitSortAggr::do_hash() const -> size_t {
-    // NOLINTNEXTLINE
-    return Util::value_hash(reinterpret_cast<uintptr_t>(this));
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    return Util::value_hash(reinterpret_cast<uintptr_t>(&state()));
 }
 
 auto LitSortAggr::do_equal_to(Lit const &other) const -> bool {
-    return this == &other;
+    auto const *x = dynamic_cast<LitSortAggr const *>(&other);
+    return x != nullptr && &state() == &x->state();
 }
 
-// definition of LitSortAggr
+// definition of StmSortAggrElem
 
 auto StmSortAggrElem::do_body() const -> ULitVec const & {
     return body_;
@@ -461,7 +396,7 @@ void StmSortAggrElem::do_propagate(SymbolStore &store, [[maybe_unused]] OutputSt
     // been processed. Thus, all element aggregation rules have been
     // processed. Here, aggregates that can match are added to the base and
     // are enqueued.
-    if (state_->propagate(store) && state_->index() != stratified_index) {
+    if (state_->propagate(store)) {
         queue.propagate(state_->index());
     }
 }
@@ -471,18 +406,187 @@ auto StmSortAggrElem::do_priority() const -> size_t {
 }
 
 void StmSortAggrElem::do_print_head(std::ostream &out) const {
-    auto p_var = [](std::ostream &out, auto const &x) { out << "X_" << x; };
-    auto p_term = [](std::ostream &out, auto const &x) { out << *x; };
-    out << "#elem(g(" << Util::p_range(state_->global(), p_var) << "),t(" << Util::p_range(tuple_, p_term) << "))";
+    print_elem_head(out, state_->global(), tuple_);
 }
 
 void StmSortAggrElem::do_print(std::ostream &out) const {
     out << priority_ << ": ";
     print_head(out);
-    if (state_->index() != stratified_index) {
-        out << "[" << state_->index() << "]";
-    }
+    out << "[" << state_->index() << "]";
     out << " <- " << Util::p_range(body_, ", ", [](std::ostream &out, auto const &lit) { out << *lit; }) << ".";
+}
+
+// definition of AtomSortAggrStrat
+
+void AtomSortAggrStrat::derive(std::vector<Pair> pairs, std::vector<Elem> elems) {
+    pairs_ = std::move(pairs);
+    open_ = std::ranges::count_if(pairs_, [](auto const &pair) { return !pair.fact; });
+    if (open_ > 0) {
+        elems_ = std::move(elems);
+    }
+}
+
+auto AtomSortAggrStrat::pairs() const -> std::span<Pair const> {
+    return pairs_;
+}
+
+auto AtomSortAggrStrat::elems(Pair const &pair) const -> std::span<Elem const> {
+    return std::span{elems_}.subspan(pair.first, pair.last - pair.first + 1);
+}
+
+void AtomSortAggrStrat::define(size_t index, size_t uid) {
+    assert(pairs_[index].uid == invalid_offset && !pairs_[index].fact);
+    pairs_[index].uid = uid;
+    if (--open_ == 0) {
+        elems_ = {};
+    }
+}
+
+// definition of StateSortAggrStrat
+
+auto StateSortAggrStrat::global() const -> VariableVec const & {
+    return global_;
+}
+
+auto StateSortAggrStrat::term() const -> Term const & {
+    return *term_;
+}
+
+auto StateSortAggrStrat::domain() const -> bool {
+    return domain_;
+}
+
+auto StateSortAggrStrat::add(EvalContext const &ctx) -> bool {
+    AtomKeyAssignAggr::construct(*mbr_, ctx.ass(), global_, atom_key_);
+    auto [it, ins] = atoms_.try_emplace(atom_key_->syms());
+    if (ins) {
+        atom_key_ = nullptr;
+    }
+    current_ = it - atoms_.begin();
+    return ins;
+}
+
+auto StateSortAggrStrat::current() const -> size_t {
+    return current_;
+}
+
+auto StateSortAggrStrat::atom(size_t index) const -> AtomSortAggrStrat const & {
+    return atoms_.nth(index)->second;
+}
+
+void StateSortAggrStrat::add_elem(EvalContext const &ctx, ElemSortAggrStrat &elem) {
+    // NOTE: elements are identified by their first term; the remaining terms
+    // only have to be defined
+    auto jt = elem.tuple_.begin();
+    auto je = elem.tuple_.end();
+    if (jt == je) {
+        return;
+    }
+    auto sym = (*jt)->eval(ctx);
+    if (!sym) {
+        return;
+    }
+    for (++jt; jt != je; ++jt) {
+        if (!(*jt)->eval(ctx)) {
+            return;
+        }
+    }
+    auto [it, ins] = elems_.try_emplace(*sym);
+    auto &conds = it.value();
+    // NOTE: an empty vector indicates that one of the conditions is a fact
+    if (domain_ || (!ins && conds.empty())) {
+        return;
+    }
+    if (!output_lits(ctx, elem.cond_, ctx.out().cond())) {
+        add_cond(conds, ctx.out().cond_id());
+        return;
+    }
+    conds.clear();
+}
+
+void StateSortAggrStrat::derive(SymbolStore &store) {
+    auto elems = std::vector<AtomSortAggrStrat::Elem>{};
+    elems.reserve(elems_.size());
+    for (auto it = elems_.begin(), ie = elems_.end(); it != ie; ++it) {
+        elems.emplace_back(it.key(), std::move(it.value()));
+    }
+    std::ranges::sort(elems, std::less{}, [](auto const &elem) { return elem.first; });
+    // NOTE: two values can be consecutive if no fact lies between them; they
+    // are consecutive facts if both are facts and no value lies between them;
+    // pairs are generated in sorted order
+    auto pairs = std::vector<AtomSortAggrStrat::Pair>{};
+    for (size_t i = 0, n = elems.size(); i < n; ++i) {
+        auto fact_i = elems[i].second.empty();
+        for (size_t j = i + 1; j < n; ++j) {
+            auto fact_j = elems[j].second.empty();
+            pairs.push_back(
+                {store.tup_ref(std::array{elems[i].first, elems[j].first}), i, j, fact_i && fact_j && j == i + 1});
+            if (fact_j) {
+                break;
+            }
+        }
+    }
+    // NOTE: binary tuples are ordered by their arguments
+    assert(std::ranges::is_sorted(pairs, std::less{}, &AtomSortAggrStrat::Pair::sym));
+    atoms_.nth(current_).value().derive(std::move(pairs), std::move(elems));
+    elems_.clear();
+}
+
+auto StateSortAggrStrat::output_lit(EvalContext const &ctx, size_t index, size_t pair, OutputLit &out) -> bool {
+    auto &atom = atoms_.nth(index).value();
+    auto const &elem = atom.pairs()[pair];
+    if (elem.fact) {
+        return false;
+    }
+    if (elem.uid != invalid_offset) {
+        std::ignore = out.delayed(Sign::none, elem.uid);
+        return true;
+    }
+    auto uid = out.delayed(Sign::none, std::nullopt);
+    out_elems_.clear();
+    for (auto const &[sym, conds] : atom.elems(elem)) {
+        out_elems_.emplace_back(sym, conds);
+    }
+    ctx.out().bd_sort(uid, out_elems_, elem.sym);
+    atom.define(pair, uid);
+    return true;
+}
+
+void StateSortAggrStrat::print(std::ostream &out) const {
+    print_sort(out, global_, *term_, stratified_index);
+}
+
+void StateSortAggrStrat::output([[maybe_unused]] Logger &log, [[maybe_unused]] SymbolStore &store,
+                                [[maybe_unused]] OutputStm &out) {
+}
+
+// definition of ElemSortAggrStrat
+
+auto ElemSortAggrStrat::cond() const -> ULitVec const & {
+    return cond_;
+}
+
+auto ElemSortAggrStrat::important() const -> VariableSet {
+    // NOTE: the global variables are outer ones and the linearizer adds the
+    // variables of the literals whose output depends on them
+    auto res = VariableSet{};
+    for (auto const &term : tuple_) {
+        term->vars(res);
+    }
+    return res;
+}
+
+auto ElemSortAggrStrat::do_report(EvalContext const &ctx) -> bool {
+    state_->add_elem(ctx, *this);
+    return true;
+}
+
+auto ElemSortAggrStrat::do_priority() const -> size_t {
+    return 0;
+}
+
+void ElemSortAggrStrat::do_print_head(std::ostream &out) const {
+    print_elem_head(out, state_->global(), tuple_);
 }
 
 // definition of LitSortAggrStrat
@@ -491,123 +595,150 @@ namespace {
 
 class MatcherSortAggrStrat : public Matcher {
   public:
-    MatcherSortAggrStrat(StateSortAggr &state, std::vector<Instantiator> insts, UMatcher matcher)
-        : state_{&state}, insts_{std::move(insts)}, matcher_{std::move(matcher)} {}
+    MatcherSortAggrStrat(StateSortAggrStrat &state, std::vector<Instantiator> insts, VariableVec free, size_t &offset,
+                         size_t &pair)
+        : state_{&state}, insts_{std::move(insts)}, free_{std::move(free)}, offset_{&offset}, pair_{&pair} {}
 
   private:
     void do_init(InstantiationContext const &ctx, size_t gen) override {
         for (auto &inst : insts_) {
             inst.init(ctx, gen);
         }
-        matcher_->init(ctx, gen);
     }
     void do_match(EvalContext const &ctx) override {
-        auto [it, ins] = state_->insert_atom(ctx);
-        if (ins) {
-            // ground elems
+        if (state_->add(ctx)) {
             CLINGO_REPORT(ctx.log(), trace) << "<<< begin nested instantiation";
             for (auto &inst : insts_) {
                 inst.bind(ctx.ass(), state_->global());
                 std::ignore = inst.instantiate(ctx.log(), ctx.store(), ctx.out(), nullptr);
             }
             CLINGO_REPORT(ctx.log(), trace) << ">>> end nested instantiation";
-            // propagate aggregate
-            std::ignore = state_->propagate(ctx.store());
-            // ensure that base comprises all atoms
-            state_->base().update(0);
+            state_->derive(ctx.store());
         }
-        matcher_->match(ctx);
+        *offset_ = state_->current();
+        auto pairs = state_->atom(*offset_).pairs();
+        index_ = 0;
+        end_ = pairs.size();
+        // NOTE: if the assigned term is bound, the pair is looked up
+        if (free_.empty()) {
+            auto sym = state_->term().eval(ctx);
+            if (!sym) {
+                end_ = 0;
+                return;
+            }
+            auto [ib, ie] = std::ranges::equal_range(pairs, *sym, std::less{}, &AtomSortAggrStrat::Pair::sym);
+            index_ = ib - pairs.begin();
+            end_ = ie - pairs.begin();
+        }
     }
-    [[nodiscard]] auto do_next(EvalContext const &ctx) -> bool override { return matcher_->next(ctx); }
-    void do_print(std::ostream &out) const override { matcher_->print(out); }
-    [[nodiscard]] auto do_type() const -> MatcherType override { return matcher_->type(); }
+    [[nodiscard]] auto do_next(EvalContext const &ctx) -> bool override {
+        // NOTE: if parts of the assigned term are bound, matching compares
+        // them
+        auto pairs = state_->atom(*offset_).pairs();
+        while (index_ < end_) {
+            for (auto const &var : free_) {
+                ctx.ass()[var] = std::nullopt;
+            }
+            auto index = index_++;
+            if (state_->term().match(ctx, pairs[index].sym)) {
+                *pair_ = index;
+                return true;
+            }
+        }
+        return false;
+    }
+    void do_print(std::ostream &out) const override { state_->print(out); }
 
-    StateSortAggr *state_;
+    StateSortAggrStrat *state_;
     InstantiatorVec insts_;
-    UMatcher matcher_;
+    VariableVec free_;
+    size_t *offset_;
+    size_t *pair_;
+    size_t index_ = 0;
+    size_t end_ = 0;
 };
 
 } // namespace
 
 void LitSortAggrStrat::do_vars(VariableSet &vars, VarSelectMode mode) const {
-    if (mode != VarSelectMode::provide) {
-        vars.insert(state().global().begin(), state().global().end());
-    }
-    if (mode != VarSelectMode::depend) {
-        state().term().vars(vars);
+    switch (mode) {
+        case VarSelectMode::all: {
+            vars.insert(state_->global().begin(), state_->global().end());
+            state_->term().vars(vars);
+            break;
+        }
+        case VarSelectMode::provide: {
+            state_->term().vars(vars, true);
+            break;
+        }
+        case VarSelectMode::depend: {
+            vars.insert(state_->global().begin(), state_->global().end());
+            break;
+        }
     }
 }
 
 auto LitSortAggrStrat::do_domain() const -> bool {
-    assert(state().single_pass_elems());
-    return state().domain_elems();
+    return state_->domain();
 }
 
 auto LitSortAggrStrat::do_single_pass() const -> bool {
-    assert(state().single_pass_elems());
     return true;
 }
 
-auto LitSortAggrStrat::do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type,
+auto LitSortAggrStrat::do_matcher(std::pmr::monotonic_buffer_resource &mbr, [[maybe_unused]] MatcherType type,
                                   std::vector<bool> const &bound) -> std::pair<UMatcher, std::optional<size_t>> {
     offset_ = invalid_offset;
+    pair_ = invalid_offset;
     auto lin = Linearizer{mbr, EstimateFunction::average, EstimateSelector::pred, AssignmentHeuristic{}};
     auto queue = Queue{};
     lin.start(queue);
     for (auto &elem : elems_) {
-        lin.prepare(elem, elem.body(), elem.important(), state().global());
+        lin.prepare(elem, elem.cond(), elem.important(), state_->global());
     }
-    auto &match = static_cast<MatchSortAggr &>(*this);
-    return {std::make_unique<MatcherSortAggrStrat>(state(), queue.release(),
-                                                   make_atom_matcher(mbr, bound, state().base(), match, type, offset_)),
+    auto free = VariableSet{};
+    state_->term().vars(free, true);
+    erase_if(free, [&bound](auto const &var) { return bound[var]; });
+    return {std::make_unique<MatcherSortAggrStrat>(*state_, queue.release(), free.release(), offset_, pair_),
             std::nullopt};
 }
 
-auto LitSortAggrStrat::do_score([[maybe_unused]] std::vector<bool> const &bound, [[maybe_unused]] double estimate) const
-    -> double {
-    // Note: at the time of score computation the aggregate is still empty.
-    // Since we decided to split earlier, matching them should always be
-    // better than using their body prefix.
-    return domain() ? 0 : std::numeric_limits<double>::max();
-}
-
-void LitSortAggrStrat::do_print(std::ostream &out) const {
-    state().print(out, true);
-}
-
-auto LitSortAggrStrat::do_output([[maybe_unused]] EvalContext const &ctx, OutputLit &out) const -> bool {
-    assert(state().single_pass_elems());
-    if (domain()) {
-        return false;
-    }
-    auto &base = state().base();
-    auto it = base.nth(offset_);
-    auto jt = base.atoms().nth(it.key().first);
-    auto const &state_aggr = jt.value();
-    auto sym = it.key().second;
-    if (state_aggr.is_fact(sym)) {
-        return false;
-    }
-    auto &state_elem = it.value();
-    state_elem = out.delayed(Sign::none, state_elem != invalid_offset ? std::make_optional(state_elem) : std::nullopt);
-    return true;
-}
-
-auto LitSortAggrStrat::do_copy() const -> ULit {
-    return std::make_unique<LitSortAggrStrat>(state(), elems_);
+auto LitSortAggrStrat::do_score(std::vector<bool> const &bound, [[maybe_unused]] double estimate) const -> double {
+    // NOTE: the nested instantiation runs once per assignment of the global
+    // variables, so binding the assigned term is cheap; as a check, the
+    // literal is placed after all literals binding variables like other
+    // nested instantiations
+    auto vars = VariableSet{};
+    state_->term().vars(vars);
+    return std::ranges::all_of(vars, [&bound](auto var) { return bound[var]; }) ? std::numeric_limits<double>::max()
+                                                                                : 0;
 }
 
 auto LitSortAggrStrat::do_domain_size([[maybe_unused]] EstimateSelector sel) const -> std::optional<double> {
     return std::nullopt;
 }
 
+void LitSortAggrStrat::do_print(std::ostream &out) const {
+    state_->print(out);
+}
+
+auto LitSortAggrStrat::do_output(EvalContext const &ctx, OutputLit &out) const -> bool {
+    assert(offset_ != invalid_offset && pair_ != invalid_offset);
+    return state_->output_lit(ctx, offset_, pair_, out);
+}
+
+auto LitSortAggrStrat::do_copy() const -> ULit {
+    return std::make_unique<LitSortAggrStrat>(*state_, elems_);
+}
+
 auto LitSortAggrStrat::do_hash() const -> size_t {
-    // NOLINTNEXTLINE
-    return Util::value_hash(reinterpret_cast<uintptr_t>(this));
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    return Util::value_hash(reinterpret_cast<uintptr_t>(state_));
 }
 
 auto LitSortAggrStrat::do_equal_to(Lit const &other) const -> bool {
-    return this == &other;
+    auto const *x = dynamic_cast<LitSortAggrStrat const *>(&other);
+    return x != nullptr && state_ == x->state_;
 }
 
 } // namespace CppClingo::Ground

@@ -52,8 +52,9 @@ void build_sort(BuildContext &ctx, Input::BdLitSort const &lit, Ground::ProfileN
         elems.emplace_back(std::move(tuple), std::move(cond));
     }
 
-    auto elem_priority = ctx.inc_priority();
-    auto index = sp_elems ? Ground::stratified_index : ctx.next_index();
+    // NOTE: the elements of single-pass aggregates are instantiated by their
+    // literal and need no priority
+    auto elem_priority = !sp_elems ? ctx.inc_priority() : 0;
 
     Ground::ProfileNodeInternal *sub_node = nullptr;
     auto get_node = [&](bool nested) -> Ground::ProfileNodeInternal * {
@@ -76,28 +77,23 @@ void build_sort(BuildContext &ctx, Input::BdLitSort const &lit, Ground::ProfileN
         }
     };
 
-    // create accumulation rules for stratified aggregates
+    // create the elements of single-pass aggregates
     auto add_sp_elems = [&]<class T>(auto &state) {
-        std::vector<T> stms;
+        auto stms = std::vector<T>{};
         stms.reserve(elems.size());
         for (auto &[tuple, cond] : elems) {
-            if (sub_node == nullptr && node != nullptr) {
-                sub_node =
-                    &node->add_child(std::make_unique<Ground::ProfileNodeExpression<Input::BdLitSort>>(lit, true));
-            }
-            auto num = cond.size();
-            stms.emplace_back(state, std::move(tuple), std::move(cond), num, elem_priority, get_node(true));
+            stms.emplace_back(state, std::move(tuple), std::move(cond), get_node(true));
         }
         return stms;
     };
 
-    auto &state =
-        ctx.state<Ground::StateSortAggr>(ctx.mbr(), vars_global.release(), std::move(lhs), index, dom, sp_elems);
-
     if (sp_elems) {
-        ctx.body().emplace_back(
-            std::make_unique<Ground::LitSortAggrStrat>(state, add_sp_elems.operator()<Ground::StmSortAggrElem>(state)));
+        auto &state = ctx.state<Ground::StateSortAggrStrat>(ctx.mbr(), vars_global.release(), std::move(lhs), dom);
+        ctx.body().emplace_back(std::make_unique<Ground::LitSortAggrStrat>(
+            state, add_sp_elems.operator()<Ground::ElemSortAggrStrat>(state)));
     } else {
+        auto &state =
+            ctx.state<Ground::StateSortAggr>(ctx.mbr(), vars_global.release(), std::move(lhs), ctx.next_index());
         add_elem.operator()<Ground::StmSortAggrElem>(state);
         ctx.body().emplace_back(std::make_unique<Ground::LitSortAggr>(state));
     }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <clingo/ground/assignment_aggregate.hh>
 #include <clingo/ground/base.hh>
 #include <clingo/ground/instantiator.hh>
 #include <clingo/ground/literal.hh>
@@ -25,7 +26,7 @@ namespace CppClingo::Ground {
 //! @addtogroup ground_assignaggr
 //! @{
 
-//! Extensible ground representation of sort aggregates.
+//! Extensible ground representation of multi-pass sort aggregates.
 class AtomSortAggr {
   public:
     //! The state of a value provided by some element.
@@ -48,9 +49,6 @@ class AtomSortAggr {
 
     //! Accumulate a symbol.
     void accumulate(Symbol sym, bool fact);
-
-    //! Check if the given symbol tuple is a fact.
-    [[nodiscard]] auto is_fact(Symbol sym) const -> bool;
     //! Get the values to propagate.
     [[nodiscard]] auto todo_values(SymbolStore &store) -> std::span<Symbol const>;
 
@@ -66,15 +64,12 @@ class AtomSortAggr {
     [[nodiscard]] auto todo_elems() -> std::span<size_t const>;
 
   private:
-    [[nodiscard]] auto num_values_() const -> size_t;
-
     Elems elems_;
     Values values_;
     Pairs pairs_;
     ptrdiff_t propagated_pairs_ = 0;
     ptrdiff_t propagated_elems_ = 0;
     bool dirty_ = false;
-    bool fact_ = true;
     bool enqueued_ = false;
 };
 
@@ -92,15 +87,10 @@ class BaseSortAggr : public BaseImpl<std::pair<size_t, Symbol>, BaseSortAggr> {
     using AtomSet = Util::ordered_map<Key, size_t>;
 
     //! Construct an empty base.
-    BaseSortAggr(size_t size, bool domain_elems, bool single_pass_elems)
-        : atoms_{0, Util::array_hash{size}, Util::array_equal_to{size}}, domain_elems_{domain_elems},
-          single_pass_elems_{single_pass_elems} {}
+    explicit BaseSortAggr(size_t size) : atoms_{0, Util::array_hash{size}, Util::array_equal_to{size}} {}
 
-    //! Check if the given atom is a fact.
-    //!
-    //! This function does not take into account to which generation an atom belongs.
-    //! It can also return true for atoms added to upcoming generations.
-    [[nodiscard]] auto is_fact(Key sym) const -> bool;
+    //! Atoms are never facts because further elements can be derived.
+    static auto is_fact([[maybe_unused]] Key sym) -> bool { return false; }
     //! Add an atom to the base.
     //!
     //! This function should be called during propagation if an aggregate can match.
@@ -123,24 +113,17 @@ class BaseSortAggr : public BaseImpl<std::pair<size_t, Symbol>, BaseSortAggr> {
     //! Get the derived atoms.
     [[nodiscard]] auto derived() -> AtomSet &;
 
-    //! Check whether all relevant elements of the aggregate are domain.
-    [[nodiscard]] auto domain_elems() const -> bool;
-    //! Check whether all relevant elements of the aggregate can be grounded in a single pass.
-    [[nodiscard]] auto single_pass_elems() const -> bool;
-
   private:
     AtomMap atoms_;
     AtomSet derived_;
-    bool domain_elems_;
-    bool single_pass_elems_;
 };
 
 class StmSortAggrElem;
 
-//! State storing all necessary information to ground sort aggregates.
+//! State storing all necessary information to ground sort aggregates whose
+//! elements need multiple grounding passes.
 class StateSortAggr : public State {
   public:
-    class AtomKey;
     //! Keys for aggregate elements storing their aggregate atom index and symbol pair.
     //!
     //! The atom index is used to store all elements in one big hash table.
@@ -148,16 +131,19 @@ class StateSortAggr : public State {
 
     //! A map from global variables to the aggregate representation.
     using AtomMap = BaseSortAggr::AtomMap;
-    //! A map from tuples to their conditions.
+    //! A map from values to their conditions.
     //!
-    //! Each value in the map represents an aggregate element.
+    //! Each value in the map represents an aggregate element. The vector of
+    //! condition ids is kept sorted and unique. A small vector is used because
+    //! it should commonly have sizes of zero (a fact) or one (a single
+    //! condition).
     using ElementMap = Util::ordered_map<ElementKey, Util::small_vector<size_t>>;
 
     //! Initialize an aggregate state.
-    StateSortAggr(std::pmr::monotonic_buffer_resource &mbr, VariableVec global, UTerm term, size_t index,
-                  bool domain_elems, bool single_pass_elems)
-        : base_{global.size(), domain_elems, single_pass_elems}, global_{std::move(global)}, term_{std::move(term)},
-          mbr_{&mbr}, index_{index} {}
+    StateSortAggr(std::pmr::monotonic_buffer_resource &mbr, VariableVec global, UTerm term, size_t index)
+        : base_{global.size()}, global_{std::move(global)}, term_{std::move(term)}, mbr_{&mbr}, index_{index} {
+        assert(index_ != stratified_index);
+    }
 
     //! Get the global variables in the aggregate.
     //!
@@ -165,15 +151,6 @@ class StateSortAggr : public State {
     [[nodiscard]] auto global() const -> VariableVec const &;
     //! Get the target term to assign values to.
     [[nodiscard]] auto term() const -> Term const &;
-    //! Indicates that the elements are domain.
-    //!
-    //! This does not take into account the body prefix of elements.
-    [[nodiscard]] auto domain_elems() const -> bool;
-    //! Indicates that all necessary elements can be grounded in a single
-    //! pass.
-    //!
-    //! This does not take into account the body prefix of elements.
-    [[nodiscard]] auto single_pass_elems() const -> bool;
     //! Get the update index.
     [[nodiscard]] auto index() const -> size_t;
 
@@ -193,7 +170,7 @@ class StateSortAggr : public State {
     auto atom_index(AtomMap::iterator it) -> size_t;
 
     //! Print a non-ground representation of the aggregate.
-    void print(std::ostream &out, bool print_index);
+    void print(std::ostream &out, bool print_index) const;
 
     //! Get the underlying atom base.
     [[nodiscard]] auto base() -> BaseSortAggr &;
@@ -211,7 +188,7 @@ class StateSortAggr : public State {
     UTerm term_;
     std::vector<size_t> queue_;
     std::pmr::monotonic_buffer_resource *mbr_;
-    AtomKey *atom_key_ = nullptr;
+    AtomKeyAssignAggr *atom_key_ = nullptr;
     size_t index_;
 };
 
@@ -248,7 +225,11 @@ class MatchSortAggr {
     StateSortAggr *state_;
 };
 
-//! Literal representing a sort aggregate.
+//! Literal representing a sort aggregate whose elements need multiple
+//! grounding passes.
+//!
+//! Aggregates whose elements can be grounded in a single pass use
+//! LitSortAggrStrat.
 class LitSortAggr : public Lit, private MatchSortAggr {
   public:
     //! Construct a sort aggregate literal.
@@ -283,30 +264,18 @@ class LitSortAggr : public Lit, private MatchSortAggr {
     size_t offset_ = invalid_offset;
 };
 
-//! Gather sort aggregate elements.
+//! Gather aggregate elements of multi-pass sort aggregates.
 class StmSortAggrElem : public Stm {
   public:
     //! Construct the statement.
     //!
     //! The first num_cond literals of the body must form the aggregate
-    //! element's condition. In the multi-pass case, the following literals
-    //! bind the global variables of the aggregate; in the single-pass case,
-    //! the enclosing instantiation binds them (see Instantiator::bind).
+    //! element's condition and the following literals bind the global
+    //! variables of the aggregate.
     StmSortAggrElem(StateSortAggr &state, UTermVec tuple, ULitVec body, size_t num_cond, size_t priority,
                     ProfileNodeInternal *node)
         : state_{&state}, tuple_{std::move(tuple)}, body_{std::move(body)}, node_{node}, num_cond_{num_cond},
           priority_{priority} {}
-
-    //! Copy constructor.
-    StmSortAggrElem(StmSortAggrElem const &other)
-        : state_{other.state_}, tuple_{copy_uvec(other.tuple_)}, body_{copy_uvec(other.body_)}, node_{other.node_},
-          num_cond_{other.num_cond_}, priority_{other.priority_} {};
-    //! Move constructor.
-    StmSortAggrElem(StmSortAggrElem &&other) noexcept = default;
-    //! Copy assignment.
-    auto operator=(StmSortAggrElem const &other) -> StmSortAggrElem & = default;
-    //! Move assignment.
-    auto operator=(StmSortAggrElem &&other) noexcept -> StmSortAggrElem & = default;
 
   private:
     friend class StateSortAggr;
@@ -332,16 +301,154 @@ class StmSortAggrElem : public Stm {
     size_t priority_;
 };
 
-static_assert(std::is_nothrow_move_constructible_v<StmSortAggrElem>);
-static_assert(std::is_nothrow_move_assignable_v<StmSortAggrElem>);
-static_assert(std::is_copy_assignable_v<StmSortAggrElem>);
+class ElemSortAggrStrat;
+
+//! The ground representation of a stratified sort aggregate.
+class AtomSortAggrStrat {
+  public:
+    //! An element given by its value and the ids of its conditions.
+    //!
+    //! An empty vector of conditions indicates a fact.
+    using Elem = std::pair<Symbol, Util::small_vector<size_t>>;
+    //! A pair of values that might be consecutive.
+    struct Pair {
+        Symbol sym;                  //!< the tuple of the two values
+        size_t first;                //!< the index of the element of the first value
+        size_t last;                 //!< the index of the element of the second value
+        bool fact;                   //!< whether the values are consecutive facts
+        size_t uid = invalid_offset; //!< the unique id once the pair is defined
+    };
+
+    //! Set the pairs and the elements of the aggregate.
+    //!
+    //! The pairs must be sorted by their symbols and the elements by their
+    //! values. The elements are only kept if some pair is not a fact.
+    void derive(std::vector<Pair> pairs, std::vector<Elem> elems);
+    //! Get the pairs sorted by their symbols.
+    [[nodiscard]] auto pairs() const -> std::span<Pair const>;
+    //! Get the elements from the first to the second value of the given pair.
+    [[nodiscard]] auto elems(Pair const &pair) const -> std::span<Elem const>;
+    //! Mark the pair with the given index as defined.
+    //!
+    //! The elements are released once all pairs that are not facts are
+    //! defined.
+    void define(size_t index, size_t uid);
+
+  private:
+    std::vector<Pair> pairs_;
+    std::vector<Elem> elems_;
+    size_t open_ = 0;
+};
+
+//! State to capture a set of stratified sort aggregates.
+//!
+//! The elements of an aggregate are grounded once per assignment of the
+//! global variables by a nested instantiation.
+class StateSortAggrStrat : public State {
+  public:
+    //! Construct an empty state.
+    StateSortAggrStrat(std::pmr::monotonic_buffer_resource &mbr, VariableVec global, UTerm term, bool domain)
+        : global_{std::move(global)}, term_{std::move(term)},
+          atoms_{0, Util::array_hash{global_.size()}, Util::array_equal_to{global_.size()}}, mbr_{&mbr},
+          domain_{domain} {}
+
+    //! Get the global variables in the aggregate.
+    [[nodiscard]] auto global() const -> VariableVec const &;
+    //! Get the target term to assign pairs to.
+    [[nodiscard]] auto term() const -> Term const &;
+    //! Indicates that all literals in conditions are domain.
+    [[nodiscard]] auto domain() const -> bool;
+
+    //! Add the aggregate for the global variables in the assignment and make
+    //! it the current one.
+    //!
+    //! Returns true if the aggregate has not been added before.
+    [[nodiscard]] auto add(EvalContext const &ctx) -> bool;
+    //! Get the index of the current aggregate.
+    [[nodiscard]] auto current() const -> size_t;
+    //! Get the aggregate with the given index.
+    [[nodiscard]] auto atom(size_t index) const -> AtomSortAggrStrat const &;
+    //! Add an element to the current aggregate.
+    void add_elem(EvalContext const &ctx, ElemSortAggrStrat &elem);
+    //! Derive the pairs of the current aggregate once all its elements have
+    //! been added.
+    void derive(SymbolStore &store);
+    //! Output the aggregate with the given index and pair index.
+    //!
+    //! The aggregate is defined when it is output for the first time. Returns
+    //! false if the pair is a fact.
+    [[nodiscard]] auto output_lit(EvalContext const &ctx, size_t index, size_t pair, OutputLit &out) -> bool;
+
+    //! Print a non-ground representation of the aggregate.
+    void print(std::ostream &out) const;
+
+    //! Nothing to output because aggregates are defined when they are output.
+    void output(Logger &log, SymbolStore &store, OutputStm &out) override;
+
+  private:
+    using AtomMap = Util::ordered_map<Symbol const *, AtomSortAggrStrat, Util::array_hash, Util::array_equal_to>;
+    using ElementMap = Util::ordered_map<Symbol, Util::small_vector<size_t>>;
+
+    VariableVec global_;
+    UTerm term_;
+    AtomMap atoms_;
+    // NOTE: the elements of the current aggregate
+    ElementMap elems_;
+    std::vector<std::pair<Symbol, IndexSpan>> out_elems_;
+    std::pmr::monotonic_buffer_resource *mbr_;
+    AtomKeyAssignAggr *atom_key_ = nullptr;
+    size_t current_ = 0;
+    bool domain_;
+};
+
+//! Gather the elements of a stratified sort aggregate.
+//!
+//! Instances are reported by the nested instantiation of the literal.
+class ElemSortAggrStrat : public InstanceCallback {
+  public:
+    //! Construct the element with the given tuple and condition.
+    ElemSortAggrStrat(StateSortAggrStrat &state, UTermVec tuple, ULitVec cond, ProfileNodeInternal *node)
+        : state_{&state}, tuple_{std::move(tuple)}, cond_{std::move(cond)}, node_{node} {}
+
+    //! Copy constructor.
+    ElemSortAggrStrat(ElemSortAggrStrat const &other)
+        : state_{other.state_}, tuple_{copy_uvec(other.tuple_)}, cond_{copy_uvec(other.cond_)}, node_{other.node_} {}
+    //! Move constructor.
+    ElemSortAggrStrat(ElemSortAggrStrat &&other) noexcept = default;
+    //! Copy assignment.
+    auto operator=(ElemSortAggrStrat const &other) -> ElemSortAggrStrat & = delete;
+    //! Move assignment.
+    auto operator=(ElemSortAggrStrat &&other) noexcept -> ElemSortAggrStrat & = default;
+    //! Destroy the element.
+    ~ElemSortAggrStrat() override = default;
+
+    //! Get the condition of the element.
+    [[nodiscard]] auto cond() const -> ULitVec const &;
+    //! Get the variables of the element that must be distinguished.
+    [[nodiscard]] auto important() const -> VariableSet;
+
+  private:
+    friend class StateSortAggrStrat;
+
+    [[nodiscard]] auto do_report(EvalContext const &ctx) -> bool override;
+    [[nodiscard]] auto do_priority() const -> size_t override;
+    void do_print_head(std::ostream &out) const override;
+    [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return node_; }
+
+    StateSortAggrStrat *state_;
+    UTermVec tuple_;
+    ULitVec cond_;
+    ProfileNodeInternal *node_;
+};
+
+static_assert(std::is_nothrow_move_constructible_v<ElemSortAggrStrat>);
 
 //! Literal representing a stratified sort aggregate.
-class LitSortAggrStrat : public Lit, private MatchSortAggr {
+class LitSortAggrStrat : public Lit {
   public:
     //! Construct a sort aggregate literal.
-    LitSortAggrStrat(StateSortAggr &state, std::vector<StmSortAggrElem> elems)
-        : MatchSortAggr{state}, elems_{std::move(elems)} {}
+    LitSortAggrStrat(StateSortAggrStrat &state, std::vector<ElemSortAggrStrat> elems)
+        : state_{&state}, elems_{std::move(elems)} {}
 
   private:
     void do_vars(VariableSet &vars, VarSelectMode mode) const override;
@@ -354,14 +461,13 @@ class LitSortAggrStrat : public Lit, private MatchSortAggr {
                                   std::vector<bool> const &bound)
         -> std::pair<UMatcher, std::optional<size_t>> override;
 
-    [[nodiscard]] auto do_score([[maybe_unused]] std::vector<bool> const &bound, [[maybe_unused]] double estimate) const
-        -> double override;
+    [[nodiscard]] auto do_score(std::vector<bool> const &bound, double estimate) const -> double override;
 
     [[nodiscard]] auto do_domain_size(EstimateSelector sel) const -> std::optional<double> override;
 
     void do_print(std::ostream &out) const override;
 
-    auto do_output([[maybe_unused]] EvalContext const &ctx, OutputLit &out) const -> bool override;
+    auto do_output(EvalContext const &ctx, OutputLit &out) const -> bool override;
 
     [[nodiscard]] auto do_copy() const -> ULit override;
 
@@ -369,8 +475,10 @@ class LitSortAggrStrat : public Lit, private MatchSortAggr {
 
     [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
 
-    std::vector<StmSortAggrElem> elems_;
+    StateSortAggrStrat *state_;
+    std::vector<ElemSortAggrStrat> elems_;
     size_t offset_ = invalid_offset;
+    size_t pair_ = invalid_offset;
 };
 
 //! @}

@@ -111,7 +111,37 @@ class BaseAssignAggr : public BaseImpl<std::pair<size_t, Symbol>, BaseAssignAggr
 
 class StmAssignAggrElem;
 
-class AtomKeyAssignAggr;
+//! Helper class to construct symbol arrays identifying assignment and sort
+//! aggregate atoms.
+//!
+//! The array holds the values of the global variables. Its size is not
+//! stored here.
+class AtomKeyAssignAggr {
+  private:
+    struct priv_tag {};
+
+  public:
+    //! Construct the key.
+    AtomKeyAssignAggr(priv_tag tag, Assignment const &ass, VariableVec const &global);
+    //! Prevent copying and moving.
+    AtomKeyAssignAggr(AtomKeyAssignAggr const &other) = delete;
+    //! Construct a key from the values of the global variables.
+    //!
+    //! The key is constructed in the given target, which is allocated if it
+    //! is null.
+    static void construct(std::pmr::monotonic_buffer_resource &mbr, Assignment const &ass, VariableVec const &global,
+                          AtomKeyAssignAggr *&target);
+
+    //! Get the values of the global variables.
+    [[nodiscard]] auto syms() const -> Symbol const *;
+
+  private:
+    // NOLINTBEGIN
+    CLINGO_IGNORE_ZERO_SIZED_ARRAY_B
+    Symbol syms_[0];
+    CLINGO_IGNORE_ZERO_SIZED_ARRAY_E
+    // NOLINTEND
+};
 
 //! State storing all necessary information to ground assignment aggregates
 //! whose elements need multiple grounding passes.
