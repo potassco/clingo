@@ -177,9 +177,11 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::P
                 node_lit =
                     &node->add_child(std::make_unique<Ground::ProfileNodeExpression<Input::HdLitAggregate>>(lit));
             }
-            cond.emplace_back(std::make_unique<Ground::LitHdAggr>(state));
+            auto aggr = std::make_unique<Ground::LitHdAggr>(state);
+            auto const &aggr_ref = *aggr;
+            cond.emplace_back(std::move(aggr));
             ctx.gcomp().add(std::make_unique<Ground::StmHdAggrElem>(state, std::move(head), std::move(tuple),
-                                                                    std::move(cond), node_lit));
+                                                                    std::move(cond), aggr_ref, node_lit));
         }
     };
 

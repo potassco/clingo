@@ -430,9 +430,9 @@ auto StmHdAggrElem::get_cond_(EvalContext const &ctx) -> std::pair<size_t, bool>
 }
 
 auto StmHdAggrElem::do_report(EvalContext const &ctx) -> bool {
-    if (auto it = state_->insert_atom(ctx)) {
-        state_->insert_elem(ctx, it->first, *this);
-    }
+    // NOTE: the body matched the aggregate atom, so it is not looked up again
+    assert(lit_->offset() != invalid_offset);
+    state_->insert_elem(ctx, state_->base().nth(lit_->offset()), *this);
     return true;
 }
 

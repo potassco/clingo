@@ -147,6 +147,7 @@ class BaseHdAggr : public BaseImpl<Symbol const *, BaseHdAggr> {
 };
 
 class StmHdAggrElem;
+class LitHdAggr;
 
 //! State storing all necessary information to ground head aggregates.
 class StateHdAggr : public State {
@@ -307,10 +308,12 @@ class StmHdAggr : public Stm {
 class StmHdAggrElem : public Stm {
   public:
     //! Construct the statement.
+    //!
+    //! The body must contain the given literal matching the aggregate atoms.
     StmHdAggrElem(StateHdAggr &state, std::optional<std::pair<UTerm, AtomBase *>> head, UTermVec tuple, ULitVec body,
-                  ProfileNodeInternal *profile)
+                  LitHdAggr const &lit, ProfileNodeInternal *profile)
         : state_{&state}, head_{head ? std::move(head->first) : nullptr}, base_{head ? head->second : nullptr},
-          tuple_{std::move(tuple)}, body_{std::move(body)}, profile_{profile} {}
+          tuple_{std::move(tuple)}, body_{std::move(body)}, lit_{&lit}, profile_{profile} {}
 
   private:
     friend class StateHdAggr;
@@ -334,6 +337,7 @@ class StmHdAggrElem : public Stm {
     AtomBase *base_;
     UTermVec tuple_;
     ULitVec body_;
+    LitHdAggr const *lit_;
     ProfileNodeInternal *profile_;
     bool logged_ = false;
 };
@@ -343,6 +347,9 @@ class LitHdAggr : public Lit, private MatchAggr<StateHdAggr> {
   public:
     //! Construct the aggregate literal.
     explicit LitHdAggr(StateHdAggr &state) : MatchAggr{state} {}
+
+    //! Get the index of the last matched atom.
+    [[nodiscard]] auto offset() const -> size_t { return offset_; }
 
   private:
     void do_vars(VariableSet &vars, VarSelectMode mode) const override;
