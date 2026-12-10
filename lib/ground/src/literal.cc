@@ -732,6 +732,33 @@ void LitFailCheck::do_vars(VariableSet &vars, VarSelectMode mode) const {
     }
 }
 
+// LitWeightCheck
+
+auto LitWeightCheck::do_check(EvalContext const &ctx) -> bool {
+    auto val = weight_->eval(ctx);
+    if (!val) {
+        return false;
+    }
+    if (relevant_val(fun_, *val) || neutral_val(fun_) == *val) {
+        return true;
+    }
+    return expect(ctx, weight_->loc(), logged_, expected_weight(fun_), " expected (got ", *val, ")");
+}
+
+void LitWeightCheck::do_print(std::ostream &out) const {
+    out << "#check(" << fun_ << "," << *weight_ << ")";
+}
+
+auto LitWeightCheck::do_copy() const -> ULit {
+    return std::make_unique<LitWeightCheck>(fun_, weight_->copy());
+}
+
+void LitWeightCheck::do_vars(VariableSet &vars, VarSelectMode mode) const {
+    if (mode != VarSelectMode::provide) {
+        weight_->vars(vars);
+    }
+}
+
 // LitSimpleAggregate
 
 void LitSimpleAggr::do_print(std::ostream &out) const {

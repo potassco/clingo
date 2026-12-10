@@ -48,9 +48,15 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::P
             for (auto const &term : elem.tuple()) {
                 Input::extract_can_fail(term, can_fail);
             }
+            // NOTE: rewriting already drops elements with invalid constant
+            // weights; weights of minimum and maximum aggregates are always
+            // valid and count aggregates have none
+            auto check_weight = (lit.fun() == AggregateFunction::sum || lit.fun() == AggregateFunction::sump) &&
+                                !elem.tuple().empty() &&
+                                !std::holds_alternative<Input::TermSymbol>(elem.tuple().front());
             // body literals
             auto body = Ground::ULitVec{};
-            auto size = ctx.body().size() + elem.cond().size() + (can_fail.empty() ? 0 : 1);
+            auto size = ctx.body().size() + elem.cond().size() + (can_fail.empty() ? 0 : 1) + (check_weight ? 1 : 0);
             if (n > 0) {
                 body.reserve(size);
                 for (auto const &lit : ctx.body()) {
@@ -73,6 +79,11 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::P
                     terms.emplace_back(build_term(ctx.var_map(), term));
                 }
                 body.emplace_back(std::make_unique<Ground::LitFailCheck>(std::move(terms)));
+            }
+            // weight check
+            if (check_weight) {
+                body.emplace_back(std::make_unique<Ground::LitWeightCheck>(
+                    lit.fun(), build_term(ctx.var_map(), elem.tuple().front())));
             }
             // choice rule
             ctx.gcomp().add(std::make_unique<Ground::StmRule>(ctx.simple_lit(elem.lit()), std::move(body),

@@ -958,6 +958,27 @@ TEST_CASE("grounder_text") {
                                   "#min { #sup: d } = #sup.\n"
                                   "#show.\n");
         }
+        SECTION("hd_aggr_unguarded_weight") {
+            // heads of elements with invalid weights cannot be chosen
+            grd.parse(R"(
+                #show.
+                p(a;-1;0).
+                #sum { X : x(X) : p(X) }.
+                #sum+ { X : y(X) : p(X) }.
+                #min { X : z(X) : p(X) }.
+                )");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "p(a).\n"
+                                  "p(-1).\n"
+                                  "p(0).\n"
+                                  "{ x(-1) }.\n"
+                                  "{ x(0) }.\n"
+                                  "{ y(0) }.\n"
+                                  "{ z(a) }.\n"
+                                  "{ z(-1) }.\n"
+                                  "{ z(0) }.\n"
+                                  "#show.\n");
+        }
         SECTION("bd_theory_elems") {
             grd.parse(R"(
                 #show.

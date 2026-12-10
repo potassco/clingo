@@ -383,6 +383,25 @@ class LitFailCheck : public LitCheck {
     UTermVec terms_;
 };
 
+//! Literal that checks that the weight of an aggregate element is valid.
+//!
+//! Elements with invalid weights are dropped; their heads cannot be chosen.
+class LitWeightCheck : public LitCheck {
+  public:
+    //! Construct the literal.
+    LitWeightCheck(AggregateFunction fun, UTerm weight) : weight_{std::move(weight)}, fun_{fun} {}
+
+  private:
+    [[nodiscard]] auto do_check(EvalContext const &ctx) -> bool override;
+    void do_vars(VariableSet &vars, VarSelectMode mode) const override;
+    void do_print(std::ostream &out) const override;
+    [[nodiscard]] auto do_copy() const -> ULit override;
+
+    UTerm weight_;
+    AggregateFunction fun_;
+    bool logged_ = false;
+};
+
 //! A vector of signatures, bases, and indices.
 //!
 //! Whenever a base has an update, its indices have to be propagated. The base
