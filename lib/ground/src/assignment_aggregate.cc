@@ -29,9 +29,8 @@ auto AtomAssignAggr::is_fact() const {
 
 void AtomAssignAggr::accumulate(AggregateFunction fun, SymbolSpan tup, bool fact) {
     assert(fun != AggregateFunction::count);
-    if (tup.empty()) {
-        return;
-    }
+    // NOTE: element keys only store tuples with relevant weights (see ElementKey)
+    assert(!tup.empty() && relevant_val(fun, tup.front()));
     auto const &val = tup.front();
     switch (fun) {
         case AggregateFunction::min:
@@ -55,13 +54,7 @@ void AtomAssignAggr::accumulate(AggregateFunction fun, SymbolSpan tup, bool fact
             break;
         }
         default: {
-            if (tup.front().type() != SymbolType::number) {
-                return;
-            }
-            auto const &num = tup.front().num();
-            if (num == 0 || (fun == AggregateFunction::sump && num < 0)) {
-                return;
-            }
+            auto const &num = val.num();
             auto &vals = std::get<Util::small_vector<Number>>(values_);
             if (fact) {
                 propagated_vals_ = 0;
@@ -87,7 +80,7 @@ void AtomAssignAggr::accumulate(AggregateFunction fun, SymbolSpan tup, bool fact
                     auto const *ip = std::next(ib, p);
                     auto const *in = std::next(ib, n);
                     auto const *im = std::next(ib, m);
-                    if (!std::binary_search(ib, ib, iv) && !std::binary_search(ip, in, iv) &&
+                    if (!std::binary_search(ib, ip, iv) && !std::binary_search(ip, in, iv) &&
                         !std::binary_search(in, im, iv) && vals.back() != iv) {
                         vals.emplace_back(std::move(iv));
                     }
@@ -698,12 +691,15 @@ auto LitAssignAggrStrat::do_matcher(std::pmr::monotonic_buffer_resource &mbr, Ma
             std::nullopt};
 }
 
-auto LitAssignAggrStrat::do_score([[maybe_unused]] std::vector<bool> const &bound,
-                                  [[maybe_unused]] double estimate) const -> double {
-    // Note: at the time of score computation the aggregate is still empty.
-    // Since we decided to split earlier, matching them should always be
-    // better than using their body prefix.
-    return domain() ? 0 : std::numeric_limits<double>::max();
+auto LitAssignAggrStrat::do_score(std::vector<bool> const &bound, [[maybe_unused]] double estimate) const -> double {
+    // NOTE: the nested instantiation runs once per assignment of the global
+    // variables and yields few values, so binding the assigned term is cheap;
+    // as a check, the literal is placed after all literals binding variables
+    // like other nested instantiations
+    auto vars = VariableSet{};
+    state().term().vars(vars);
+    return std::ranges::all_of(vars, [&bound](auto var) { return bound[var]; }) ? std::numeric_limits<double>::max()
+                                                                                : 0;
 }
 
 void LitAssignAggrStrat::do_print(std::ostream &out) const {

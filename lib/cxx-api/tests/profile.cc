@@ -201,6 +201,30 @@ TEST_CASE_METHOD(Fixture, "profile stratified body aggregate order", "[cxx][prof
     REQUIRE(std::get<ProfileNodeLeaf>(aggr.children.front()).instances == 4);
 }
 
+TEST_CASE_METHOD(Fixture, "profile stratified assignment aggregate order", "[cxx][profile]") {
+    // the aggregate binds S with few values, so q(S,Y) is matched with S
+    // bound instead of enumerating q and checking the aggregate
+    ctl.parse_string(R"(
+        q(1..200,1..5).
+        { c(1..3) }.
+        h(S,Y) :- S = #count { X: c(X) }, q(S,Y).)");
+    ctl.ground();
+
+    auto profile = ctl.profile();
+    auto it = std::ranges::find_if(profile, [](auto const &node) {
+        return std::holds_alternative<ProfileNodeInternal>(node) &&
+               std::get<ProfileNodeInternal>(node).key == "h(S,Y) :- S = #count { X: c(X) }; q(S,Y).";
+    });
+    REQUIRE(it != profile.end());
+    auto const &children = std::get<ProfileNodeInternal>(*it).children;
+    auto jt = std::ranges::find_if(children,
+                                   [](auto const &child) { return std::holds_alternative<ProfileNodeLeaf>(child); });
+    REQUIRE(jt != children.end());
+    // S takes the values 0 to 3, and only 1 to 3 occur in q
+    REQUIRE(std::get<ProfileNodeLeaf>(*jt).instances == 15);
+    REQUIRE(std::get<ProfileNodeLeaf>(*jt).matches < 100);
+}
+
 TEST_CASE_METHOD(Fixture, "profile stratified body aggregate early stop", "[cxx][profile]") {
     // the nested instantiation stops once the fact tuples decide the aggregate
     ctl.parse_string(R"(
