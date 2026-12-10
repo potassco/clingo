@@ -330,7 +330,7 @@ class StateBdAggr : public State {
     void insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmBdAggrElem &elem);
 
     //! Print a non-ground representation of the aggregate.
-    void print(std::ostream &out, bool print_index);
+    void print(std::ostream &out, bool print_index) const;
 
     //! Get the underlying atom base.
     [[nodiscard]] auto base() -> BaseBdAggr &;

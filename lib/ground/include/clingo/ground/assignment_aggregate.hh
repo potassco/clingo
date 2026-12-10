@@ -121,7 +121,10 @@ class StateAssignAggr : public State {
     using AtomMap = BaseAssignAggr::AtomMap;
     //! A map from tuples to their conditions.
     //!
-    //! Each value in the map represents an aggregate element.
+    //! Each value in the map represents an aggregate element. The vector of
+    //! condition ids is kept sorted and unique. A small vector is used because
+    //! it should commonly have sizes of zero (a fact) or one (a single
+    //! condition).
     using ElementMap = Util::ordered_map<ElementKeyBdAggr *, Util::small_vector<size_t>>;
 
     //! Initialize an aggregate state.
@@ -213,7 +216,11 @@ class MatchAssignAggr {
     StateAssignAggr *state_;
 };
 
-//! Literal representing an assignment aggregate.
+//! Literal representing an assignment aggregate whose elements need multiple
+//! grounding passes.
+//!
+//! Aggregates whose elements can be grounded in a single pass use
+//! LitAssignAggrStrat.
 class LitAssignAggr : public Lit, private MatchAssignAggr {
   public:
     //! Construct an assignment aggregate literal.
@@ -248,7 +255,7 @@ class LitAssignAggr : public Lit, private MatchAssignAggr {
     size_t offset_ = invalid_offset;
 };
 
-//! Gather aggregate elements.
+//! Gather aggregate elements of multi-pass assignment aggregates.
 //!
 //! This class can also be used to derive empty aggregates. A tuple with a
 //! neutral element has to be used, which is 0/\#sum/\#sup depending on the
@@ -265,17 +272,6 @@ class StmAssignAggrElem : public Stm {
                       ProfileNodeInternal *node)
         : state_{&state}, tuple_{std::move(tuple)}, body_{std::move(body)}, node_{node}, num_cond_{num_cond},
           priority_{priority} {}
-
-    //! Copy constructor.
-    StmAssignAggrElem(StmAssignAggrElem const &other)
-        : state_{other.state_}, tuple_{copy_uvec(other.tuple_)}, body_{copy_uvec(other.body_)}, node_{other.node_},
-          num_cond_{other.num_cond_}, priority_{other.priority_} {};
-    //! Move constructor.
-    StmAssignAggrElem(StmAssignAggrElem &&other) noexcept = default;
-    //! Copy assignment.
-    auto operator=(StmAssignAggrElem const &other) -> StmAssignAggrElem & = default;
-    //! Move assignment.
-    auto operator=(StmAssignAggrElem &&other) noexcept -> StmAssignAggrElem & = default;
 
   private:
     friend class StateAssignAggr;
@@ -294,7 +290,7 @@ class StmAssignAggrElem : public Stm {
     auto get_cond_(EvalContext const &ctx) -> std::pair<size_t, bool>;
 
     StateAssignAggr *state_;
-    ElementKeyBdAggr *key_ = nullptr;
+    ElementKeyBdAggr *elem_key_ = nullptr;
     UTermVec tuple_;
     ULitVec body_;
     ProfileNodeInternal *node_;
@@ -302,10 +298,6 @@ class StmAssignAggrElem : public Stm {
     size_t priority_;
     bool logged_ = false;
 };
-
-static_assert(std::is_nothrow_move_constructible_v<StmAssignAggrElem>);
-static_assert(std::is_nothrow_move_assignable_v<StmAssignAggrElem>);
-static_assert(std::is_copy_assignable_v<StmAssignAggrElem>);
 
 class ElemAssignAggrStrat;
 

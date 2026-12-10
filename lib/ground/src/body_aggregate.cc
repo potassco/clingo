@@ -370,7 +370,7 @@ void AtomBdAggr::uid(size_t uid) {
     uid_ = uid;
 }
 
-// definition of BaseAggr
+// definition of BaseBdAggr
 
 auto BaseBdAggr::is_fact(Symbol const *sym) const -> bool {
     auto it = atoms_.find(sym);
@@ -512,7 +512,7 @@ auto StateBdAggr::atom_index_(AtomMap::iterator it) -> size_t {
     return it - base_.atoms().begin();
 }
 
-void StateBdAggr::print(std::ostream &out, bool print_index) {
+void StateBdAggr::print(std::ostream &out, bool print_index) const {
     print_aggr(out, fun_, global_, guards_, print_index ? index_ : stratified_index);
 }
 
@@ -542,7 +542,7 @@ void StateBdAggr::output([[maybe_unused]] Logger &log, [[maybe_unused]] SymbolSt
     }
 }
 
-// definition of MatchAggr
+// definition of MatchBdAggr
 
 auto MatchBdAggr::vars() const -> VariableSet {
     return VariableSet{state_->global().begin(), state_->global().end()};
@@ -701,7 +701,7 @@ auto LitBdAggr::do_equal_to(Lit const &other) const -> bool {
     return x != nullptr && &state() == &x->state();
 }
 
-// definition of StmAggrElem
+// definition of StmBdAggrElem
 
 auto StmBdAggrElem::do_body() const -> ULitVec const & {
     return body_;

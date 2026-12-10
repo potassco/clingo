@@ -270,20 +270,23 @@ auto StateAssignAggr::insert_atom(EvalContext const &ctx) -> std::pair<AtomMap::
 }
 
 void StateAssignAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmAssignAggrElem &elem) {
-    if (ElementKeyBdAggr::construct(*mbr_, ctx, fun_, atom_index(it), elem.tuple_, elem.logged_, elem.key_)) {
-        auto [jt, jns] = tuples_.try_emplace(elem.key_);
+    if (ElementKeyBdAggr::construct(*mbr_, ctx, fun_, atom_index(it), elem.tuple_, elem.logged_, elem.elem_key_)) {
+        auto [jt, jns] = tuples_.try_emplace(elem.elem_key_);
         if (jns) {
-            elem.key_ = nullptr;
+            elem.elem_key_ = nullptr;
             it.value().add_elem(jt - tuples_.begin());
             enqueue_(it);
         }
 
-        auto [cond_id, fact] = elem.get_cond_(ctx);
-        // we use an empty vector to indicate that one of the conditions is fact
-        if (fact) {
-            jt.value().clear();
-        } else if (jns || !jt.value().empty()) {
-            add_cond(jt.value(), cond_id);
+        // NOTE: an empty vector indicates that one of the conditions is a fact
+        auto &conds = jt.value();
+        if (!jns && conds.empty()) {
+            return;
+        }
+        if (auto [cond_id, fact] = elem.get_cond_(ctx); fact) {
+            conds.clear();
+        } else {
+            add_cond(conds, cond_id);
         }
     }
 }
