@@ -262,9 +262,9 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
         return;
     }
 
-    // NOTE: the elements of single-pass body aggregates are instantiated by
-    // their literal and need no priority
-    auto elem_priority = assign || !sp_elems ? ctx.inc_priority() : 0;
+    // NOTE: the elements of single-pass aggregates are instantiated by their
+    // literal and need no priority
+    auto elem_priority = !sp_elems ? ctx.inc_priority() : 0;
     auto index = sp_elems ? Ground::stratified_index : ctx.next_index();
     // NOTE: only sum aggregates and aggregates with != guards need a translation that is aware of cycles
     auto neq = std::ranges::any_of(guards, [](auto const &guard) { return guard.first == Relation::not_equal; });
@@ -310,42 +310,37 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
         }
     };
 
-    // create accumulation rules for stratified aggregates
+    // create the elements of single-pass aggregates
     auto add_sp_elems = [&]<class T>(auto &state) {
-        std::vector<T> stms;
-        stms.reserve(elems.size());
-        for (auto &[tuple, cond] : elems) {
-            auto num = cond.size();
-            stms.emplace_back(state, std::move(tuple), std::move(cond), num, elem_priority, get_node(true));
-        }
-        return stms;
-    };
-
-    if (assign) {
-        assert(lit.sign() == Sign::none && guards.size() == 1 && guards.front().first == Relation::equal);
-        auto &state = ctx.state<Ground::StateAssignAggr>(ctx.mbr(), vars_global.release(),
-                                                         std::move(guards.front().second), fun, index, dom, sp_elems);
-
-        if (sp_elems) {
-            ctx.body().emplace_back(std::make_unique<Ground::LitAssignAggrStrat>(
-                state, add_sp_elems.operator()<Ground::StmAssignAggrElem>(state)));
-        } else {
-            // add rule for empty case
-            auto body = create_body(ctx.body().size());
-            auto neutral = neutral_val(fun);
-            add_empty.operator()<Ground::StmAssignAggrElem>(state, neutral, std::move(body));
-            add_elem.operator()<Ground::StmAssignAggrElem>(state);
-            ctx.body().emplace_back(std::make_unique<Ground::LitAssignAggr>(state));
-        }
-    } else if (sp_elems) {
-        auto &state =
-            ctx.state<Ground::StateBdAggrStrat>(ctx.mbr(), vars_global.release(), std::move(guards), fun, dom);
-        auto stms = std::vector<Ground::ElemBdAggrStrat>{};
+        auto stms = std::vector<T>{};
         stms.reserve(elems.size());
         for (auto &[tuple, cond] : elems) {
             stms.emplace_back(state, std::move(tuple), std::move(cond), get_node(true));
         }
-        ctx.body().emplace_back(std::make_unique<Ground::LitBdAggrStrat>(state, std::move(stms), lit.sign()));
+        return stms;
+    };
+
+    if (assign && sp_elems) {
+        assert(lit.sign() == Sign::none && guards.size() == 1 && guards.front().first == Relation::equal);
+        auto &state = ctx.state<Ground::StateAssignAggrStrat>(ctx.mbr(), vars_global.release(),
+                                                              std::move(guards.front().second), fun, dom);
+        ctx.body().emplace_back(std::make_unique<Ground::LitAssignAggrStrat>(
+            state, add_sp_elems.operator()<Ground::ElemAssignAggrStrat>(state)));
+    } else if (assign) {
+        assert(lit.sign() == Sign::none && guards.size() == 1 && guards.front().first == Relation::equal);
+        auto &state = ctx.state<Ground::StateAssignAggr>(ctx.mbr(), vars_global.release(),
+                                                         std::move(guards.front().second), fun, index);
+        // add rule for empty case
+        auto body = create_body(ctx.body().size());
+        auto neutral = neutral_val(fun);
+        add_empty.operator()<Ground::StmAssignAggrElem>(state, neutral, std::move(body));
+        add_elem.operator()<Ground::StmAssignAggrElem>(state);
+        ctx.body().emplace_back(std::make_unique<Ground::LitAssignAggr>(state));
+    } else if (sp_elems) {
+        auto &state =
+            ctx.state<Ground::StateBdAggrStrat>(ctx.mbr(), vars_global.release(), std::move(guards), fun, dom);
+        ctx.body().emplace_back(std::make_unique<Ground::LitBdAggrStrat>(
+            state, add_sp_elems.operator()<Ground::ElemBdAggrStrat>(state), lit.sign()));
     } else {
         auto mon = Input::reduct_is_monotone(lit.lhs(), fun, lit.rhs());
         auto &state =

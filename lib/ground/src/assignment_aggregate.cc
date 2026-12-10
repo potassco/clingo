@@ -23,10 +23,6 @@ auto AtomAssignAggr::init_(AggregateFunction fun) -> Values {
         neutral_num(fun));
 }
 
-auto AtomAssignAggr::is_fact() const {
-    return std::visit([](auto const &x) { return x.size() == 1; }, values_);
-}
-
 void AtomAssignAggr::accumulate(AggregateFunction fun, SymbolSpan tup, bool fact) {
     assert(fun != AggregateFunction::count);
     // NOTE: element keys only store tuples with relevant weights (see ElementKey)
@@ -142,10 +138,6 @@ auto AtomAssignAggr::todo() -> std::span<size_t const> {
 
 // definition of BaseAssignAggr
 
-auto BaseAssignAggr::is_fact(Key sym) const -> bool {
-    return single_pass_elems_ && atoms_.nth(sym.first).value().is_fact();
-}
-
 auto BaseAssignAggr::add(size_t idx, Symbol val) -> bool {
     return derived_.emplace(Key{idx, val}, invalid_offset).second;
 }
@@ -174,34 +166,26 @@ auto BaseAssignAggr::derived() -> AtomSet & {
     return derived_;
 }
 
-auto BaseAssignAggr::domain_elems() const -> bool {
-    return domain_elems_;
-}
-
-auto BaseAssignAggr::single_pass_elems() const -> bool {
-    return single_pass_elems_;
-}
-
-// definition of StateAssignAggr
+// definition of AtomKeyAssignAggr
 
 // NOLINTBEGIN
 
-class StateAssignAggr::AtomKey {
+class AtomKeyAssignAggr {
   private:
     struct priv_tag {};
 
   public:
-    AtomKey([[maybe_unused]] priv_tag tag, Assignment &ass, VariableVec const &global) {
+    AtomKeyAssignAggr([[maybe_unused]] priv_tag tag, Assignment &ass, VariableVec const &global) {
         auto *it = syms_;
         for (auto const &var : global) {
             *it++ = ass[var].value();
         }
     }
 
-    static void construct(auto &mbr, Assignment &ass, VariableVec const &global, AtomKey *&target) {
+    static void construct(auto &mbr, Assignment &ass, VariableVec const &global, AtomKeyAssignAggr *&target) {
         auto n = global.size() * sizeof(Symbol);
         if (target == nullptr) {
-            target = static_cast<AtomKey *>(mbr.allocate(n, alignof(AtomKey)));
+            target = static_cast<AtomKeyAssignAggr *>(mbr.allocate(n, alignof(AtomKeyAssignAggr)));
         } else {
             std::destroy_at(target);
         }
@@ -216,63 +200,41 @@ class StateAssignAggr::AtomKey {
     CLINGO_IGNORE_ZERO_SIZED_ARRAY_E
 };
 
-StateAssignAggr::ElementKey::ElementKey([[maybe_unused]] priv_tag tag, EvalContext const &ctx, AggregateFunction fun,
-                                        size_t atom_idx, StmAssignAggrElem &elem, bool &res)
-    : n_{elem.tuple_.size()}, atom_idx_{atom_idx} {
-    assert(fun != AggregateFunction::count);
-    auto *it = syms_;
-    if (auto jt = elem.tuple_.begin(), je = elem.tuple_.end(); jt != je) {
-        // check the weight of the tuple
-        if (auto val = (*jt)->eval(ctx); val) {
-            if (relevant_val(fun, *val)) {
-                *it = *val;
-            } else {
-                neutral_val(fun) !=
-                    *val &&expect(ctx, (*jt)->loc(), elem.logged_, expected_weight(fun), " expected (got ", *val, ")");
-                return;
-            }
-        } else {
-            return;
-        }
-        for (++jt, ++it; jt != je; ++jt, ++it) {
-            if (auto val = (*jt)->eval(ctx); val) {
-                *it = *val;
-            } else {
-                return;
-            }
-        }
-    } else {
-        return;
-    }
-    res = true;
-}
-
-auto StateAssignAggr::ElementKey::construct(auto &mbr, EvalContext const &ctx, AggregateFunction fun, size_t atom_idx,
-                                            StmAssignAggrElem &elem) -> bool {
-    if (elem.key_ == nullptr) {
-        auto n = sizeof(ElementKey) + elem.tuple_.size() * sizeof(Symbol);
-        elem.key_ = static_cast<StateAssignAggr::ElementKey *>(mbr.allocate(n, alignof(ElementKey)));
-    } else {
-        std::destroy_at(elem.key_);
-    }
-    bool res = false;
-    std::construct_at(elem.key_, priv_tag{}, ctx, fun, atom_idx, elem, res);
-    return res;
-}
-
-auto StateAssignAggr::ElementKey::span() const -> SymbolSpan {
-    return SymbolSpan{syms_, n_};
-}
-
-auto StateAssignAggr::ElementKey::hash() const -> size_t {
-    return Util::value_hash_combine(n_, atom_idx_, span());
-}
-
-auto operator==(StateAssignAggr::ElementKey const &a, StateAssignAggr::ElementKey const &b) -> bool {
-    return a.atom_idx_ == b.atom_idx_ && a.n_ == b.n_ && std::equal(a.span().begin(), a.span().end(), b.span().begin());
-}
-
 // NOLINTEND
+
+namespace {
+
+//! Add a condition id to the sorted and unique ids of a tuple.
+//!
+//! Condition ids are mostly created in increasing order, so they are
+//! appended in the common case.
+void add_cond(Util::small_vector<size_t> &conds, size_t cond) {
+    if (conds.empty() || conds.back() < cond) {
+        conds.emplace_back(cond);
+    } else if (auto *it = std::ranges::lower_bound(conds, cond); *it != cond) {
+        conds.emplace(it, cond);
+    }
+}
+
+//! Print a non-ground representation of an assignment aggregate.
+void print_aggr(std::ostream &out, AggregateFunction fun, VariableVec const &global, Term const &term, size_t index) {
+    out << fun << "(" << Util::p_range(global, [](std::ostream &out, auto var) { out << "X_" << var; }) << ")";
+    if (index != stratified_index) {
+        out << "[" << index << "]";
+    }
+    out << " = " << term;
+}
+
+//! Print the head of an aggregate element.
+void print_elem_head(std::ostream &out, VariableVec const &global, UTermVec const &tuple) {
+    auto p_var = [](std::ostream &out, auto const &x) { out << "X_" << x; };
+    auto p_term = [](std::ostream &out, auto const &x) { out << *x; };
+    out << "#elem(g(" << Util::p_range(global, p_var) << "),t(" << Util::p_range(tuple, p_term) << "))";
+}
+
+} // namespace
+
+// definition of StateAssignAggr
 
 auto StateAssignAggr::global() const -> VariableVec const & {
     return global_;
@@ -284,14 +246,6 @@ auto StateAssignAggr::term() const -> Term const & {
 
 auto StateAssignAggr::fun() const -> AggregateFunction {
     return fun_;
-}
-
-auto StateAssignAggr::domain_elems() const -> bool {
-    return base_.domain_elems();
-}
-
-auto StateAssignAggr::single_pass_elems() const -> bool {
-    return base_.single_pass_elems();
 }
 
 auto StateAssignAggr::index() const -> size_t {
@@ -348,7 +302,7 @@ void StateAssignAggr::enqueue_(AtomMap::iterator it) {
 }
 
 auto StateAssignAggr::insert_atom(EvalContext const &ctx) -> std::pair<AtomMap::iterator, bool> {
-    AtomKey::construct(*mbr_, ctx.ass(), global_, atom_key_);
+    AtomKeyAssignAggr::construct(*mbr_, ctx.ass(), global_, atom_key_);
     auto [it, ins] = base_.atoms().try_emplace(atom_key_->syms(), fun_);
     if (ins) {
         atom_key_ = nullptr;
@@ -358,7 +312,7 @@ auto StateAssignAggr::insert_atom(EvalContext const &ctx) -> std::pair<AtomMap::
 }
 
 void StateAssignAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmAssignAggrElem &elem) {
-    if (ElementKey::construct(*mbr_, ctx, fun_, atom_index(it), elem)) {
+    if (ElementKeyBdAggr::construct(*mbr_, ctx, fun_, atom_index(it), elem.tuple_, elem.logged_, elem.key_)) {
         auto [jt, jns] = tuples_.try_emplace(elem.key_);
         if (jns) {
             elem.key_ = nullptr;
@@ -371,7 +325,7 @@ void StateAssignAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, 
         if (fact) {
             jt.value().clear();
         } else if (jns || !jt.value().empty()) {
-            jt.value().emplace_back(cond_id);
+            add_cond(jt.value(), cond_id);
         }
     }
 }
@@ -380,12 +334,8 @@ auto StateAssignAggr::atom_index(AtomMap::iterator it) -> size_t {
     return it - base_.atoms().begin();
 }
 
-void StateAssignAggr::print(std::ostream &out, bool print_index) {
-    out << fun_ << "(" << Util::p_range(global_, [](std::ostream &out, auto var) { out << "X_" << var; }) << ")";
-    if (print_index && index_ != stratified_index) {
-        out << "[" << index_ << "]";
-    }
-    out << " = " << *term_;
+void StateAssignAggr::print(std::ostream &out, bool print_index) const {
+    print_aggr(out, fun_, global_, *term_, print_index ? index_ : stratified_index);
 }
 
 auto StateAssignAggr::base() -> BaseAssignAggr & {
@@ -480,11 +430,11 @@ void LitAssignAggr::do_vars(VariableSet &vars, VarSelectMode mode) const {
 }
 
 auto LitAssignAggr::do_domain() const -> bool {
-    return state().domain_elems() && state().single_pass_elems();
+    return false;
 }
 
 auto LitAssignAggr::do_single_pass() const -> bool {
-    return state().index() == stratified_index || state().single_pass_elems();
+    return false;
 }
 
 auto LitAssignAggr::do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type,
@@ -492,7 +442,7 @@ auto LitAssignAggr::do_matcher(std::pmr::monotonic_buffer_resource &mbr, Matcher
     offset_ = invalid_offset;
     auto &match = static_cast<MatchAssignAggr &>(*this);
     auto index = std::optional<size_t>{};
-    if (state().index() != stratified_index && type == MatcherType::new_atoms) {
+    if (type == MatcherType::new_atoms) {
         index = state().index();
     }
     return {make_atom_matcher(mbr, bound, state().base(), match, type, offset_), index};
@@ -515,17 +465,8 @@ void LitAssignAggr::do_print(std::ostream &out) const {
 }
 
 auto LitAssignAggr::do_output([[maybe_unused]] EvalContext const &ctx, OutputLit &out) const -> bool {
-    if (domain()) {
-        return false;
-    }
-    auto &base = state().base();
-    auto it = base.nth(offset_);
-    auto jt = base.atoms().nth(it.key().first);
-    auto const &state_aggr = jt.value();
-    if (state().single_pass_elems() && state_aggr.is_fact()) {
-        return false;
-    }
-    auto &state_elem = it.value();
+    // NOTE: further elements might be derived, so aggregates are never facts
+    auto &state_elem = state().base().nth(offset_).value();
     state_elem = out.delayed(Sign::none, state_elem != invalid_offset ? std::make_optional(state_elem) : std::nullopt);
     return true;
 }
@@ -543,7 +484,7 @@ auto LitAssignAggr::do_equal_to(Lit const &other) const -> bool {
     return this == &other;
 }
 
-// definition of LitAssignAggr
+// definition of StmAssignAggrElem
 
 auto StmAssignAggrElem::do_body() const -> ULitVec const & {
     return body_;
@@ -585,7 +526,7 @@ void StmAssignAggrElem::do_propagate(SymbolStore &store, [[maybe_unused]] Output
     // been processed. Thus, all element aggregation rules have been
     // processed. Here, aggregates that can match are added to the base and
     // are enqueued.
-    if (state_->propagate(store) && state_->index() != stratified_index) {
+    if (state_->propagate(store)) {
         queue.propagate(state_->index());
     }
 }
@@ -595,18 +536,178 @@ auto StmAssignAggrElem::do_priority() const -> size_t {
 }
 
 void StmAssignAggrElem::do_print_head(std::ostream &out) const {
-    auto p_var = [](std::ostream &out, auto const &x) { out << "X_" << x; };
-    auto p_term = [](std::ostream &out, auto const &x) { out << *x; };
-    out << "#elem(g(" << Util::p_range(state_->global(), p_var) << "),t(" << Util::p_range(tuple_, p_term) << "))";
+    print_elem_head(out, state_->global(), tuple_);
 }
 
 void StmAssignAggrElem::do_print(std::ostream &out) const {
     out << priority_ << ": ";
     print_head(out);
-    if (state_->index() != stratified_index) {
-        out << "[" << state_->index() << "]";
-    }
+    out << "[" << state_->index() << "]";
     out << " <- " << Util::p_range(body_, ", ", [](std::ostream &out, auto const &lit) { out << *lit; }) << ".";
+}
+
+// definition of StateAssignAggrStrat
+
+auto StateAssignAggrStrat::global() const -> VariableVec const & {
+    return global_;
+}
+
+auto StateAssignAggrStrat::term() const -> Term const & {
+    return *term_;
+}
+
+auto StateAssignAggrStrat::domain() const -> bool {
+    return domain_;
+}
+
+auto StateAssignAggrStrat::add(EvalContext const &ctx) -> bool {
+    AtomKeyAssignAggr::construct(*mbr_, ctx.ass(), global_, atom_key_);
+    auto [it, ins] = atoms_.try_emplace(atom_key_->syms());
+    if (ins) {
+        atom_key_ = nullptr;
+    }
+    current_ = it - atoms_.begin();
+    return ins;
+}
+
+auto StateAssignAggrStrat::current() const -> size_t {
+    return current_;
+}
+
+auto StateAssignAggrStrat::atom(size_t index) const -> AtomAssignAggrStrat const & {
+    return atoms_.nth(index)->second;
+}
+
+void StateAssignAggrStrat::add_elem(EvalContext const &ctx, ElemAssignAggrStrat &elem) {
+    // NOTE: a key that was not inserted is reused if it is large enough
+    if (elem_key_ != nullptr && elem_key_size_ < elem.tuple_.size()) {
+        elem_key_ = nullptr;
+    }
+    if (elem_key_ == nullptr) {
+        elem_key_size_ = elem.tuple_.size();
+    }
+    if (!ElementKeyBdAggr::construct(elem_mbr_, ctx, fun_, 0, elem.tuple_, elem.logged_, elem_key_)) {
+        return;
+    }
+    // NOTE: the elements of domain aggregates are facts; minimum and maximum
+    // aggregates do not have to identify duplicate tuples then
+    if (domain_ && (fun_ == AggregateFunction::min || fun_ == AggregateFunction::max)) {
+        values_.accumulate(fun_, elem_key_->span(), true);
+        return;
+    }
+    auto [it, ins] = elems_.try_emplace(elem_key_);
+    if (ins) {
+        elem_key_ = nullptr;
+    }
+    auto &conds = it.value();
+    // NOTE: an empty vector indicates that one of the conditions is a fact
+    if (domain_ || (!ins && conds.empty())) {
+        return;
+    }
+    if (!output_lits(ctx, elem.cond_, ctx.out().cond())) {
+        add_cond(conds, ctx.out().cond_id());
+        return;
+    }
+    conds.clear();
+}
+
+void StateAssignAggrStrat::derive(SymbolStore &store) {
+    for (auto const &[key, conds] : elems_) {
+        values_.accumulate(fun_, key->span(), conds.empty());
+    }
+    auto values = std::visit(
+        [&store](auto vals) {
+            auto res = std::vector<Symbol>{};
+            res.reserve(vals.size());
+            for (auto const &val : vals) {
+                if constexpr (Util::matches<typename decltype(vals)::value_type, Number>) {
+                    res.emplace_back(store.num_ref(val));
+                } else {
+                    res.emplace_back(val);
+                }
+            }
+            return res;
+        },
+        values_.todo_values());
+    // NOTE: values are sorted w.r.t. the aggregate function, which is
+    // descending for maximum aggregates
+    std::ranges::sort(values);
+    auto elems = std::vector<AtomAssignAggrStrat::Elem>{};
+    if (values.size() > 1) {
+        // NOTE: the tuples are copied because the keys are released below
+        elems.reserve(elems_.size());
+        for (auto jt = elems_.begin(), je = elems_.end(); jt != je; ++jt) {
+            auto tuple = jt.key()->span();
+            auto *syms = static_cast<Symbol *>(mbr_->allocate(tuple.size() * sizeof(Symbol), alignof(Symbol)));
+            std::ranges::uninitialized_copy(tuple, std::span{syms, tuple.size()});
+            elems.emplace_back(SymbolSpan{syms, tuple.size()}, std::move(jt.value()));
+        }
+    }
+    atoms_.nth(current_).value().derive(std::move(values), std::move(elems));
+    elems_.clear();
+    elem_key_ = nullptr;
+    elem_mbr_.release();
+    values_ = AtomAssignAggr{fun_};
+}
+
+auto StateAssignAggrStrat::output_lit(EvalContext const &ctx, size_t index, size_t value, OutputLit &out) -> bool {
+    auto &atom = atoms_.nth(index).value();
+    if (atom.fact()) {
+        return false;
+    }
+    if (auto uid = atom.uid(value); uid) {
+        std::ignore = out.delayed(Sign::none, uid);
+        return true;
+    }
+    auto uid = out.delayed(Sign::none, std::nullopt);
+    out_elems_.clear();
+    for (auto const &[tuple, conds] : atom.elems()) {
+        out_elems_.emplace_back(tuple, conds);
+    }
+    out_guards_.clear();
+    out_guards_.emplace_back(Relation::equal, atom.values()[value]);
+    ctx.out().bd_aggr(uid, fun_, out_elems_, out_guards_);
+    atom.define(value, uid);
+    return true;
+}
+
+void StateAssignAggrStrat::print(std::ostream &out) const {
+    print_aggr(out, fun_, global_, *term_, stratified_index);
+}
+
+void StateAssignAggrStrat::output([[maybe_unused]] Logger &log, [[maybe_unused]] SymbolStore &store,
+                                  [[maybe_unused]] OutputStm &out) {
+}
+
+// definition of ElemAssignAggrStrat
+
+auto ElemAssignAggrStrat::cond() const -> ULitVec const & {
+    return cond_;
+}
+
+auto ElemAssignAggrStrat::important() const -> VariableSet {
+    // NOTE: elements are identified by their tuples, so instances differing
+    // only in other local variables of domain literals are duplicates; the
+    // linearizer adds the variables of the other literals, whose output
+    // depends on them, and the global variables are outer ones
+    auto res = VariableSet{};
+    for (auto const &term : tuple_) {
+        term->vars(res);
+    }
+    return res;
+}
+
+auto ElemAssignAggrStrat::do_report(EvalContext const &ctx) -> bool {
+    state_->add_elem(ctx, *this);
+    return true;
+}
+
+auto ElemAssignAggrStrat::do_priority() const -> size_t {
+    return 0;
+}
+
+void ElemAssignAggrStrat::do_print_head(std::ostream &out) const {
+    print_elem_head(out, state_->global(), tuple_);
 }
 
 // definition of LitAssignAggrStrat
@@ -615,60 +716,90 @@ namespace {
 
 class MatcherAssignAggrStrat : public Matcher {
   public:
-    MatcherAssignAggrStrat(StateAssignAggr &state, std::vector<Instantiator> insts, UMatcher matcher)
-        : state_{&state}, insts_{std::move(insts)}, matcher_{std::move(matcher)} {}
+    MatcherAssignAggrStrat(StateAssignAggrStrat &state, std::vector<Instantiator> insts, VariableVec free,
+                           size_t &offset, size_t &value)
+        : state_{&state}, insts_{std::move(insts)}, free_{std::move(free)}, offset_{&offset}, value_{&value} {}
 
   private:
     void do_init(InstantiationContext const &ctx, size_t gen) override {
         for (auto &inst : insts_) {
             inst.init(ctx, gen);
         }
-        matcher_->init(ctx, gen);
     }
     void do_match(EvalContext const &ctx) override {
-        auto [it, ins] = state_->insert_atom(ctx);
-        if (ins) {
-            // ground elems
+        if (state_->add(ctx)) {
             CLINGO_REPORT(ctx.log(), trace) << "<<< begin nested instantiation";
             for (auto &inst : insts_) {
                 inst.bind(ctx.ass(), state_->global());
                 std::ignore = inst.instantiate(ctx.log(), ctx.store(), ctx.out(), nullptr);
             }
             CLINGO_REPORT(ctx.log(), trace) << ">>> end nested instantiation";
-            // propagate aggregate
-            std::ignore = state_->propagate(ctx.store());
-            // ensure that base comprises all atoms
-            state_->base().update(0);
+            state_->derive(ctx.store());
         }
-        matcher_->match(ctx);
+        *offset_ = state_->current();
+        auto values = state_->atom(*offset_).values();
+        begin_ = 0;
+        end_ = 0;
+        if (!free_.empty()) {
+            end_ = values.size();
+        } else if (auto val = state_->term().eval(ctx); val) {
+            // NOTE: when used as a check, the value is looked up directly
+            if (auto it = std::ranges::lower_bound(values, *val); it != values.end() && *it == *val) {
+                begin_ = it - values.begin();
+                end_ = begin_ + 1;
+            }
+        }
     }
-    [[nodiscard]] auto do_next(EvalContext const &ctx) -> bool override { return matcher_->next(ctx); }
-    void do_print(std::ostream &out) const override { matcher_->print(out); }
-    [[nodiscard]] auto do_type() const -> MatcherType override { return matcher_->type(); }
+    [[nodiscard]] auto do_next(EvalContext const &ctx) -> bool override {
+        auto values = state_->atom(*offset_).values();
+        while (begin_ < end_) {
+            for (auto const &var : free_) {
+                ctx.ass()[var] = std::nullopt;
+            }
+            auto index = begin_++;
+            if (state_->term().match(ctx, values[index])) {
+                *value_ = index;
+                return true;
+            }
+        }
+        return false;
+    }
+    void do_print(std::ostream &out) const override { state_->print(out); }
 
-    StateAssignAggr *state_;
+    StateAssignAggrStrat *state_;
     InstantiatorVec insts_;
-    UMatcher matcher_;
+    VariableVec free_;
+    size_t *offset_;
+    size_t *value_;
+    size_t begin_ = 0;
+    size_t end_ = 0;
 };
 
 } // namespace
 
 void LitAssignAggrStrat::do_vars(VariableSet &vars, VarSelectMode mode) const {
-    if (mode != VarSelectMode::provide) {
-        vars.insert(state().global().begin(), state().global().end());
-    }
-    if (mode != VarSelectMode::depend) {
-        state().term().vars(vars);
+    switch (mode) {
+        case VarSelectMode::all: {
+            vars.insert(state_->global().begin(), state_->global().end());
+            state_->term().vars(vars);
+            break;
+        }
+        case VarSelectMode::provide: {
+            state_->term().vars(vars, true);
+            break;
+        }
+        case VarSelectMode::depend: {
+            vars.insert(state_->global().begin(), state_->global().end());
+            break;
+        }
     }
 }
 
 auto LitAssignAggrStrat::do_domain() const -> bool {
-    assert(state().single_pass_elems());
-    return state().domain_elems();
+    return state_->domain();
 }
 
 auto LitAssignAggrStrat::do_single_pass() const -> bool {
-    assert(state().single_pass_elems());
     return true;
 }
 
@@ -676,18 +807,20 @@ auto LitAssignAggrStrat::do_functional() const -> bool {
     return true;
 }
 
-auto LitAssignAggrStrat::do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type,
+auto LitAssignAggrStrat::do_matcher(std::pmr::monotonic_buffer_resource &mbr, [[maybe_unused]] MatcherType type,
                                     std::vector<bool> const &bound) -> std::pair<UMatcher, std::optional<size_t>> {
     offset_ = invalid_offset;
+    value_ = invalid_offset;
     auto lin = Linearizer{mbr, EstimateFunction::average, EstimateSelector::pred, AssignmentHeuristic{}};
     auto queue = Queue{};
     lin.start(queue);
     for (auto &elem : elems_) {
-        lin.prepare(elem, elem.body(), elem.important(), state().global());
+        lin.prepare(elem, elem.cond(), elem.important(), state_->global());
     }
-    auto &match = static_cast<MatchAssignAggr &>(*this);
-    return {std::make_unique<MatcherAssignAggrStrat>(
-                state(), queue.release(), make_atom_matcher(mbr, bound, state().base(), match, type, offset_)),
+    auto free = VariableSet{};
+    state_->term().vars(free, true);
+    erase_if(free, [&bound](auto const &var) { return bound[var]; });
+    return {std::make_unique<MatcherAssignAggrStrat>(*state_, queue.release(), free.release(), offset_, value_),
             std::nullopt};
 }
 
@@ -697,47 +830,36 @@ auto LitAssignAggrStrat::do_score(std::vector<bool> const &bound, [[maybe_unused
     // as a check, the literal is placed after all literals binding variables
     // like other nested instantiations
     auto vars = VariableSet{};
-    state().term().vars(vars);
+    state_->term().vars(vars);
     return std::ranges::all_of(vars, [&bound](auto var) { return bound[var]; }) ? std::numeric_limits<double>::max()
                                                                                 : 0;
-}
-
-void LitAssignAggrStrat::do_print(std::ostream &out) const {
-    state().print(out, true);
-}
-
-auto LitAssignAggrStrat::do_output([[maybe_unused]] EvalContext const &ctx, OutputLit &out) const -> bool {
-    assert(state().single_pass_elems());
-    if (domain()) {
-        return false;
-    }
-    auto &base = state().base();
-    auto it = base.nth(offset_);
-    auto jt = base.atoms().nth(it.key().first);
-    auto const &state_aggr = jt.value();
-    if (state_aggr.is_fact()) {
-        return false;
-    }
-    auto &state_elem = it.value();
-    state_elem = out.delayed(Sign::none, state_elem != invalid_offset ? std::make_optional(state_elem) : std::nullopt);
-    return true;
-}
-
-auto LitAssignAggrStrat::do_copy() const -> ULit {
-    return std::make_unique<LitAssignAggrStrat>(state(), elems_);
 }
 
 auto LitAssignAggrStrat::do_domain_size([[maybe_unused]] EstimateSelector sel) const -> std::optional<double> {
     return std::nullopt;
 }
 
+void LitAssignAggrStrat::do_print(std::ostream &out) const {
+    state_->print(out);
+}
+
+auto LitAssignAggrStrat::do_output(EvalContext const &ctx, OutputLit &out) const -> bool {
+    assert(offset_ != invalid_offset && value_ != invalid_offset);
+    return state_->output_lit(ctx, offset_, value_, out);
+}
+
+auto LitAssignAggrStrat::do_copy() const -> ULit {
+    return std::make_unique<LitAssignAggrStrat>(*state_, elems_);
+}
+
 auto LitAssignAggrStrat::do_hash() const -> size_t {
-    // NOLINTNEXTLINE
-    return Util::value_hash(reinterpret_cast<uintptr_t>(this));
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    return Util::value_hash(reinterpret_cast<uintptr_t>(state_));
 }
 
 auto LitAssignAggrStrat::do_equal_to(Lit const &other) const -> bool {
-    return this == &other;
+    auto const *x = dynamic_cast<LitAssignAggrStrat const *>(&other);
+    return x != nullptr && state_ == x->state_;
 }
 
 } // namespace CppClingo::Ground

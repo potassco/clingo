@@ -146,8 +146,9 @@ class ElementKeyBdAggr {
     //! The key is constructed in the given target, which is allocated if it
     //! is null. Returns false if the tuple cannot be evaluated or its weight
     //! is irrelevant for the aggregate function.
-    [[nodiscard]] static auto construct(auto &mbr, EvalContext const &ctx, AggregateFunction fun, size_t atom_idx,
-                                        UTermVec const &tuple, bool &logged, ElementKeyBdAggr *&target) -> bool;
+    [[nodiscard]] static auto construct(std::pmr::monotonic_buffer_resource &mbr, EvalContext const &ctx,
+                                        AggregateFunction fun, size_t atom_idx, UTermVec const &tuple, bool &logged,
+                                        ElementKeyBdAggr *&target) -> bool;
 
     //! Get the tuple.
     [[nodiscard]] auto span() const -> SymbolSpan;

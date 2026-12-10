@@ -1,6 +1,7 @@
 #pragma once
 
 #include <clingo/ground/base.hh>
+#include <clingo/ground/body_aggregate.hh>
 #include <clingo/ground/instantiator.hh>
 #include <clingo/ground/literal.hh>
 #include <clingo/ground/matcher.hh>
@@ -40,8 +41,6 @@ class AtomAssignAggr {
     //! Accumulate a tuple.
     void accumulate(AggregateFunction fun, SymbolSpan tup, bool fact);
 
-    //! Check if the aggregate in its current state is a fact.
-    [[nodiscard]] auto is_fact() const;
     //! Get the values to propagate.
     [[nodiscard]] auto todo_values() -> std::variant<NumberSpan, SymbolSpan>;
 
@@ -79,15 +78,10 @@ class BaseAssignAggr : public BaseImpl<std::pair<size_t, Symbol>, BaseAssignAggr
     using AtomSet = Util::ordered_map<Key, size_t>;
 
     //! Construct an empty base.
-    BaseAssignAggr(size_t size, bool domain_elems, bool single_pass_elems)
-        : atoms_{0, Util::array_hash{size}, Util::array_equal_to{size}}, domain_elems_{domain_elems},
-          single_pass_elems_{single_pass_elems} {}
+    explicit BaseAssignAggr(size_t size) : atoms_{0, Util::array_hash{size}, Util::array_equal_to{size}} {}
 
-    //! Check if the given atom is a fact.
-    //!
-    //! This function does not take into account to which generation an atom belongs.
-    //! It can also return true for atoms added to upcoming generations.
-    [[nodiscard]] auto is_fact(Key sym) const -> bool;
+    //! Atoms are never facts because further elements can be derived.
+    static auto is_fact([[maybe_unused]] Key sym) -> bool { return false; }
     //! Add an atom to the base.
     //!
     //! This function should be called during propagation if an aggregate can match.
@@ -110,73 +104,32 @@ class BaseAssignAggr : public BaseImpl<std::pair<size_t, Symbol>, BaseAssignAggr
     //! Get the derived atoms.
     [[nodiscard]] auto derived() -> AtomSet &;
 
-    //! Check whether all relevant elements of the aggregate are domain.
-    [[nodiscard]] auto domain_elems() const -> bool;
-    //! Check whether all relevant elements of the aggregate can be grounded in a single pass.
-    [[nodiscard]] auto single_pass_elems() const -> bool;
-
   private:
     AtomMap atoms_;
     AtomSet derived_;
-    bool domain_elems_;
-    bool single_pass_elems_;
 };
 
 class StmAssignAggrElem;
 
-//! State storing all necessary information to ground assignment aggregates.
+class AtomKeyAssignAggr;
+
+//! State storing all necessary information to ground assignment aggregates
+//! whose elements need multiple grounding passes.
 class StateAssignAggr : public State {
   public:
-    class AtomKey;
-    //! Keys for aggregate elements storing their tuple and their aggregate atom index.
-    //!
-    //! The atom index is used to store all elements in one big hash table.
-    class ElementKey {
-      private:
-        struct priv_tag {};
-
-      public:
-        //! Construct the element.
-        ElementKey(priv_tag tag, EvalContext const &ctx, AggregateFunction fun, size_t atom_idx,
-                   StmAssignAggrElem &elem, bool &res);
-
-        //! Prevent copying and moving.
-        ElementKey(ElementKey const &other) = delete;
-        //! Construct an element key evaluating the given tuple.
-        [[nodiscard]] static auto construct(auto &mbr, EvalContext const &ctx, AggregateFunction fun, size_t atom_idx,
-                                            StmAssignAggrElem &elem) -> bool;
-
-        //! Get the tuple.
-        [[nodiscard]] auto span() const -> SymbolSpan;
-        //! Compute a hash for the key.
-        [[nodiscard]] auto hash() const -> size_t;
-        //! Compare to element keys.
-        friend auto operator==(ElementKey const &a, ElementKey const &b) -> bool;
-
-      private:
-        // Note that these two could be combined to save a little bit of memory.
-        size_t n_;
-        size_t atom_idx_;
-        // NOLINTBEGIN
-        CLINGO_IGNORE_ZERO_SIZED_ARRAY_B
-        Symbol syms_[0];
-        CLINGO_IGNORE_ZERO_SIZED_ARRAY_E
-        // NOLINTEND
-    };
-
     //! A map from global variables to the aggregate representation.
     using AtomMap = BaseAssignAggr::AtomMap;
     //! A map from tuples to their conditions.
     //!
     //! Each value in the map represents an aggregate element.
-    using ElementMap = Util::ordered_map<ElementKey *, Util::small_vector<size_t>>;
+    using ElementMap = Util::ordered_map<ElementKeyBdAggr *, Util::small_vector<size_t>>;
 
     //! Initialize an aggregate state.
     StateAssignAggr(std::pmr::monotonic_buffer_resource &mbr, VariableVec global, UTerm term, AggregateFunction fun,
-                    size_t index, bool domain_elems, bool single_pass_elems)
-        : base_{global.size(), domain_elems, single_pass_elems}, global_{std::move(global)}, term_{std::move(term)},
-          mbr_{&mbr}, index_{index}, fun_{fun} {
-        assert(fun_ != AggregateFunction::count);
+                    size_t index)
+        : base_{global.size()}, global_{std::move(global)}, term_{std::move(term)}, mbr_{&mbr}, index_{index},
+          fun_{fun} {
+        assert(fun_ != AggregateFunction::count && index_ != stratified_index);
     }
 
     //! Get the global variables in the aggregate.
@@ -187,15 +140,6 @@ class StateAssignAggr : public State {
     [[nodiscard]] auto term() const -> Term const &;
     //! Get the aggregate function.
     [[nodiscard]] auto fun() const -> AggregateFunction;
-    //! Indicates that the elements are domain.
-    //!
-    //! This does not take into account the body prefix of elements.
-    [[nodiscard]] auto domain_elems() const -> bool;
-    //! Indicates that all necessary elements can be grounded in a single
-    //! pass.
-    //!
-    //! This does not take into account the body prefix of elements.
-    [[nodiscard]] auto single_pass_elems() const -> bool;
     //! Get the update index.
     [[nodiscard]] auto index() const -> size_t;
 
@@ -215,7 +159,7 @@ class StateAssignAggr : public State {
     auto atom_index(AtomMap::iterator it) -> size_t;
 
     //! Print a non-ground representation of the aggregate.
-    void print(std::ostream &out, bool print_index);
+    void print(std::ostream &out, bool print_index) const;
 
     //! Get the underlying atom base.
     [[nodiscard]] auto base() -> BaseAssignAggr &;
@@ -233,7 +177,7 @@ class StateAssignAggr : public State {
     UTerm term_;
     std::vector<size_t> queue_;
     std::pmr::monotonic_buffer_resource *mbr_;
-    AtomKey *atom_key_ = nullptr;
+    AtomKeyAssignAggr *atom_key_ = nullptr;
     size_t index_;
     AggregateFunction fun_;
 };
@@ -317,9 +261,8 @@ class StmAssignAggrElem : public Stm {
     //! Construct the statement.
     //!
     //! The first num_cond literals of the body must form the aggregate
-    //! element's condition. In the multi-pass case, the following literals
-    //! bind the global variables of the aggregate; in the single-pass case,
-    //! the enclosing instantiation binds them (see Instantiator::bind).
+    //! element's condition and the following literals bind the global
+    //! variables of the aggregate.
     StmAssignAggrElem(StateAssignAggr &state, UTermVec tuple, ULitVec body, size_t num_cond, size_t priority,
                       ProfileNodeInternal *node)
         : state_{&state}, tuple_{std::move(tuple)}, body_{std::move(body)}, node_{node}, num_cond_{num_cond},
@@ -338,7 +281,6 @@ class StmAssignAggrElem : public Stm {
 
   private:
     friend class StateAssignAggr;
-    friend class StateAssignAggr::ElementKey;
 
     [[nodiscard]] auto do_body() const -> ULitVec const & override;
     [[nodiscard]] auto do_important() const -> VariableSet override;
@@ -354,7 +296,7 @@ class StmAssignAggrElem : public Stm {
     auto get_cond_(EvalContext const &ctx) -> std::pair<size_t, bool>;
 
     StateAssignAggr *state_;
-    StateAssignAggr::ElementKey *key_ = nullptr;
+    ElementKeyBdAggr *key_ = nullptr;
     UTermVec tuple_;
     ULitVec body_;
     ProfileNodeInternal *node_;
@@ -367,12 +309,175 @@ static_assert(std::is_nothrow_move_constructible_v<StmAssignAggrElem>);
 static_assert(std::is_nothrow_move_assignable_v<StmAssignAggrElem>);
 static_assert(std::is_copy_assignable_v<StmAssignAggrElem>);
 
+class ElemAssignAggrStrat;
+
+//! The ground representation of a stratified assignment aggregate.
+class AtomAssignAggrStrat {
+  public:
+    //! An element given by its tuple and the ids of its conditions.
+    //!
+    //! An empty vector of conditions indicates a fact.
+    using Elem = std::pair<SymbolSpan, Util::small_vector<size_t>>;
+
+    //! Set the possible values and the elements of the aggregate.
+    //!
+    //! The values must be sorted and the elements are only needed if there
+    //! is more than one value.
+    void derive(std::vector<Symbol> values, std::vector<Elem> elems) {
+        values_ = std::move(values);
+        elems_ = std::move(elems);
+        if (!fact()) {
+            uids_.resize(values_.size(), invalid_offset);
+        }
+    }
+    //! Get the sorted values the aggregate can take.
+    [[nodiscard]] auto values() const -> std::span<Symbol const> { return values_; }
+    //! Check if the aggregate has exactly one value, which is then a fact.
+    [[nodiscard]] auto fact() const -> bool { return values_.size() == 1; }
+    //! Get the elements of the aggregate.
+    [[nodiscard]] auto elems() const -> std::span<Elem const> { return elems_; }
+    //! Get the unique id of the aggregate with the value at the given index.
+    [[nodiscard]] auto uid(size_t index) const -> std::optional<size_t> {
+        return uids_[index] != invalid_offset ? std::make_optional(uids_[index]) : std::nullopt;
+    }
+    //! Mark the aggregate with the value at the given index as defined.
+    //!
+    //! The elements are released once all values are defined.
+    void define(size_t index, size_t uid) {
+        assert(uids_[index] == invalid_offset);
+        uids_[index] = uid;
+        if (++defined_ == uids_.size()) {
+            elems_ = {};
+        }
+    }
+
+  private:
+    std::vector<Symbol> values_;
+    std::vector<Elem> elems_;
+    std::vector<size_t> uids_;
+    size_t defined_ = 0;
+};
+
+//! State to capture a set of stratified assignment aggregates.
+//!
+//! The elements of an aggregate are grounded once per assignment of the
+//! global variables by a nested instantiation.
+class StateAssignAggrStrat : public State {
+  public:
+    //! Construct an empty state.
+    StateAssignAggrStrat(std::pmr::monotonic_buffer_resource &mbr, VariableVec global, UTerm term,
+                         AggregateFunction fun, bool domain)
+        : global_{std::move(global)}, term_{std::move(term)},
+          atoms_{0, Util::array_hash{global_.size()}, Util::array_equal_to{global_.size()}}, values_{fun}, mbr_{&mbr},
+          fun_{fun}, domain_{domain} {
+        assert(fun_ != AggregateFunction::count);
+    }
+
+    //! Get the global variables in the aggregate.
+    [[nodiscard]] auto global() const -> VariableVec const &;
+    //! Get the target term to assign values to.
+    [[nodiscard]] auto term() const -> Term const &;
+    //! Indicates that all literals in conditions are domain.
+    [[nodiscard]] auto domain() const -> bool;
+
+    //! Add the aggregate for the global variables in the assignment and make
+    //! it the current one.
+    //!
+    //! Returns true if the aggregate has not been added before.
+    [[nodiscard]] auto add(EvalContext const &ctx) -> bool;
+    //! Get the index of the current aggregate.
+    [[nodiscard]] auto current() const -> size_t;
+    //! Get the aggregate with the given index.
+    [[nodiscard]] auto atom(size_t index) const -> AtomAssignAggrStrat const &;
+    //! Add an element to the current aggregate.
+    void add_elem(EvalContext const &ctx, ElemAssignAggrStrat &elem);
+    //! Derive the values of the current aggregate once all its elements have
+    //! been added.
+    void derive(SymbolStore &store);
+    //! Output the aggregate with the given index and value index.
+    //!
+    //! The aggregate is defined when it is output for the first time. Returns
+    //! false if the aggregate is a fact.
+    [[nodiscard]] auto output_lit(EvalContext const &ctx, size_t index, size_t value, OutputLit &out) -> bool;
+
+    //! Print a non-ground representation of the aggregate.
+    void print(std::ostream &out) const;
+
+    //! Nothing to output because aggregates are defined when they are output.
+    void output(Logger &log, SymbolStore &store, OutputStm &out) override;
+
+  private:
+    using AtomMap = Util::ordered_map<Symbol const *, AtomAssignAggrStrat, Util::array_hash, Util::array_equal_to>;
+    using ElementMap = Util::ordered_map<ElementKeyBdAggr *, Util::small_vector<size_t>>;
+
+    VariableVec global_;
+    UTerm term_;
+    AtomMap atoms_;
+    // NOTE: the elements and values of the current aggregate; the keys of
+    // the elements are released once the aggregate is derived
+    std::pmr::monotonic_buffer_resource elem_mbr_;
+    ElementMap elems_;
+    ElementKeyBdAggr *elem_key_ = nullptr;
+    size_t elem_key_size_ = 0;
+    AtomAssignAggr values_;
+    std::vector<OutputStm::BdElem> out_elems_;
+    std::vector<OutputStm::Guard> out_guards_;
+    std::pmr::monotonic_buffer_resource *mbr_;
+    AtomKeyAssignAggr *atom_key_ = nullptr;
+    size_t current_ = 0;
+    AggregateFunction fun_;
+    bool domain_;
+};
+
+//! Gather the elements of a stratified assignment aggregate.
+//!
+//! Instances are reported by the nested instantiation of the literal.
+class ElemAssignAggrStrat : public InstanceCallback {
+  public:
+    //! Construct the element with the given tuple and condition.
+    ElemAssignAggrStrat(StateAssignAggrStrat &state, UTermVec tuple, ULitVec cond, ProfileNodeInternal *node)
+        : state_{&state}, tuple_{std::move(tuple)}, cond_{std::move(cond)}, node_{node} {}
+
+    //! Copy constructor.
+    ElemAssignAggrStrat(ElemAssignAggrStrat const &other)
+        : state_{other.state_}, tuple_{copy_uvec(other.tuple_)}, cond_{copy_uvec(other.cond_)}, node_{other.node_} {}
+    //! Move constructor.
+    ElemAssignAggrStrat(ElemAssignAggrStrat &&other) noexcept = default;
+    //! Copy assignment.
+    auto operator=(ElemAssignAggrStrat const &other) -> ElemAssignAggrStrat & = delete;
+    //! Move assignment.
+    auto operator=(ElemAssignAggrStrat &&other) noexcept -> ElemAssignAggrStrat & = default;
+    //! Destroy the element.
+    ~ElemAssignAggrStrat() override = default;
+
+    //! Get the condition of the element.
+    [[nodiscard]] auto cond() const -> ULitVec const &;
+    //! Get the variables of the element that must be distinguished.
+    [[nodiscard]] auto important() const -> VariableSet;
+
+  private:
+    friend class StateAssignAggrStrat;
+
+    [[nodiscard]] auto do_report(EvalContext const &ctx) -> bool override;
+    [[nodiscard]] auto do_priority() const -> size_t override;
+    void do_print_head(std::ostream &out) const override;
+    [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return node_; }
+
+    StateAssignAggrStrat *state_;
+    UTermVec tuple_;
+    ULitVec cond_;
+    ProfileNodeInternal *node_;
+    bool logged_ = false;
+};
+
+static_assert(std::is_nothrow_move_constructible_v<ElemAssignAggrStrat>);
+
 //! Literal representing a stratified assignment aggregate.
-class LitAssignAggrStrat : public Lit, private MatchAssignAggr {
+class LitAssignAggrStrat : public Lit {
   public:
     //! Construct an assignment aggregate literal.
-    LitAssignAggrStrat(StateAssignAggr &state, std::vector<StmAssignAggrElem> elems)
-        : MatchAssignAggr{state}, elems_{std::move(elems)} {}
+    LitAssignAggrStrat(StateAssignAggrStrat &state, std::vector<ElemAssignAggrStrat> elems)
+        : state_{&state}, elems_{std::move(elems)} {}
 
   private:
     void do_vars(VariableSet &vars, VarSelectMode mode) const override;
@@ -387,14 +492,13 @@ class LitAssignAggrStrat : public Lit, private MatchAssignAggr {
                                   std::vector<bool> const &bound)
         -> std::pair<UMatcher, std::optional<size_t>> override;
 
-    [[nodiscard]] auto do_score([[maybe_unused]] std::vector<bool> const &bound, [[maybe_unused]] double estimate) const
-        -> double override;
+    [[nodiscard]] auto do_score(std::vector<bool> const &bound, double estimate) const -> double override;
 
     [[nodiscard]] auto do_domain_size(EstimateSelector sel) const -> std::optional<double> override;
 
     void do_print(std::ostream &out) const override;
 
-    auto do_output([[maybe_unused]] EvalContext const &ctx, OutputLit &out) const -> bool override;
+    auto do_output(EvalContext const &ctx, OutputLit &out) const -> bool override;
 
     [[nodiscard]] auto do_copy() const -> ULit override;
 
@@ -402,8 +506,10 @@ class LitAssignAggrStrat : public Lit, private MatchAssignAggr {
 
     [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
 
-    std::vector<StmAssignAggrElem> elems_;
+    StateAssignAggrStrat *state_;
+    std::vector<ElemAssignAggrStrat> elems_;
     size_t offset_ = invalid_offset;
+    size_t value_ = invalid_offset;
 };
 
 //! @}

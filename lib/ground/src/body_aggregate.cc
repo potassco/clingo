@@ -252,8 +252,9 @@ ElementKeyBdAggr::ElementKeyBdAggr([[maybe_unused]] priv_tag tag, EvalContext co
     res = true;
 }
 
-auto ElementKeyBdAggr::construct(auto &mbr, EvalContext const &ctx, AggregateFunction fun, size_t atom_idx,
-                                 UTermVec const &tuple, bool &logged, ElementKeyBdAggr *&target) -> bool {
+auto ElementKeyBdAggr::construct(std::pmr::monotonic_buffer_resource &mbr, EvalContext const &ctx,
+                                 AggregateFunction fun, size_t atom_idx, UTermVec const &tuple, bool &logged,
+                                 ElementKeyBdAggr *&target) -> bool {
     auto n = sizeof(ElementKeyBdAggr) + tuple.size() * sizeof(Symbol);
     if (target == nullptr) {
         target = static_cast<ElementKeyBdAggr *>(mbr.allocate(n, alignof(ElementKeyBdAggr)));
