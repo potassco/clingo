@@ -37,13 +37,17 @@ namespace CppClingo::Input {
 // - {h} :- a.
 //   - depend:
 //     - positive: a
-//     - negative: h
 //   - provide: h
 // - g | h :- a.
 //   - depend:
 //     - positive: a
-//     - negative: g, h
 //   - provide: g, h
+//
+// The head atoms of choices and disjunctions are not dependencies; such
+// statements are marked as not normal instead. Thus, they are not ordered
+// after other statements defining their head atoms, which can make the
+// simplification of disjunctions with fact heads come too late, e.g., in
+// `p(2) | q(X+1) :- q(X). p(2..3). q(1).` grounding does not terminate.
 
 // graph:
 // - n: number of statements
