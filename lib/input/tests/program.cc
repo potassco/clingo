@@ -264,6 +264,12 @@ TEST_CASE("rewrite_bounds") {
     // bounds are computed again after substituting a variable fixed by bounds
     REQUIRE(rewrite_program({"h(Z) :- X>=1; X<=1; Z<X*X; Z>=0."}) == SV{"#program base.", "h(0)."});
     REQUIRE(rewrite_program({"h(Z) :- X>=1; X<=1; Z<X*X+1; 0<=Z."}) == SV{"#program base.", "h(Z) :- Z=0..1."});
+    // bounds are computed again after evaluating an aggregate whose elements bounds made false
+    REQUIRE(rewrite_program({"h(X) :- X=2..3; q(X); X <= #count { Y : d(Y), X<=1 }."}) == SV{"#program base."});
+    REQUIRE(rewrite_program({":~ X=2..3; #sum+ { X,Y : d(Y), X<2 } < X. [1@1,X]"}) ==
+            SV{"#program base.", " :~ X=2..3. [1@1,X]"});
+    REQUIRE(rewrite_program({"h(X) :- d(X); #sum { 2,a : d(Y), X+1<=X } <= X+1."}) ==
+            SV{"#program base.", "h(X) :- d(X); 0<=1*X+1; X>=-1."});
     // substitutions that introduce new auxiliary variables do not loop
     REQUIRE(rewrite_messages({" :- (Y-Y)=Y<=((Y&X)..|Y|)."}).back() == "rewriting failed");
 }

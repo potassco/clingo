@@ -1886,6 +1886,10 @@ template <bool head>
         }
         auto rel_lit = SimpleHBLiteral<head>{LitComparison{lit.loc(), sign, std::move(lhs), std::move(guards)}};
         auto [state_lit, res_lit] = simplify(ctx, rel_lit);
+        // NOTE: only a remaining comparison is new information for bounds
+        if (state_lit == TruthValue::unknown) {
+            ctx.set_aggregate_evaluated();
+        }
         return {state_lit, std::move(res_lit).value_or(std::move(rel_lit))};
     }
     return {

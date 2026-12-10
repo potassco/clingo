@@ -87,12 +87,18 @@ class RewriteUnpooled {
     //! propagation is limited to a number of rounds and need not reach a
     //! fixed point, so it is not repeated on its own result. A substitution
     //! requests bounds again because it can provide new information, e.g.,
-    //! substituting X=1 turns Z<X*X into Z<1.
+    //! substituting X=1 turns Z<X*X into Z<1. So does an aggregate that
+    //! simplification evaluates to a comparison, e.g., after bounds made all
+    //! its elements false. This terminates because each evaluation removes
+    //! an aggregate guard and no step adds guards (unpooling relations only
+    //! splits an aggregate with two guards into two aggregates with one).
     void normalize_(Stm stm, std::string const &indent, bool bounds) const {
+        static_cast<void>(ctx_->clear_aggregate_evaluated());
         auto [state_stm, res_stm] = simplify(*ctx_, stm);
         if (res_stm) {
             CLINGO_REPORT(ctx_->logger(), debug) << indent << "simplify: " << *res_stm;
         }
+        bounds = ctx_->clear_aggregate_evaluated() || bounds;
         if (state_stm == TruthValue::top && !keep()) {
             return;
         }

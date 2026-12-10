@@ -218,17 +218,24 @@ class RewriteContext {
     //! Clear the removal flag and return its previous value.
     [[nodiscard]] auto clear_removed() -> bool { return std::exchange(removed_, false); }
 
+    //! Mark that an aggregate has been evaluated and replaced by a comparison.
+    void set_aggregate_evaluated() { aggregate_evaluated_ = true; }
+
+    //! Clear the evaluation flag and return its previous value.
+    [[nodiscard]] auto clear_aggregate_evaluated() -> bool { return std::exchange(aggregate_evaluated_, false); }
+
   private:
-    Logger &log_;                    //!< Logger to report messages.
-    RewriteOptions const &opts_;     //!< The rewrite options.
-    TheoryAtomParser const &parser_; //!< The theory parser.
-    ConstMap const &const_map_;      //!< Constant definitions.
-    ParamMap const &param_map_;      //!< Map of Parameters.
-    NameGen gen_;                    //!< Generator to create fresh variable names.
-    std::vector<AuxTermVec> aux_;    //!< Vector of variable term pairs.
-    bool has_error_ = false;         //!< Indicate that there was an error.
-    bool keep_parts_ = false;        //!< Keep parts with variables whose truth value is fixed.
-    bool removed_ = false;           //!< Indicate that parts with variables have been removed.
+    Logger &log_;                      //!< Logger to report messages.
+    RewriteOptions const &opts_;       //!< The rewrite options.
+    TheoryAtomParser const &parser_;   //!< The theory parser.
+    ConstMap const &const_map_;        //!< Constant definitions.
+    ParamMap const &param_map_;        //!< Map of Parameters.
+    NameGen gen_;                      //!< Generator to create fresh variable names.
+    std::vector<AuxTermVec> aux_;      //!< Vector of variable term pairs.
+    bool has_error_ = false;           //!< Indicate that there was an error.
+    bool keep_parts_ = false;          //!< Keep parts with variables whose truth value is fixed.
+    bool removed_ = false;             //!< Indicate that parts with variables have been removed.
+    bool aggregate_evaluated_ = false; //!< Indicate that an aggregate has been replaced by a comparison.
 };
 
 //! @}
