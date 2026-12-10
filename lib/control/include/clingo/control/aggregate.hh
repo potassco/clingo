@@ -18,6 +18,9 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::P
 //! Translate body aggregates.
 void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::ProfileNodeInternal *node);
 
+//! Translate sort aggregates.
+void build_bd_lit(BuildContext &ctx, Input::BdLitSort const &lit, Ground::ProfileNodeInternal *node);
+
 //! @}
 
 } // namespace CppClingo::Control

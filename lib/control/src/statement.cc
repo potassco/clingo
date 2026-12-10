@@ -7,97 +7,9 @@
 
 #include <clingo/input/print.hh> // IWYU pragma: keep (output operators used in macros or templates)
 
-#include <clingo/ground/sort.hh>
-
 namespace CppClingo::Control {
 
 namespace {
-
-void build_sort(BuildContext &ctx, Input::BdLitSort const &lit, Ground::ProfileNodeInternal *node) {
-    auto vars_global = Ground::VariableSet{};
-    auto vars_body = ctx.body_vars();
-    auto lhs = build_term(ctx.var_map(), lit.lhs());
-
-    auto dom = true;      // all literals in conditions are domain
-    auto sp_elems = true; // all conditions are single-pass
-    auto elems = std::vector<std::tuple<Ground::UTermVec, Ground::ULitVec>>{};
-    elems.reserve(lit.elems().size());
-    for (auto const &elem : lit.elems()) {
-        auto elem_vars = Ground::VariableSet{};
-        // tuple
-        auto tuple = Ground::UTermVec{};
-        tuple.reserve(elem.tuple().size());
-        for (auto const &term : elem.tuple()) {
-            tuple.emplace_back(build_term(ctx.var_map(), term));
-            tuple.back()->vars(elem_vars);
-        }
-        // condition
-        auto cond = Ground::ULitVec{};
-        cond.reserve(elem.cond().size());
-        for (auto const &lit : elem.cond()) {
-            sp_elems = sp_elems && ctx.single_pass(lit);
-            build_lit(ctx, lit,
-                      // NOLINTNEXTLINE
-                      [&cond, &elem_vars]<class Lit>(Lit &&glit) {
-                          glit->vars(elem_vars, Ground::VarSelectMode::all);
-                          cond.emplace_back(std::forward<Lit>(glit));
-                      });
-        }
-        dom = dom && std::ranges::all_of(cond, [](auto const &glit) { return glit->domain(); });
-        for (auto const &var : elem_vars) {
-            if (vars_body.contains(var)) {
-                vars_global.emplace(var);
-            }
-        };
-        elems.emplace_back(std::move(tuple), std::move(cond));
-    }
-
-    // NOTE: the elements of single-pass aggregates are instantiated by their
-    // literal and need no priority
-    auto elem_priority = !sp_elems ? ctx.inc_priority() : 0;
-
-    Ground::ProfileNodeInternal *sub_node = nullptr;
-    auto get_node = [&](bool nested) -> Ground::ProfileNodeInternal * {
-        if (node != nullptr && sub_node == nullptr) {
-            sub_node = &node->add_child(std::make_unique<Ground::ProfileNodeExpression<Input::BdLitSort>>(lit, nested));
-        }
-        return sub_node;
-    };
-
-    // add accumulation rules for tuples
-    auto add_elem = [&]<class T>(auto &state) {
-        for (auto &[tuple, cond] : elems) {
-            auto num = cond.size();
-            cond.reserve(ctx.body().size() + cond.size());
-            for (auto const &lit : ctx.body()) {
-                cond.emplace_back(lit->copy());
-            }
-            ctx.gcomp().add(
-                std::make_unique<T>(state, std::move(tuple), std::move(cond), num, elem_priority, get_node(false)));
-        }
-    };
-
-    // create the elements of single-pass aggregates
-    auto add_sp_elems = [&]<class T>(auto &state) {
-        auto stms = std::vector<T>{};
-        stms.reserve(elems.size());
-        for (auto &[tuple, cond] : elems) {
-            stms.emplace_back(state, std::move(tuple), std::move(cond), get_node(true));
-        }
-        return stms;
-    };
-
-    if (sp_elems) {
-        auto &state = ctx.state<Ground::StateSortAggrStrat>(ctx.mbr(), vars_global.release(), std::move(lhs), dom);
-        ctx.body().emplace_back(std::make_unique<Ground::LitSortAggrStrat>(
-            state, add_sp_elems.operator()<Ground::ElemSortAggrStrat>(state)));
-    } else {
-        auto &state =
-            ctx.state<Ground::StateSortAggr>(ctx.mbr(), vars_global.release(), std::move(lhs), ctx.next_index());
-        add_elem.operator()<Ground::StmSortAggrElem>(state);
-        ctx.body().emplace_back(std::make_unique<Ground::LitSortAggr>(state));
-    }
-}
 
 //! Translator for head literals.
 class BuilderHdLit {
@@ -143,7 +55,7 @@ class BuilderBdLit {
         build_bd_lit(*ctx_, lit, node);
     }
     void operator()(Input::BdLitSort const &lit, Ground::ProfileNodeInternal *node) const {
-        build_sort(*ctx_, lit, node);
+        build_bd_lit(*ctx_, lit, node);
     }
     void operator()(Input::BdLitSimple const &lit, Ground::ProfileNodeInternal *node) const {
         std::ignore = node;

@@ -171,10 +171,10 @@ class BaseBdAggr : public BaseImpl<Symbol const *, BaseBdAggr> {
     //! This function does not take into account to which generation an atom belongs.
     //! It can also return true for atoms added to upcoming generations.
     auto is_fact(Symbol const *sym) const -> bool;
-    //! Add an atom to the base.
+    //! Mark an atom as derived, which adds it to the base.
     //!
     //! This function should be called during propagation if an aggregate can match.
-    void add(AtomMap::iterator it);
+    void derive(AtomMap::iterator it);
 
     //! Get the number of derived atoms.
     [[nodiscard]] auto size() const -> size_t;

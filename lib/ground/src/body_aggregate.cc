@@ -48,7 +48,7 @@ auto BaseBdAggr::is_fact(Symbol const *sym) const -> bool {
     return it != atoms_.end() && it->second.state() == AtomBdAggrState::fact;
 }
 
-void BaseBdAggr::add(AtomMap::iterator it) {
+void BaseBdAggr::derive(AtomMap::iterator it) {
     // This function is called during propagate where the state is set to
     // something other than unknown.
     assert(it->second.state() != AtomBdAggrState::unknown);
@@ -122,7 +122,7 @@ auto StateBdAggr::propagate() -> bool {
                 state.state(AtomBdAggrState::derived);
             }
             res = true;
-            base_.add(it);
+            base_.derive(it);
         }
         state.dequeue();
     }

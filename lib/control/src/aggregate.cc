@@ -6,6 +6,7 @@
 #include <clingo/ground/assignment_aggregate.hh>
 #include <clingo/ground/body_aggregate.hh>
 #include <clingo/ground/head_aggregate.hh>
+#include <clingo/ground/sort.hh>
 
 #include <clingo/util/algorithm.hh>
 
@@ -27,6 +28,90 @@ auto init_guards(BuildContext &ctx, Ground::VariableSet &vars_global, auto &lit)
     return guards;
 }
 
+//! Build the given terms and collect their variables.
+void build_terms(BuildContext &ctx, auto const &terms, Ground::UTermVec &out, Ground::VariableSet &vars) {
+    for (auto const &term : terms) {
+        out.emplace_back(build_term(ctx.var_map(), term));
+        out.back()->vars(vars);
+    }
+}
+
+//! Build the condition of an aggregate element and collect its variables.
+//!
+//! The flags sp_elems and dom are cleared if the condition is not
+//! single-pass or not domain, respectively. Additional space for the given
+//! number of literals is reserved.
+auto build_cond(BuildContext &ctx, auto const &elem, Ground::VariableSet &vars, bool &sp_elems, bool &dom,
+                size_t reserve = 0) -> Ground::ULitVec {
+    auto cond = Ground::ULitVec{};
+    cond.reserve(elem.cond().size() + reserve);
+    for (auto const &lit : elem.cond()) {
+        sp_elems = sp_elems && ctx.single_pass(lit);
+        build_lit(ctx, lit,
+                  // NOLINTNEXTLINE
+                  [&cond, &vars, &dom]<class Lit>(Lit &&glit) {
+                      glit->vars(vars, Ground::VarSelectMode::all);
+                      cond.emplace_back(std::forward<Lit>(glit));
+                      dom = dom && cond.back()->domain();
+                  });
+    }
+    return cond;
+}
+
+//! The tuples and conditions of the elements of a body or sort aggregate.
+using BdElemVec = std::vector<std::tuple<Ground::UTermVec, Ground::ULitVec>>;
+
+//! Create the element statements of body and sort aggregates.
+template <class Lit> class BdElemBuilder {
+  public:
+    //! Construct the builder for the given literal.
+    BdElemBuilder(BuildContext &ctx, Lit const &lit, Ground::ProfileNodeInternal *node, size_t priority)
+        : ctx_{&ctx}, lit_{&lit}, node_{node}, priority_{priority} {}
+
+    //! Get the profile node of the elements.
+    auto node(bool nested) -> Ground::ProfileNodeInternal * {
+        if (node_ != nullptr && sub_node_ == nullptr) {
+            sub_node_ = &node_->add_child(std::make_unique<Ground::ProfileNodeExpression<Lit>>(*lit_, nested));
+        }
+        return sub_node_;
+    }
+
+    //! Get the priority of the element statements of multi-pass aggregates.
+    [[nodiscard]] auto priority() const -> size_t { return priority_; }
+
+    //! Add the element statements of a multi-pass aggregate.
+    //!
+    //! The rule body is appended to the conditions.
+    template <class T> void add(auto &state, BdElemVec &elems) {
+        for (auto &[tuple, cond] : elems) {
+            auto num = cond.size();
+            cond.reserve(ctx_->body().size() + cond.size());
+            for (auto const &lit : ctx_->body()) {
+                cond.emplace_back(lit->copy());
+            }
+            ctx_->gcomp().add(
+                std::make_unique<T>(state, std::move(tuple), std::move(cond), num, priority_, node(false)));
+        }
+    }
+
+    //! Create the elements of a single-pass aggregate.
+    template <class T> auto add_sp(auto &state, BdElemVec &elems) -> std::vector<T> {
+        auto stms = std::vector<T>{};
+        stms.reserve(elems.size());
+        for (auto &[tuple, cond] : elems) {
+            stms.emplace_back(state, std::move(tuple), std::move(cond), node(true));
+        }
+        return stms;
+    }
+
+  private:
+    BuildContext *ctx_;
+    Lit const *lit_;
+    Ground::ProfileNodeInternal *node_;
+    Ground::ProfileNodeInternal *sub_node_ = nullptr;
+    size_t priority_;
+};
+
 //! Build the tuple of an aggregate element and collect its variables.
 //!
 //! Count aggregates get a weight of 1. For sum aggregates, the second value
@@ -41,10 +126,7 @@ auto build_tuple(BuildContext &ctx, AggregateFunction fun, auto const &elem, Gro
     } else {
         tuple.reserve(elem.tuple().size());
     }
-    for (auto const &term : elem.tuple()) {
-        tuple.emplace_back(build_term(ctx.var_map(), term));
-        tuple.back()->vars(vars);
-    }
+    build_terms(ctx, elem.tuple(), tuple, vars);
     // NOTE: the tuples of count aggregates can be empty
     auto pos = fun == AggregateFunction::sum && std::visit(
                                                     []<class T>(T const &weight) {
@@ -167,18 +249,9 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::P
                 head.emplace(std::make_pair(std::move(term), &base));
             },
             true);
-        // condition
-        auto cond = Ground::ULitVec{};
-        cond.reserve(elem.cond().size() + 1);
-        for (auto const &lit : elem.cond()) {
-            sp_elems = sp_elems && ctx.single_pass(lit);
-            build_lit(ctx, lit,
-                      // NOLINTNEXTLINE
-                      [&cond, &elem_vars]<class Lit>(Lit &&glit) {
-                          glit->vars(elem_vars, Ground::VarSelectMode::all);
-                          cond.emplace_back(std::forward<Lit>(glit));
-                      });
-        }
+        // condition (with space for the aggregate literal)
+        auto dom = true;
+        auto cond = build_cond(ctx, elem, elem_vars, sp_elems, dom, 1);
         add_global(elem_vars, vars_body, vars_global);
         elems.emplace_back(std::move(tuple), std::move(head), std::move(cond));
     }
@@ -225,7 +298,7 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
     auto sp_elems = true;                           // all conditions are single-pass
     auto has_cond = false;                          // at least one element has a condition
     auto pos = lit.fun() == AggregateFunction::sum; // sum aggregate can be turned into a sum+ aggregate
-    auto elems = std::vector<std::tuple<Ground::UTermVec, Ground::ULitVec>>{};
+    auto elems = BdElemVec{};
     elems.reserve(lit.elems().size());
     for (auto const &elem : lit.elems()) {
         auto elem_vars = Ground::VariableSet{};
@@ -233,18 +306,7 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
         auto [tuple, elem_pos] = build_tuple(ctx, lit.fun(), elem, elem_vars);
         pos = pos && elem_pos;
         // condition
-        auto cond = Ground::ULitVec{};
-        cond.reserve(elem.cond().size());
-        for (auto const &lit : elem.cond()) {
-            sp_elems = sp_elems && ctx.single_pass(lit);
-            build_lit(ctx, lit,
-                      // NOLINTNEXTLINE
-                      [&cond, &elem_vars, &dom]<class Lit>(Lit &&glit) {
-                          glit->vars(elem_vars, Ground::VarSelectMode::all);
-                          cond.emplace_back(std::forward<Lit>(glit));
-                          dom = dom && cond.back()->domain();
-                      });
-        }
+        auto cond = build_cond(ctx, elem, elem_vars, sp_elems, dom);
         add_global(elem_vars, vars_body, vars_global);
         has_cond = has_cond || !cond.empty();
         elems.emplace_back(std::move(tuple), std::move(cond));
@@ -270,7 +332,7 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
 
     // NOTE: the elements of single-pass aggregates are instantiated by their
     // literal and need no priority
-    auto elem_priority = !sp_elems ? ctx.inc_priority() : 0;
+    auto stms = BdElemBuilder{ctx, lit, node, !sp_elems ? ctx.inc_priority() : 0};
     auto index = sp_elems ? Ground::stratified_index : ctx.next_index();
     // NOTE: only sum aggregates and aggregates with != guards need a translation that is aware of cycles
     auto neq = std::ranges::any_of(guards, [](auto const &guard) { return guard.first == Relation::not_equal; });
@@ -287,43 +349,11 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
         return body;
     };
 
-    Ground::ProfileNodeInternal *sub_node = nullptr;
-    auto get_node = [&](bool nested) -> Ground::ProfileNodeInternal * {
-        if (node != nullptr && sub_node == nullptr) {
-            sub_node =
-                &node->add_child(std::make_unique<Ground::ProfileNodeExpression<Input::BdLitAggregate>>(lit, nested));
-        }
-        return sub_node;
-    };
-
     // add accumulation rule for neutral tuples
     auto add_empty = [&]<class T>(auto &state, Symbol neutral, Ground::ULitVec &&body) {
         ctx.gcomp().add(std::make_unique<T>(
             state, Util::make_vec<Ground::UTerm>(std::make_unique<Ground::TermSymbol>(lit.loc(), neutral)),
-            std::move(body), 0, elem_priority, get_node(false)));
-    };
-
-    // add accumulation rules for tuples
-    auto add_elem = [&]<class T>(auto &state) {
-        for (auto &[tuple, cond] : elems) {
-            auto num = cond.size();
-            cond.reserve(ctx.body().size() + cond.size());
-            for (auto const &lit : ctx.body()) {
-                cond.emplace_back(lit->copy());
-            }
-            ctx.gcomp().add(
-                std::make_unique<T>(state, std::move(tuple), std::move(cond), num, elem_priority, get_node(false)));
-        }
-    };
-
-    // create the elements of single-pass aggregates
-    auto add_sp_elems = [&]<class T>(auto &state) {
-        auto stms = std::vector<T>{};
-        stms.reserve(elems.size());
-        for (auto &[tuple, cond] : elems) {
-            stms.emplace_back(state, std::move(tuple), std::move(cond), get_node(true));
-        }
-        return stms;
+            std::move(body), 0, stms.priority(), stms.node(false)));
     };
 
     if (assign && sp_elems) {
@@ -331,7 +361,7 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
         auto &state = ctx.state<Ground::StateAssignAggrStrat>(ctx.mbr(), vars_global.release(),
                                                               std::move(guards.front().second), fun, dom);
         ctx.body().emplace_back(std::make_unique<Ground::LitAssignAggrStrat>(
-            state, add_sp_elems.operator()<Ground::ElemAssignAggrStrat>(state)));
+            state, stms.add_sp<Ground::ElemAssignAggrStrat>(state, elems)));
     } else if (assign) {
         assert(lit.sign() == Sign::none && guards.size() == 1 && guards.front().first == Relation::equal);
         auto &state = ctx.state<Ground::StateAssignAggr>(ctx.mbr(), vars_global.release(),
@@ -340,13 +370,13 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
         auto body = create_body(ctx.body().size());
         auto neutral = neutral_val(fun);
         add_empty.operator()<Ground::StmAssignAggrElem>(state, neutral, std::move(body));
-        add_elem.operator()<Ground::StmAssignAggrElem>(state);
+        stms.add<Ground::StmAssignAggrElem>(state, elems);
         ctx.body().emplace_back(std::make_unique<Ground::LitAssignAggr>(state));
     } else if (sp_elems) {
         auto &state =
             ctx.state<Ground::StateBdAggrStrat>(ctx.mbr(), vars_global.release(), std::move(guards), fun, dom);
         ctx.body().emplace_back(std::make_unique<Ground::LitBdAggrStrat>(
-            state, add_sp_elems.operator()<Ground::ElemBdAggrStrat>(state), lit.sign()));
+            state, stms.add_sp<Ground::ElemBdAggrStrat>(state, elems), lit.sign()));
     } else {
         auto mon = Input::reduct_is_monotone(lit.lhs(), fun, lit.rhs());
         auto &state =
@@ -369,8 +399,44 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
         if (add_neutral) {
             add_empty.operator()<Ground::StmBdAggrElem>(state, neutral, std::move(body));
         }
-        add_elem.operator()<Ground::StmBdAggrElem>(state);
+        stms.add<Ground::StmBdAggrElem>(state, elems);
         ctx.body().emplace_back(std::make_unique<Ground::LitBdAggr>(state, lit.sign()));
+    }
+}
+
+void build_bd_lit(BuildContext &ctx, Input::BdLitSort const &lit, Ground::ProfileNodeInternal *node) {
+    auto vars_global = Ground::VariableSet{};
+    auto vars_body = ctx.body_vars();
+    auto lhs = build_term(ctx.var_map(), lit.lhs());
+
+    auto dom = true;      // all literals in conditions are domain
+    auto sp_elems = true; // all conditions are single-pass
+    auto elems = BdElemVec{};
+    elems.reserve(lit.elems().size());
+    for (auto const &elem : lit.elems()) {
+        auto elem_vars = Ground::VariableSet{};
+        // tuple
+        auto tuple = Ground::UTermVec{};
+        tuple.reserve(elem.tuple().size());
+        build_terms(ctx, elem.tuple(), tuple, elem_vars);
+        // condition
+        auto cond = build_cond(ctx, elem, elem_vars, sp_elems, dom);
+        add_global(elem_vars, vars_body, vars_global);
+        elems.emplace_back(std::move(tuple), std::move(cond));
+    }
+
+    // NOTE: the elements of single-pass aggregates are instantiated by their
+    // literal and need no priority
+    auto stms = BdElemBuilder{ctx, lit, node, !sp_elems ? ctx.inc_priority() : 0};
+    if (sp_elems) {
+        auto &state = ctx.state<Ground::StateSortAggrStrat>(ctx.mbr(), vars_global.release(), std::move(lhs), dom);
+        ctx.body().emplace_back(
+            std::make_unique<Ground::LitSortAggrStrat>(state, stms.add_sp<Ground::ElemSortAggrStrat>(state, elems)));
+    } else {
+        auto &state =
+            ctx.state<Ground::StateSortAggr>(ctx.mbr(), vars_global.release(), std::move(lhs), ctx.next_index());
+        stms.add<Ground::StmSortAggrElem>(state, elems);
+        ctx.body().emplace_back(std::make_unique<Ground::LitSortAggr>(state));
     }
 }
 
