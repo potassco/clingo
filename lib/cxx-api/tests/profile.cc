@@ -45,8 +45,6 @@ TEST_CASE_METHOD(Fixture, "profile", "[cxx][profile]") {
     REQUIRE(leaf.type == ProfileType::step);
     REQUIRE(leaf.instances == 100);
     REQUIRE(leaf.matches >= 100);
-    REQUIRE(leaf.time_instantiate >= 0);
-    REQUIRE(leaf.time_propagate >= 0);
 
     //! the generator
     auto &gen_stm_prof = gen_rew_children.back();
@@ -55,8 +53,6 @@ TEST_CASE_METHOD(Fixture, "profile", "[cxx][profile]") {
     REQUIRE(leaf.type == ProfileType::accu);
     REQUIRE(leaf.instances == 10);
     REQUIRE(leaf.matches >= 10);
-    REQUIRE(leaf.time_instantiate >= 0);
-    REQUIRE(leaf.time_propagate >= 0);
 
     //! the integrity constraint
     auto &cns = profile.back();
@@ -67,8 +63,6 @@ TEST_CASE_METHOD(Fixture, "profile", "[cxx][profile]") {
     REQUIRE(leaf.type == ProfileType::step);
     REQUIRE(leaf.instances == 570);
     REQUIRE(leaf.matches >= 570);
-    REQUIRE(leaf.time_instantiate >= 0);
-    REQUIRE(leaf.time_propagate >= 0);
 }
 
 TEST_CASE("profile assignment order", "[cxx][profile]") {

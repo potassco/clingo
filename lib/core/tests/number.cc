@@ -298,7 +298,8 @@ TEST_CASE("number_bitwise") {
 
 namespace {
 
-using int128 = __int128;
+// NOTE: __int128 is a compiler extension
+__extension__ using int128 = __int128;
 
 auto to_string(int128 x) -> std::string {
     if (x == 0) {

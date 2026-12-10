@@ -287,7 +287,8 @@ void StateAssignAggr::output([[maybe_unused]] Logger &log, [[maybe_unused]] Symb
             if (key.first != current) {
                 current = key.first;
                 elems.clear();
-                for (auto const &elem_idx : base_.atoms().nth(current).value().elems()) {
+                auto it = base_.atoms().nth(current);
+                for (auto const &elem_idx : it->second.elems()) {
                     auto const &[tuple, conds] = *tuples_.nth(elem_idx);
                     elems.emplace_back(tuple->span(), conds);
                 }
