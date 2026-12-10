@@ -543,7 +543,7 @@ auto LitProject::do_copy() const -> ULit {
 }
 
 auto LitProject::do_domain() const -> bool {
-    return (domain_ || index_ == stratified_index) && state_->base().domain();
+    return (domain_ || index_ == stratified_index) && state_->update_domain();
 }
 
 auto LitProject::do_single_pass() const -> bool {

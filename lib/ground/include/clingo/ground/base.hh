@@ -379,6 +379,15 @@ class ProjectState {
     //! This populates the projected base.
     void init(InstantiationContext const &ctx, size_t gen);
 
+    //! Check if the base contains facts only and mark the projected atoms as
+    //! facts if so.
+    //!
+    //! Atoms are imported once, so a projected atom imported before its
+    //! source atoms became facts would otherwise stay a non-fact. Every
+    //! derived projected atom has a derived source atom, which is a fact if
+    //! the base contains facts only.
+    auto update_domain() -> bool;
+
     //! Begin a new solving step.
     //!
     //! @param uid a lower bound for the ids generated in the step
@@ -404,6 +413,8 @@ class ProjectState {
         assert(imported_ == 0 || imported_ >= base().size());
         imported_ = imported_ > 0 ? base().size() : 0;
         p_base_.simplify(std::forward<Pred>(pred), rem, fact);
+        // NOTE: simplification reorders the derived atoms
+        fact_offset_ = 0;
     }
 
   private:
@@ -414,6 +425,8 @@ class ProjectState {
     UTerm p_body_;
     Assignment ass_;
     size_t imported_ = 0;
+    //! Projected atoms with smaller indices have been marked as facts.
+    size_t fact_offset_ = 0;
     //! Atoms with smaller ids are from previous steps.
     size_t step_uid_ = 0;
 };

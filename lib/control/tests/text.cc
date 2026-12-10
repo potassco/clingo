@@ -672,6 +672,85 @@ TEST_CASE("grounder_text") {
                                   "#show p/1.\n"
                                   "#show.\n");
         }
+        SECTION("projection_late_facts") {
+            // b(*) is projected while b(0) and b(1) are not yet facts, so the
+            // conditional literal depends on X and the constraint must not
+            // stop after the instance for X=0
+            grd.parse("d(0..1). c(1). b(W) :- d(W); b(W) : x. b(W) :- not b(W+1); d(W). b(1) :- #false : b(Y). "
+                      ":- c(X) : b(Z); d(X).");
+            REQUIRE(grd.ground(params) == GroundResult::unsatisfiable);
+            REQUIRE(buf.view() == "c(1).\n"
+                                  "d(0).\n"
+                                  "d(1).\n"
+                                  "b(0) :- not b(1).\n"
+                                  "b(1) :- not b(2).\n"
+                                  "b(0).\n"
+                                  "b(1).\n"
+                                  " :- .\n"
+                                  "#show c/1.\n"
+                                  "#show d/1.\n"
+                                  "#show b/1.\n"
+                                  "#show.\n");
+        }
+        SECTION("projection_late_facts_negative") {
+            // same as above but the stale projection b(X,*) is used in a
+            // negative literal of a plain constraint; its atoms are facts
+            // because all atoms of b/2 are
+            auto aopts = opts;
+            aopts.project_anonymous = true;
+            auto agrd = Control::Grounder{log, *store, aopts, gopts, *out};
+            agrd.parse("d(0..2). b(W,0) :- d(W), W<2; b(W,0) : x. b(W,0) :- not b(W+1,0); d(W), W<2. "
+                       "b(1,0) :- #false : d(Y), b(Y,_). :- d(X); not b(X,_).");
+            REQUIRE(agrd.ground(params) == GroundResult::unsatisfiable);
+            REQUIRE(buf.view() == "d(0).\n"
+                                  "d(1).\n"
+                                  "d(2).\n"
+                                  "b(0,0) :- not b(1,0).\n"
+                                  "b(1,0) :- not b(2,0).\n"
+                                  "b(0,0).\n"
+                                  "b(1,0).\n"
+                                  " :- .\n"
+                                  "#show d/1.\n"
+                                  "#show b/2.\n"
+                                  "#show.\n");
+        }
+        SECTION("projection_late_facts_steps") {
+            // the projection b(X,*) becomes stale in step a, its atoms are
+            // facts when used in step b, and in step c a choice adds a
+            // non-fact source atom while the upgraded atoms stay facts
+            auto param_a = Input::ProgramParamVec{{store->string("a"), {}}};
+            auto param_b = Input::ProgramParamVec{{store->string("b"), {}}};
+            auto param_c = Input::ProgramParamVec{{store->string("c"), {}}};
+            grd.parse(R"(
+                #program a.
+                d(0..2).
+                b(W,0) :- d(W), W<2; b(W,0) : x.
+                b(W,0) :- not b(W+1,0); d(W), W<2.
+                b(1,0) :- #false : d(Y), b(Y,_).
+                #program b.
+                e(X) :- d(X); b(X,_).
+                #program c.
+                { b(2,1) }.
+                f(X) :- d(X); b(X,_).
+                #show.)");
+            REQUIRE(grd.ground(param_a) == GroundResult::ok);
+            REQUIRE(grd.ground(param_b) == GroundResult::ok);
+            REQUIRE(grd.ground(param_c) == GroundResult::ok);
+            REQUIRE(buf.view() == "d(0).\n"
+                                  "d(1).\n"
+                                  "d(2).\n"
+                                  "b(0,0) :- not b(1,0).\n"
+                                  "b(1,0) :- not b(2,0).\n"
+                                  "b(0,0).\n"
+                                  "b(1,0).\n"
+                                  "#show.\n"
+                                  "e(0).\n"
+                                  "e(1).\n"
+                                  "{ b(2,1) }.\n"
+                                  "f(0).\n"
+                                  "f(1).\n"
+                                  "f(2) :- b(2,*).\n");
+        }
         SECTION("bd_aggr_dom") {
             auto param_a = Input::ProgramParamVec{{store->string("a"), {}}};
             auto param_b = Input::ProgramParamVec{{store->string("b"), {}}};

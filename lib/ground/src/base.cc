@@ -73,6 +73,17 @@ void ProjectState::init(InstantiationContext const &ctx, size_t gen) {
         }
     }
 #endif
+    std::ignore = update_domain();
+}
+
+auto ProjectState::update_domain() -> bool {
+    if (!base_->domain()) {
+        return false;
+    }
+    for (auto n = p_base_.size(); fact_offset_ < n; ++fact_offset_) {
+        p_base_.nth(fact_offset_).value().state = StateAtom::fact;
+    }
+    return true;
 }
 
 //! Add an atom base.
