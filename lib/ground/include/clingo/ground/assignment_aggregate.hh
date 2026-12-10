@@ -43,9 +43,9 @@ namespace CppClingo::Ground {
 //! When the global variables are bound, it grounds the conditions of its
 //! elements (ElemAssignAggrStrat) with nested Instantiators, and
 //! StateAssignAggrStrat derives the values of the current atom
-//! (AtomAssignAggrStrat). If all conditions are domain, the atom has exactly
-//! one value, which is a fact. Each other value is defined in the output
-//! the first time a rule instance outputs it.
+//! (AtomAssignAggrStrat). An atom with exactly one value, for example
+//! because all its tuples are facts, makes this value a fact. Otherwise, each
+//! value is defined in the output the first time a rule instance outputs it.
 //!
 //! **Multi-pass aggregates.** Otherwise, like multi-pass body aggregates,
 //! helper statements (StmAssignAggrElem) add the tuples of the elements and
@@ -54,6 +54,29 @@ namespace CppClingo::Ground {
 //! tuples of the enqueued atoms and adds the pairs of atoms and new values
 //! to the base matched by LitAssignAggr. The atoms are output by
 //! StateAssignAggr::output as body aggregates with an equality guard.
+//!
+//! **Example.** In the program
+//!
+//! @code{.unparsed}
+//! d(1..3). q(1,1). q(2,2). q(2,3). q(3,1). { q(3,2) }.
+//! s(X,S) :- d(X), S = #sum+ { Y : q(X,Y) }.
+//! @endcode
+//!
+//! X is global and the condition is single-pass. For X=1 and X=2, all tuples
+//! are facts, so the atoms have the single values 1 and 5, and s(1,1) and
+//! s(2,5) are facts. For X=3, the tuple 2 depends on the choice, so the atom
+//! has the values 1 and 3:
+//!
+//! @code{.unparsed}
+//! s(3,1) :- #sum+ { 1; 2: q(3,2) } = 1.
+//! s(3,3) :- #sum+ { 1; 2: q(3,2) } = 3.
+//! @endcode
+//!
+//! Adding the rule `q(1,2) :- s(3,3).` makes the aggregate multi-pass. Then
+//! values are never facts because later tuples might change them, so s(2,5)
+//! is output as `s(2,5) :- #sum+ { 2; 3 } = 5.`, and the later tuple 2 adds
+//! the value 3 for X=1, output like the values for X=3.
+//!
 //! @{
 
 //! Extensible ground representation of assignment aggregates.

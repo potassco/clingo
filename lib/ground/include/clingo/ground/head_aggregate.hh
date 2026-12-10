@@ -58,6 +58,31 @@ namespace CppClingo::Ground {
 //! each refined component; atoms whose guards cannot be satisfied keep their
 //! elements without heads, which makes the body false.
 //!
+//! **Example.** In the program
+//!
+//! @code{.unparsed}
+//! item(a,2). item(b,1). item(c,3). bag(1). { bag(2) }. min(1,4). min(2,7).
+//! #sum { W,I : in(B,I) : item(I,W) } >= M :- bag(B), min(B,M).
+//! p(B) :- in(B,I).
+//! @endcode
+//!
+//! B and M are global, and the conditions are single-pass. For bag 1, the
+//! weights can reach 4, so the heads in(1,a), in(1,b), and in(1,c) are
+//! derived and the rules for p(1) are grounded. For bag 2, the weights sum
+//! to at most 6, so the guard cannot hold: no heads are derived, no rules for
+//! p(2) are grounded, and the output
+//!
+//! @code{.unparsed}
+//! #sum { 2,a: in(2,a); 1,b: in(2,b); 3,c: in(2,c) } >= 7 :- bag(2).
+//! @endcode
+//!
+//! only makes bag(2) false. Adding `ok(a). ok(b). ok(c) :- in(1,a).` and the
+//! condition ok(I) makes the conditions depend on the heads, so the aggregate
+//! becomes multi-pass and the guards do not prune: the heads for bag 2 are
+//! derived, too, and the rules for p(2) are grounded, although bag(2) still
+//! cannot be true.
+//!
+//!
 //! The translation of the output for the solver is done by the backend
 //! (lib/output/src/backend.cc).
 //! @{

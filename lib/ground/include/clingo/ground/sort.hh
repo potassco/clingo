@@ -51,6 +51,31 @@ namespace CppClingo::Ground {
 //! enqueued atoms (AtomSortAggr) and adds the pairs of atoms and new pairs to
 //! the base matched by LitSortAggr. The pairs are output by
 //! StateSortAggr::output with the elements whose values lie between them.
+//!
+//! **Example.** In the program
+//!
+//! @code{.unparsed}
+//! q(1). q(4). q(7). { q(2) }.
+//! next(X,Y) :- (X,Y) = #sort { V : q(V) }.
+//! @endcode
+//!
+//! the aggregate has no global variables, so there is a single atom, and
+//! its condition is single-pass. The pair (4,7) is a fact because both values
+//! stem from fact tuples and no other value lies between them. The pairs
+//! (1,2) and (2,4) need q(2), and the pair (1,4) needs it to be false:
+//!
+//! @code{.unparsed}
+//! next(4,7).
+//! next(1,2) :- (1,2) = #sort { 1; 2: q(2) }.
+//! next(1,4) :- (1,4) = #sort { 1; 2: q(2); 4 }.
+//! next(2,4) :- (2,4) = #sort { 2: q(2); 4 }.
+//! @endcode
+//!
+//! Adding the rule `q(8) :- next(4,7).` makes the aggregate multi-pass. Then
+//! pairs are never facts because later values might lie between them, so
+//! (4,7) is output as `next(4,7) :- (4,7) = #sort { 4; 7 }.`, and the later
+//! value 8 adds the pair `next(7,8) :- (7,8) = #sort { 7; 8: q(8) }.`.
+//!
 //! @{
 
 //! Extensible ground representation of multi-pass sort aggregates.

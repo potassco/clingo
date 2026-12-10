@@ -76,6 +76,37 @@ namespace CppClingo::Ground {
 //! fact if the aggregate is monotone. The atoms are output by
 //! StateBdAggr::output after each refined component.
 //!
+//! **Example.** In the program
+//!
+//! @code{.unparsed}
+//! d(1..3). q(1,1). q(2,2). q(2,3). { q(3,2) }.
+//! h(X) :- d(X), #sum+ { Y : q(X,Y) } >= 2.
+//! @endcode
+//!
+//! X is global and Y local, and the condition q(X,Y) is single-pass:
+//! - For X=1, the only tuple 1 is a fact, so the value cannot reach 2 and
+//!   the atom is false.
+//! - For X=2, the first fact tuple already decides the atom, which stops the
+//!   nested instantiation, and h(2) becomes a fact.
+//! - For X=3, the tuple 2 depends on the choice, so the atom is derived and
+//!   output as `h(3) :- #sum+ { 2: q(3,2) } >= 2.`.
+//!
+//! Adding the rule `q(1,2) :- h(3).` makes the condition depend on the head
+//! of the rule, so the aggregate becomes multi-pass. At first, the atom for
+//! X=1 only has the fact tuple 1 and does not match. The atom for X=3
+//! matches, which derives h(3) and then q(1,2), and the new tuple 2 lets the
+//! atom for X=1 match, too. Since #sum+ is monotone, h(2) is still a fact:
+//!
+//! @code{.unparsed}
+//! h(2).
+//! q(1,2) :- h(3).
+//! h(3) :- #sum+ { 2: q(3,2) } >= 2.
+//! h(1) :- #sum+ { 1; 2: q(1,2) } >= 2.
+//! @endcode
+//!
+//! Fact tuples like 1 are output without conditions.
+//!
+//!
 //! The translation of the output for the solver is done by the backend
 //! (lib/output/src/backend.cc).
 //! @{
