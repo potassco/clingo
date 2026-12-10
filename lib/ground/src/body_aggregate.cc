@@ -8,311 +8,9 @@
 
 namespace CppClingo::Ground {
 
-// definition of BoundBdAggr
-
-void BoundBdAggr::accumulate(AggregateFunction fun, SymbolSpan tup, bool fact) {
-    assert(fun != AggregateFunction::count && !tup.empty());
-    if (fun == AggregateFunction::min) {
-        auto &val = std::get<1>(bound_);
-        val.first = std::min(tup.front(), val.first);
-        if (fact) {
-            val.second = std::min(tup.front(), val.second);
-        }
-    } else if (fun == AggregateFunction::max) {
-        auto &val = std::get<1>(bound_);
-        val.second = std::max(tup.front(), val.second);
-        if (fact) {
-            val.first = std::max(tup.front(), val.first);
-        }
-    } else if (tup.front().type() == SymbolType::number) {
-        auto const &num = tup.front().num();
-        if (fun == AggregateFunction::sum || num > 0) {
-            auto &val = std::get<0>(bound_);
-            if (fact) {
-                val.first += num;
-                val.second += num;
-            } else if (num < 0) {
-                val.first += num;
-            } else {
-                val.second += num;
-            }
-        }
-    }
-}
-
-auto BoundBdAggr::propagate(GuardVec const &guards, Symbol const *vals) const -> std::pair<bool, bool> {
-    const auto *it = vals;
-    bool fact = true;
-    for (auto const &guard : guards) {
-        auto rel = guard.first;
-        auto res = std::visit(
-            [it, rel]<class T>(T const &x) -> std::pair<bool, bool> {
-                switch (rel) {
-                    case Relation::less: {
-                        return {x.first < *it, x.second < *it};
-                    }
-                    case Relation::less_equal: {
-                        return {x.first <= *it, x.second <= *it};
-                    }
-                    case Relation::greater: {
-                        return {x.second > *it, x.first > *it};
-                    }
-                    case Relation::greater_equal: {
-                        return {x.second >= *it, x.first >= *it};
-                    }
-                    case Relation::equal: {
-                        return {x.first <= *it && *it <= x.second, *it == x.first && *it == x.second};
-                    }
-                    case Relation::not_equal: {
-                        return {*it != x.first || *it != x.second, x.first > *it || *it > x.second};
-                    }
-                }
-                Util::unreachable();
-            },
-            bound_);
-        if (!res.first) {
-            return {false, false};
-        }
-        fact = fact && res.second;
-        it = std::next(it);
-    }
-    return {true, fact};
-}
-
-auto BoundBdAggr::decide(AggregateFunction fun, GuardVec const &guards, Symbol const *vals) const
-    -> std::optional<bool> {
-    assert(fun != AggregateFunction::sum && fun != AggregateFunction::count);
-    // the value lies in [L,sup] with L the lower bound of the facts or, for
-    // #min, in [inf,U] with U their upper bound
-    auto up = fun != AggregateFunction::min;
-    const auto *it = vals;
-    auto fact = true;
-    for (auto const &guard : guards) {
-        auto rel = guard.first;
-        // check whether the guard can still hold (first) and whether it
-        // holds no matter which tuples follow (second)
-        auto res = std::visit(
-            [it, rel, up]<class T>(T const &x) -> std::pair<bool, bool> {
-                if (up) {
-                    auto const &l = x.first;
-                    switch (rel) {
-                        case Relation::less: {
-                            return {l < *it, false};
-                        }
-                        case Relation::less_equal:
-                        case Relation::equal: {
-                            return {l <= *it, false};
-                        }
-                        case Relation::greater:
-                        case Relation::not_equal: {
-                            return {true, l > *it};
-                        }
-                        case Relation::greater_equal: {
-                            return {true, l >= *it};
-                        }
-                    }
-                } else {
-                    auto const &u = x.second;
-                    switch (rel) {
-                        case Relation::less:
-                        case Relation::not_equal: {
-                            return {true, u < *it};
-                        }
-                        case Relation::less_equal: {
-                            return {true, u <= *it};
-                        }
-                        case Relation::greater: {
-                            return {u > *it, false};
-                        }
-                        case Relation::greater_equal:
-                        case Relation::equal: {
-                            return {u >= *it, false};
-                        }
-                    }
-                }
-                Util::unreachable();
-            },
-            bound_);
-        if (!res.first) {
-            return false;
-        }
-        fact = fact && res.second;
-        it = std::next(it);
-    }
-    return fact ? std::make_optional(true) : std::nullopt;
-}
-
-auto BoundBdAggr::init_(AggregateFunction fun) -> Bound {
-    if (fun == AggregateFunction::min) {
-        return Bound{std::in_place_index<1>, SymbolStore::sup(), SymbolStore::sup()};
-    }
-    if (fun == AggregateFunction::max) {
-        return Bound{std::in_place_index<1>, SymbolStore::inf(), SymbolStore::inf()};
-    }
-    return Bound{std::in_place_index<0>, 0, 0};
-}
-
-// definition of AtomKeyBdAggr and ElementKeyBdAggr
-
-// NOLINTBEGIN
-
-class AtomKeyBdAggr {
-  private:
-    struct priv_tag {};
-
-  public:
-    //! Construct the atom key.
-    AtomKeyBdAggr([[maybe_unused]] priv_tag tag, EvalContext const &ctx, VariableVec const &global,
-                  GuardVec const &guards, bool &res) {
-        auto *it = syms_;
-        for (auto const &var : global) {
-            *it++ = ctx.ass()[var].value();
-        }
-        for (auto const &guard : guards) {
-            if (auto val = guard.second->eval(ctx); val) {
-                *it++ = *val;
-            } else {
-                return;
-            }
-        }
-        res = true;
-    }
-    //! Construct the atom key.
-    AtomKeyBdAggr([[maybe_unused]] priv_tag tag, Symbol const *tuple, size_t n) { std::copy_n(tuple, n, syms_); }
-
-    //! Construct an atom key from the global variables and guards.
-    //!
-    //! Returns false if evaluating the guards fails.
-    static auto construct(auto &mbr, EvalContext const &ctx, VariableVec const &global, GuardVec const &guards,
-                          AtomKeyBdAggr *&target) -> bool {
-        if (target == nullptr) {
-            auto n = (global.size() + guards.size()) * sizeof(Symbol);
-            target = static_cast<AtomKeyBdAggr *>(mbr.allocate(n, alignof(AtomKeyBdAggr)));
-        } else {
-            std::destroy_at(target);
-        }
-        bool res = false;
-        std::construct_at(target, priv_tag{}, ctx, global, guards, res);
-        return res;
-    }
-    //! Construct an atom key from the given symbols.
-    //!
-    //! This function might create keys for atoms without definitions, which
-    //! can happen for negated atoms potentially derived later on.
-    static void construct(auto &mbr, Symbol const *tuple, size_t n, AtomKeyBdAggr *&target) {
-        if (target == nullptr) {
-            target = static_cast<AtomKeyBdAggr *>(mbr.allocate(n * sizeof(Symbol), alignof(AtomKeyBdAggr)));
-        } else {
-            std::destroy_at(target);
-        }
-        std::construct_at(target, priv_tag{}, tuple, n);
-    }
-
-    //! Return the symbols representing the atom key.
-    auto syms() -> Symbol const * { return syms_; }
-
-  private:
-    CLINGO_IGNORE_ZERO_SIZED_ARRAY_B
-    Symbol syms_[0];
-    CLINGO_IGNORE_ZERO_SIZED_ARRAY_E
-};
-
-ElementKeyBdAggr::ElementKeyBdAggr([[maybe_unused]] priv_tag tag, EvalContext const &ctx, AggregateFunction fun,
-                                   size_t atom_idx, UTermVec const &tuple, bool &logged, bool &res)
-    : n_{tuple.size()}, atom_idx_{atom_idx} {
-    // NOTE: the rewrite drops elements with empty tuples and count
-    // aggregates have a weight
-    assert(fun != AggregateFunction::count && !tuple.empty());
-    auto *it = syms_;
-    auto jt = tuple.begin();
-    // check the weight of the tuple
-    auto val = (*jt)->eval(ctx);
-    if (!val) {
-        return;
-    }
-    if (!relevant_val(fun, *val)) {
-        neutral_val(fun) !=
-            *val &&expect(ctx, (*jt)->loc(), logged, expected_weight(fun), " expected (got ", *val, ")");
-        return;
-    }
-    *it = *val;
-    // evaluate the remaining terms
-    for (++jt, ++it; jt != tuple.end(); ++jt, ++it) {
-        if (auto val = (*jt)->eval(ctx); val) {
-            *it = *val;
-        } else {
-            return;
-        }
-    }
-    res = true;
-}
-
-auto ElementKeyBdAggr::construct(std::pmr::monotonic_buffer_resource &mbr, EvalContext const &ctx,
-                                 AggregateFunction fun, size_t atom_idx, UTermVec const &tuple, bool &logged,
-                                 ElementKeyBdAggr *&target) -> bool {
-    auto n = sizeof(ElementKeyBdAggr) + tuple.size() * sizeof(Symbol);
-    if (target == nullptr) {
-        target = static_cast<ElementKeyBdAggr *>(mbr.allocate(n, alignof(ElementKeyBdAggr)));
-    } else {
-        std::destroy_at(target);
-    }
-    bool res = false;
-    std::construct_at(target, priv_tag{}, ctx, fun, atom_idx, tuple, logged, res);
-    return res;
-}
-
-auto ElementKeyBdAggr::span() const -> SymbolSpan {
-    return SymbolSpan{syms_, n_};
-}
-
-auto ElementKeyBdAggr::hash() const -> size_t {
-    return Util::value_hash_combine(n_, atom_idx_, span());
-}
-
-auto operator==(ElementKeyBdAggr const &a, ElementKeyBdAggr const &b) -> bool {
-    return a.atom_idx_ == b.atom_idx_ && a.n_ == b.n_ && std::equal(a.span().begin(), a.span().end(), b.span().begin());
-}
-
-// NOLINTEND
-
-namespace {
-
-//! Print a non-ground representation of a body aggregate.
-void print_aggr(std::ostream &out, AggregateFunction fun, VariableVec const &global, GuardVec const &guards,
-                size_t index) {
-    auto it = guards.begin();
-    if (guards.size() > 1) {
-        out << *it->second << " " << flip(it->first) << " ";
-        ++it;
-    }
-    out << fun << "(" << Util::p_range(global, [](std::ostream &out, auto var) { out << "X_" << var; }) << ")";
-    if (index != stratified_index) {
-        out << "[" << index << "]";
-    }
-    for (auto ie = guards.end(); it != ie; ++it) {
-        out << " " << it->first << " " << *it->second;
-    }
-}
-
-} // namespace
-
-void add_cond(Util::small_vector<size_t> &conds, size_t cond) {
-    if (conds.empty() || conds.back() < cond) {
-        conds.emplace_back(cond);
-    } else if (auto *it = std::ranges::lower_bound(conds, cond); *it != cond) {
-        conds.emplace(it, cond);
-    }
-}
-
-void print_elem_head(std::ostream &out, VariableVec const &global, UTermVec const &tuple) {
-    auto p_var = [](std::ostream &out, auto const &x) { out << "X_" << x; };
-    auto p_term = [](std::ostream &out, auto const &x) { out << *x; };
-    out << "#elem(g(" << Util::p_range(global, p_var) << "),t(" << Util::p_range(tuple, p_term) << "))";
-}
-
 // definition of AtomBdAggr
 
-auto AtomBdAggr::bound() -> BoundBdAggr & {
+auto AtomBdAggr::bound() -> BoundAggr & {
     return bound_;
 }
 
@@ -466,7 +164,7 @@ void StateBdAggr::enqueue_(AtomMap::iterator it) {
 }
 
 auto StateBdAggr::insert_atom(EvalContext const &ctx) -> std::optional<std::pair<AtomMap::iterator, bool>> {
-    if (AtomKeyBdAggr::construct(*mbr_, ctx, global_, guards_, atom_key_)) {
+    if (AtomKeyAggr::construct(*mbr_, ctx, global_, guards_, atom_key_)) {
         auto [it, ins] = base_.atoms().try_emplace(atom_key_->syms(), fun_);
         if (ins) {
             atom_key_ = nullptr;
@@ -478,7 +176,7 @@ auto StateBdAggr::insert_atom(EvalContext const &ctx) -> std::optional<std::pair
 }
 
 auto StateBdAggr::insert_atom(Symbol const *tuple) -> AtomMap::iterator {
-    AtomKeyBdAggr::construct(*mbr_, tuple, global_.size() + guards_.size(), atom_key_);
+    AtomKeyAggr::construct(*mbr_, tuple, global_.size() + guards_.size(), atom_key_);
     auto [it, ins] = base_.atoms().try_emplace(atom_key_->syms(), fun_);
     if (ins) {
         atom_key_ = nullptr;
@@ -487,7 +185,7 @@ auto StateBdAggr::insert_atom(Symbol const *tuple) -> AtomMap::iterator {
 }
 
 void StateBdAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmBdAggrElem &elem) {
-    if (ElementKeyBdAggr::construct(*mbr_, ctx, fun_, atom_index_(it), elem.tuple_, elem.logged_, elem.elem_key_)) {
+    if (ElementKeyAggr::construct(*mbr_, ctx, fun_, atom_index_(it), elem.tuple_, elem.logged_, elem.elem_key_)) {
         auto [jt, jns] = tuples_.try_emplace(elem.elem_key_);
         if (jns) {
             elem.elem_key_ = nullptr;
@@ -758,7 +456,7 @@ auto StateBdAggrStrat::domain() const -> bool {
 }
 
 auto StateBdAggrStrat::add(EvalContext const &ctx) -> std::optional<bool> {
-    if (!AtomKeyBdAggr::construct(*mbr_, ctx, global_, guards_, atom_key_)) {
+    if (!AtomKeyAggr::construct(*mbr_, ctx, global_, guards_, atom_key_)) {
         return std::nullopt;
     }
     auto [it, ins] = atoms_.try_emplace(atom_key_->syms());
@@ -791,7 +489,7 @@ auto StateBdAggrStrat::add_elem(EvalContext const &ctx, ElemBdAggrStrat &elem) -
     if (elem_key_ == nullptr) {
         elem_key_size_ = elem.tuple_.size();
     }
-    if (!ElementKeyBdAggr::construct(elem_mbr_, ctx, fun_, 0, elem.tuple_, elem.logged_, elem_key_)) {
+    if (!ElementKeyAggr::construct(elem_mbr_, ctx, fun_, 0, elem.tuple_, elem.logged_, elem_key_)) {
         return true;
     }
     auto [it, ins] = elems_.try_emplace(elem_key_);
@@ -824,7 +522,7 @@ void StateBdAggrStrat::derive() {
             it.value().derive(AtomBdAggrState::fact, {});
         }
     } else {
-        auto bound = BoundBdAggr{fun_};
+        auto bound = BoundAggr{fun_};
         for (auto const &[key, conds] : elems_) {
             bound.accumulate(fun_, key->span(), conds.empty());
         }
@@ -849,7 +547,7 @@ void StateBdAggrStrat::derive() {
     elems_.clear();
     elem_key_ = nullptr;
     elem_mbr_.release();
-    facts_ = BoundBdAggr{fun_};
+    facts_ = BoundAggr{fun_};
     decided_.reset();
 }
 

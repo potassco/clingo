@@ -510,6 +510,11 @@
 //! @{
 //! @}
 
+//! @defgroup ground_aggr Aggregates
+//! Data structures and functions shared by the aggregates.
+//! @{
+//! @}
+
 //! @defgroup ground_hdaggr Head Aggregates
 //! Data structures and functions to ground head aggregates.
 //! @{

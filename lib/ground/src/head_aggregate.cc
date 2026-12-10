@@ -10,71 +10,15 @@ namespace CppClingo::Ground {
 // definition of AtomAggr
 
 void AtomHdAggr::accumulate(AggregateFunction fun, SymbolSpan tup, bool fact) {
-    assert(fun != AggregateFunction::count && !tup.empty());
-    if (fun == AggregateFunction::min) {
-        auto &val = std::get<1>(bound_);
-        val.first = std::min(tup.front(), val.first);
-        if (fact) {
-            val.second = std::min(tup.front(), val.second);
-        }
-    } else if (fun == AggregateFunction::max) {
-        auto &val = std::get<1>(bound_);
-        val.second = std::max(tup.front(), val.second);
-        if (fact) {
-            val.first = std::max(tup.front(), val.first);
-        }
-    } else {
-        // NOTE: the element key only stores numeric weights, non-negative ones
-        // for #sum+; zero weights do not change the bounds
-        auto const &num = tup.front().num();
-        auto &val = std::get<0>(bound_);
-        if (fact) {
-            val.first += num;
-            val.second += num;
-        } else if (num < 0) {
-            val.first += num;
-        } else {
-            val.second += num;
-        }
-    }
+    bound_.accumulate(fun, tup, fact);
 }
 
 auto AtomHdAggr::propagate(GuardVec const &guards, Symbol const *vals) -> bool {
     if (matched_) {
         return true;
     }
-    const auto *it = vals;
-    for (auto const &guard : guards) {
-        auto rel = guard.first;
-        auto res = std::visit(
-            [it, rel]<class T>(T const &x) -> bool {
-                switch (rel) {
-                    case Relation::less: {
-                        return x.first < *it;
-                    }
-                    case Relation::less_equal: {
-                        return x.first <= *it;
-                    }
-                    case Relation::greater: {
-                        return x.second > *it;
-                    }
-                    case Relation::greater_equal: {
-                        return x.second >= *it;
-                    }
-                    case Relation::equal: {
-                        return x.first <= *it && *it <= x.second;
-                    }
-                    case Relation::not_equal: {
-                        return *it != x.first || *it != x.second;
-                    }
-                }
-                Util::unreachable();
-            },
-            bound_);
-        if (!res) {
-            return false;
-        }
-        it = std::next(it);
+    if (!bound_.propagate(guards, vals).first) {
+        return false;
     }
     // NOTE: Guards only prune heads if all conditions are single pass. Then
     // all elements of an atom are known when it is first propagated, so no
@@ -128,16 +72,6 @@ void AtomHdAggr::uid(size_t uid) {
     uid_ = uid;
 }
 
-auto AtomHdAggr::init_(AggregateFunction fun) -> Bound {
-    if (fun == AggregateFunction::min) {
-        return Bound{std::in_place_index<1>, SymbolStore::sup(), SymbolStore::sup()};
-    }
-    if (fun == AggregateFunction::max) {
-        return Bound{std::in_place_index<1>, SymbolStore::inf(), SymbolStore::inf()};
-    }
-    return Bound{std::in_place_index<0>, 0, 0};
-}
-
 // definition of BaseHdAggr
 
 auto BaseHdAggr::add(Symbol const *sym, AggregateFunction fun) -> std::pair<AtomMap::iterator, bool> {
@@ -167,57 +101,6 @@ auto BaseHdAggr::atoms() -> AtomMap & {
 // definition of StateAggr
 
 // NOLINTBEGIN
-
-//! Helper class to construct symbols arrays identifying aggregate atoms.
-//!
-//! The size of the array corresponds to the number of global variables and is
-//! not stored here. The symbols are stored using a monotonic buffer resource.
-class StateHdAggr::AtomKey {
-  private:
-    struct priv_tag {};
-
-  public:
-    //! Private constructor.
-    AtomKey([[maybe_unused]] priv_tag tag, EvalContext const &ctx, VariableVec const &global, GuardVec &guards,
-            bool &res) {
-        auto *it = syms_;
-        for (auto const &var : global) {
-            *it++ = ctx.ass()[var].value();
-        }
-        for (auto const &guard : guards) {
-            if (auto val = guard.second->eval(ctx); val) {
-                *it++ = *val;
-            } else {
-                return;
-            }
-        }
-        res = true;
-    }
-
-    //! Construct an atom key from the global variables and guards.
-    //!
-    //! Returns false if evaluating the guards fails.
-    static auto construct(auto &mbr, EvalContext const &ctx, VariableVec const &global, GuardVec &guards,
-                          AtomKey *&target) -> bool {
-        if (target == nullptr) {
-            auto n = (global.size() + guards.size()) * sizeof(Symbol);
-            target = static_cast<AtomKey *>(mbr.allocate(n, alignof(AtomKey)));
-        } else {
-            std::destroy_at(target);
-        }
-        bool res = false;
-        std::construct_at(target, priv_tag{}, ctx, global, guards, res);
-        return res;
-    }
-
-    //! Return the symbols representing the atom key.
-    auto syms() -> Symbol const * { return syms_; }
-
-  private:
-    CLINGO_IGNORE_ZERO_SIZED_ARRAY_B
-    Symbol syms_[0];
-    CLINGO_IGNORE_ZERO_SIZED_ARRAY_E
-};
 
 StateHdAggr::ElementKey::ElementKey([[maybe_unused]] priv_tag tag, EvalContext const &ctx, AggregateFunction fun,
                                     size_t atom_idx, StmHdAggrElem &elem, bool &res)
@@ -400,7 +283,7 @@ void StateHdAggr::enqueue_(AtomMap::iterator it) {
 }
 
 auto StateHdAggr::insert_atom(EvalContext const &ctx) -> std::optional<std::pair<AtomMap::iterator, bool>> {
-    if (AtomKey::construct(*mbr_, ctx, global_, guards_, atom_key_)) {
+    if (AtomKeyAggr::construct(*mbr_, ctx, global_, guards_, atom_key_)) {
         auto [it, ins] = base_.add(atom_key_->syms(), fun_);
         if (ins) {
             atom_key_ = nullptr;
@@ -452,18 +335,7 @@ auto StateHdAggr::atom_index_(AtomMap::iterator it) -> size_t {
 }
 
 void StateHdAggr::print(std::ostream &out, bool print_index) {
-    auto it = guards_.begin();
-    if (guards_.size() > 1) {
-        out << *it->second << " " << flip(it->first) << " ";
-        ++it;
-    }
-    out << fun_ << "(" << Util::p_range(global_, [](std::ostream &out, auto var) { out << "X_" << var; }) << ")";
-    if (print_index && index_ != stratified_index) {
-        out << "[" << index_ << "]";
-    }
-    for (auto ie = guards_.end(); it != ie; ++it) {
-        out << " " << it->first << " " << *it->second;
-    }
+    print_aggr(out, fun_, global_, guards_, print_index ? index_ : stratified_index);
 }
 
 void StateHdAggr::output([[maybe_unused]] Logger &log, [[maybe_unused]] SymbolStore &store, OutputStm &out) {

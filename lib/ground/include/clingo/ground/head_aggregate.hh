@@ -1,5 +1,6 @@
 #pragma once
 
+#include <clingo/ground/aggregate.hh>
 #include <clingo/ground/base.hh>
 #include <clingo/ground/instantiator.hh>
 #include <clingo/ground/literal.hh>
@@ -68,14 +69,8 @@ namespace CppClingo::Ground {
 //! interval of possible values the aggregate can take.
 class AtomHdAggr {
   public:
-    //! The lower and upper bound for the value an aggregate can take.
-    //!
-    //! Aggregates operating on numbers do not use symbols to avoid storing
-    //! unnecessary intermediate symbols.
-    using Bound = std::variant<std::pair<Number, Number>, std::pair<Symbol, Symbol>>;
-
     //! Initialize for the given aggregate function.
-    explicit AtomHdAggr(AggregateFunction fun) : bound_{init_(fun)} {}
+    explicit AtomHdAggr(AggregateFunction fun) : bound_{fun} {}
 
     //! Accumulate a tuple.
     void accumulate(AggregateFunction fun, SymbolSpan tup, bool fact);
@@ -110,11 +105,9 @@ class AtomHdAggr {
     void uid(size_t uid);
 
   private:
-    static auto init_(AggregateFunction fun) -> Bound;
-
     std::vector<size_t> elems_;
     std::vector<size_t> updated_;
-    std::variant<std::pair<Number, Number>, std::pair<Symbol, Symbol>> bound_;
+    BoundAggr bound_;
     size_t propagated_ = 0;
     size_t uid_ = invalid_offset;
     bool enqueued_ = false;
@@ -159,7 +152,6 @@ class StmHdAggrElem;
 //! State storing all necessary information to ground head aggregates.
 class StateHdAggr : public State {
   public:
-    class AtomKey;
     //! Keys for aggregate elements storing their tuple and their aggregate index.
     //!
     //! The atom index is used to store all elements in one big hash table.
@@ -277,7 +269,7 @@ class StateHdAggr : public State {
     BaseVec bases_;
     std::vector<size_t> queue_;
     std::pmr::monotonic_buffer_resource *mbr_;
-    AtomKey *atom_key_ = nullptr;
+    AtomKeyAggr *atom_key_ = nullptr;
     size_t index_;
     AggregateFunction fun_;
     bool single_pass_body_;

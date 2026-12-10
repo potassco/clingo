@@ -1,0 +1,178 @@
+#pragma once
+
+#include <clingo/ground/literal.hh>
+#include <clingo/ground/term.hh>
+
+#include <clingo/core/core.hh>
+#include <clingo/core/number.hh>
+#include <clingo/core/symbol.hh>
+
+#include <clingo/util/compiler.hh>
+#include <clingo/util/small_vector.hh>
+
+#include <memory_resource>
+#include <optional>
+#include <ostream>
+#include <utility>
+#include <variant>
+
+namespace CppClingo::Ground {
+
+//! @addtogroup ground_aggr
+//! @{
+
+//! The lower and upper bound for the value of a body or head aggregate.
+//!
+//! Only valid weights are accumulated: numbers for sum aggregates,
+//! non-negative ones for sum+ aggregates.
+class BoundAggr {
+  public:
+    //! Initialize for the given aggregate function.
+    explicit BoundAggr(AggregateFunction fun) : bound_{init_(fun)} {}
+
+    //! Accumulate a tuple.
+    void accumulate(AggregateFunction fun, SymbolSpan tup, bool fact);
+
+    //! Check if the aggregate matches the guards (first) and is a fact
+    //! (second).
+    //!
+    //! Only the relation of the given non-ground guards is accessed; the
+    //! values of their terms are given separately.
+    [[nodiscard]] auto propagate(GuardVec const &guards, Symbol const *vals) const -> std::pair<bool, bool>;
+
+    //! Check if the guards are decided by the fact tuples accumulated so far.
+    //!
+    //! Only fact tuples must have been accumulated. Further fact tuples can
+    //! only increase the value of the aggregate (decrease for #min), so the
+    //! function returns false if the guards can no longer hold, true if they
+    //! hold no matter which tuples follow, and nothing otherwise. This is not
+    //! possible for #sum aggregates, whose weights might be negative.
+    [[nodiscard]] auto decide(AggregateFunction fun, GuardVec const &guards, Symbol const *vals) const
+        -> std::optional<bool>;
+
+  private:
+    //! Aggregates operating on numbers do not use symbols to avoid storing
+    //! unnecessary intermediate symbols.
+    using Bound = std::variant<std::pair<Number, Number>, std::pair<Symbol, Symbol>>;
+
+    static auto init_(AggregateFunction fun) -> Bound;
+
+    Bound bound_;
+};
+
+//! Add a condition id to the sorted and unique ids of a tuple.
+//!
+//! Condition ids are mostly created in increasing order, so they are
+//! appended in the common case.
+void add_cond(Util::small_vector<size_t> &conds, size_t cond);
+
+//! Add the condition of a tuple to its condition ids.
+//!
+//! An empty vector of a tuple that is not fresh indicates that one of its
+//! conditions is a fact; then the tuple is skipped and get_cond is not
+//! called. Otherwise, get_cond returns the id of the condition and whether
+//! it is a fact. The function returns true if the tuple became a fact.
+template <class F> auto update_conds(Util::small_vector<size_t> &conds, bool fresh, F &&get_cond) -> bool {
+    if (!fresh && conds.empty()) {
+        return false;
+    }
+    auto [cond_id, fact] = std::forward<F>(get_cond)();
+    if (!fact) {
+        add_cond(conds, cond_id);
+        return false;
+    }
+    conds.clear();
+    return true;
+}
+
+//! Print the head of an aggregate element.
+void print_elem_head(std::ostream &out, VariableVec const &global, UTermVec const &tuple);
+
+//! Print a non-ground representation of a body or head aggregate.
+void print_aggr(std::ostream &out, AggregateFunction fun, VariableVec const &global, GuardVec const &guards,
+                size_t index);
+
+//! Helper class to construct symbol arrays identifying body and head
+//! aggregate atoms.
+//!
+//! The array holds the values of the global variables followed by the values
+//! of the guards. Its size is not stored here.
+class AtomKeyAggr {
+  private:
+    struct priv_tag {};
+
+  public:
+    //! Construct the key from the global variables and guards.
+    AtomKeyAggr(priv_tag tag, EvalContext const &ctx, VariableVec const &global, GuardVec const &guards, bool &res);
+    //! Construct the key from the given symbols.
+    AtomKeyAggr(priv_tag tag, Symbol const *tuple, size_t n);
+    //! Prevent copying and moving.
+    AtomKeyAggr(AtomKeyAggr const &other) = delete;
+
+    //! Construct a key from the global variables and guards.
+    //!
+    //! The key is constructed in the given target, which is allocated if it
+    //! is null. Returns false if evaluating the guards fails.
+    static auto construct(std::pmr::monotonic_buffer_resource &mbr, EvalContext const &ctx, VariableVec const &global,
+                          GuardVec const &guards, AtomKeyAggr *&target) -> bool;
+    //! Construct a key from the given symbols.
+    //!
+    //! This function might create keys for atoms without definitions, which
+    //! can happen for negated atoms potentially derived later on.
+    static void construct(std::pmr::monotonic_buffer_resource &mbr, Symbol const *tuple, size_t n,
+                          AtomKeyAggr *&target);
+
+    //! Get the values of the global variables followed by the guards.
+    [[nodiscard]] auto syms() const -> Symbol const *;
+
+  private:
+    // NOLINTBEGIN
+    CLINGO_IGNORE_ZERO_SIZED_ARRAY_B
+    Symbol syms_[0];
+    CLINGO_IGNORE_ZERO_SIZED_ARRAY_E
+    // NOLINTEND
+};
+
+//! Key for aggregate elements storing their tuple and their aggregate index.
+//!
+//! The atom index is used to store all elements in one big hash table.
+class ElementKeyAggr {
+  private:
+    struct priv_tag {};
+
+  public:
+    //! Construct the element.
+    ElementKeyAggr(priv_tag tag, EvalContext const &ctx, AggregateFunction fun, size_t atom_idx, UTermVec const &tuple,
+                   bool &logged, bool &res);
+    //! Prevent copying and moving.
+    ElementKeyAggr(ElementKeyAggr const &other) = delete;
+    //! Construct an element key evaluating the given tuple.
+    //!
+    //! The key is constructed in the given target, which is allocated if it
+    //! is null. Returns false if the tuple cannot be evaluated or its weight
+    //! is irrelevant for the aggregate function.
+    [[nodiscard]] static auto construct(std::pmr::monotonic_buffer_resource &mbr, EvalContext const &ctx,
+                                        AggregateFunction fun, size_t atom_idx, UTermVec const &tuple, bool &logged,
+                                        ElementKeyAggr *&target) -> bool;
+
+    //! Get the tuple.
+    [[nodiscard]] auto span() const -> SymbolSpan;
+    //! Compute a hash for the key.
+    [[nodiscard]] auto hash() const -> size_t;
+    //! Compare to element keys.
+    friend auto operator==(ElementKeyAggr const &a, ElementKeyAggr const &b) -> bool;
+
+  private:
+    // Note that these two could be combined to save a little bit of memory.
+    size_t n_;
+    size_t atom_idx_;
+    // NOLINTBEGIN
+    CLINGO_IGNORE_ZERO_SIZED_ARRAY_B
+    Symbol syms_[0];
+    CLINGO_IGNORE_ZERO_SIZED_ARRAY_E
+    // NOLINTEND
+};
+
+//! @}
+
+} // namespace CppClingo::Ground

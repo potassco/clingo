@@ -1,7 +1,7 @@
 #pragma once
 
+#include <clingo/ground/aggregate.hh>
 #include <clingo/ground/base.hh>
-#include <clingo/ground/body_aggregate.hh>
 #include <clingo/ground/instantiator.hh>
 #include <clingo/ground/literal.hh>
 #include <clingo/ground/matcher.hh>
@@ -183,7 +183,7 @@ class StateAssignAggr : public State {
     //! condition ids is kept sorted and unique. A small vector is used because
     //! it should commonly have sizes of zero (a fact) or one (a single
     //! condition).
-    using ElementMap = Util::ordered_map<ElementKeyBdAggr *, Util::small_vector<size_t>>;
+    using ElementMap = Util::ordered_map<ElementKeyAggr *, Util::small_vector<size_t>>;
 
     //! Initialize an aggregate state.
     StateAssignAggr(std::pmr::monotonic_buffer_resource &mbr, VariableVec global, UTerm term, AggregateFunction fun,
@@ -348,7 +348,7 @@ class StmAssignAggrElem : public Stm {
     auto get_cond_(EvalContext const &ctx) -> std::pair<size_t, bool>;
 
     StateAssignAggr *state_;
-    ElementKeyBdAggr *elem_key_ = nullptr;
+    ElementKeyAggr *elem_key_ = nullptr;
     UTermVec tuple_;
     ULitVec body_;
     ProfileNodeInternal *node_;
@@ -456,7 +456,7 @@ class StateAssignAggrStrat : public State {
 
   private:
     using AtomMap = Util::ordered_map<Symbol const *, AtomAssignAggrStrat, Util::array_hash, Util::array_equal_to>;
-    using ElementMap = Util::ordered_map<ElementKeyBdAggr *, Util::small_vector<size_t>>;
+    using ElementMap = Util::ordered_map<ElementKeyAggr *, Util::small_vector<size_t>>;
 
     VariableVec global_;
     UTerm term_;
@@ -465,7 +465,7 @@ class StateAssignAggrStrat : public State {
     // the elements are released once the aggregate is derived
     std::pmr::monotonic_buffer_resource elem_mbr_;
     ElementMap elems_;
-    ElementKeyBdAggr *elem_key_ = nullptr;
+    ElementKeyAggr *elem_key_ = nullptr;
     size_t elem_key_size_ = 0;
     AtomAssignAggr values_;
     std::vector<OutputStm::BdElem> out_elems_;

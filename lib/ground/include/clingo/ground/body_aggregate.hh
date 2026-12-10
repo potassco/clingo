@@ -1,5 +1,6 @@
 #pragma once
 
+#include <clingo/ground/aggregate.hh>
 #include <clingo/ground/base.hh>
 #include <clingo/ground/instantiator.hh>
 #include <clingo/ground/literal.hh>
@@ -49,7 +50,7 @@ namespace CppClingo::Ground {
 //! conditions of its elements (ElemBdAggrStrat) with nested Instantiators,
 //! like LitCondLitStrat. StateBdAggrStrat adds the tuples to the current
 //! atom and, once all are known, computes the bounds of the aggregate value
-//! (BoundBdAggr) to decide whether the atom is false, a fact, or derived.
+//! (BoundAggr) to decide whether the atom is false, a fact, or derived.
 //! Only derived atoms keep their tuples. Except for #sum aggregates, whose
 //! weights might be negative, further fact tuples only move the value in one
 //! direction, so the nested instantiation stops as soon as the fact tuples
@@ -86,116 +87,6 @@ enum class AtomBdAggrState : uint8_t {
     fact = 2,    //!< The aggregate has been derived as a fact.
 };
 
-//! The lower and upper bound for the value of a body aggregate.
-class BoundBdAggr {
-  public:
-    //! Initialize for the given aggregate function.
-    explicit BoundBdAggr(AggregateFunction fun) : bound_{init_(fun)} {}
-
-    //! Accumulate a tuple.
-    void accumulate(AggregateFunction fun, SymbolSpan tup, bool fact);
-
-    //! Check if the aggregate matches the guards (first) and is a fact
-    //! (second).
-    //!
-    //! Only the relation of the given non-ground guards is accessed; the
-    //! values of their terms are given separately.
-    [[nodiscard]] auto propagate(GuardVec const &guards, Symbol const *vals) const -> std::pair<bool, bool>;
-
-    //! Check if the guards are decided by the fact tuples accumulated so far.
-    //!
-    //! Only fact tuples must have been accumulated. Further fact tuples can
-    //! only increase the value of the aggregate (decrease for #min), so the
-    //! function returns false if the guards can no longer hold, true if they
-    //! hold no matter which tuples follow, and nothing otherwise. This is not
-    //! possible for #sum aggregates, whose weights might be negative.
-    [[nodiscard]] auto decide(AggregateFunction fun, GuardVec const &guards, Symbol const *vals) const
-        -> std::optional<bool>;
-
-  private:
-    //! Aggregates operating on numbers do not use symbols to avoid storing
-    //! unnecessary intermediate symbols.
-    using Bound = std::variant<std::pair<Number, Number>, std::pair<Symbol, Symbol>>;
-
-    static auto init_(AggregateFunction fun) -> Bound;
-
-    Bound bound_;
-};
-
-//! Add a condition id to the sorted and unique ids of a tuple.
-//!
-//! Condition ids are mostly created in increasing order, so they are
-//! appended in the common case.
-void add_cond(Util::small_vector<size_t> &conds, size_t cond);
-
-//! Add the condition of a tuple to its condition ids.
-//!
-//! An empty vector of a tuple that is not fresh indicates that one of its
-//! conditions is a fact; then the tuple is skipped and get_cond is not
-//! called. Otherwise, get_cond returns the id of the condition and whether
-//! it is a fact. The function returns true if the tuple became a fact.
-template <class F> auto update_conds(Util::small_vector<size_t> &conds, bool fresh, F &&get_cond) -> bool {
-    if (!fresh && conds.empty()) {
-        return false;
-    }
-    auto [cond_id, fact] = std::forward<F>(get_cond)();
-    if (!fact) {
-        add_cond(conds, cond_id);
-        return false;
-    }
-    conds.clear();
-    return true;
-}
-
-//! Print the head of an aggregate element.
-void print_elem_head(std::ostream &out, VariableVec const &global, UTermVec const &tuple);
-
-//! Helper class to construct symbol arrays identifying aggregate atoms.
-//!
-//! The array holds the values of the global variables followed by the values
-//! of the guards. Its size is not stored here.
-class AtomKeyBdAggr;
-
-//! Key for aggregate elements storing their tuple and their aggregate index.
-//!
-//! The atom index is used to store all elements in one big hash table.
-class ElementKeyBdAggr {
-  private:
-    struct priv_tag {};
-
-  public:
-    //! Construct the element.
-    ElementKeyBdAggr(priv_tag tag, EvalContext const &ctx, AggregateFunction fun, size_t atom_idx,
-                     UTermVec const &tuple, bool &logged, bool &res);
-    //! Prevent copying and moving.
-    ElementKeyBdAggr(ElementKeyBdAggr const &other) = delete;
-    //! Construct an element key evaluating the given tuple.
-    //!
-    //! The key is constructed in the given target, which is allocated if it
-    //! is null. Returns false if the tuple cannot be evaluated or its weight
-    //! is irrelevant for the aggregate function.
-    [[nodiscard]] static auto construct(std::pmr::monotonic_buffer_resource &mbr, EvalContext const &ctx,
-                                        AggregateFunction fun, size_t atom_idx, UTermVec const &tuple, bool &logged,
-                                        ElementKeyBdAggr *&target) -> bool;
-
-    //! Get the tuple.
-    [[nodiscard]] auto span() const -> SymbolSpan;
-    //! Compute a hash for the key.
-    [[nodiscard]] auto hash() const -> size_t;
-    //! Compare to element keys.
-    friend auto operator==(ElementKeyBdAggr const &a, ElementKeyBdAggr const &b) -> bool;
-
-  private:
-    // Note that these two could be combined to save a little bit of memory.
-    size_t n_;
-    size_t atom_idx_;
-    // NOLINTBEGIN
-    CLINGO_IGNORE_ZERO_SIZED_ARRAY_B
-    Symbol syms_[0];
-    CLINGO_IGNORE_ZERO_SIZED_ARRAY_E
-    // NOLINTEND
-};
-
 //! Extensible ground representation of multi-pass body aggregates.
 class AtomBdAggr {
   public:
@@ -203,7 +94,7 @@ class AtomBdAggr {
     explicit AtomBdAggr(AggregateFunction fun) : bound_{fun} {}
 
     //! Get the bound of the aggregate.
-    [[nodiscard]] auto bound() -> BoundBdAggr &;
+    [[nodiscard]] auto bound() -> BoundAggr &;
 
     //! Get the index of the aggregate.
     //!
@@ -243,7 +134,7 @@ class AtomBdAggr {
 
   private:
     std::vector<size_t> elems_;
-    BoundBdAggr bound_;
+    BoundAggr bound_;
     size_t propagated_ = 0;
     size_t derived_idx_ = 0;
     size_t uid_ = invalid_offset;
@@ -305,7 +196,7 @@ class StateBdAggr : public State {
     //! condition ids is kept sorted and unique. A small vector is used because
     //! it should commonly have sizes of zero (a fact) or one (a single
     //! conditions).
-    using ElementMap = Util::ordered_map<ElementKeyBdAggr *, Util::small_vector<size_t>>;
+    using ElementMap = Util::ordered_map<ElementKeyAggr *, Util::small_vector<size_t>>;
 
     //! Initialize an aggregate state.
     StateBdAggr(std::pmr::monotonic_buffer_resource &mbr, VariableVec global, GuardVec guards, AggregateFunction fun,
@@ -372,7 +263,7 @@ class StateBdAggr : public State {
     GuardVec guards_;
     std::vector<size_t> queue_;
     std::pmr::monotonic_buffer_resource *mbr_;
-    AtomKeyBdAggr *atom_key_ = nullptr;
+    AtomKeyAggr *atom_key_ = nullptr;
     size_t index_;
     AggregateFunction fun_;
     bool domain_;
@@ -496,7 +387,7 @@ class StmBdAggrElem : public Stm {
     auto get_cond_(EvalContext const &ctx) -> std::pair<size_t, bool>;
 
     StateBdAggr *state_;
-    ElementKeyBdAggr *elem_key_ = nullptr;
+    ElementKeyAggr *elem_key_ = nullptr;
     UTermVec tuple_;
     ULitVec body_;
     ProfileNodeInternal *node_;
@@ -604,7 +495,7 @@ class StateBdAggrStrat : public State {
 
   private:
     using AtomMap = Util::ordered_map<Symbol const *, AtomBdAggrStrat, Util::array_hash, Util::array_equal_to>;
-    using ElementMap = Util::ordered_map<ElementKeyBdAggr *, Util::small_vector<size_t>>;
+    using ElementMap = Util::ordered_map<ElementKeyAggr *, Util::small_vector<size_t>>;
 
     VariableVec global_;
     GuardVec guards_;
@@ -613,14 +504,14 @@ class StateBdAggrStrat : public State {
     // the keys of the elements are released once the aggregate is derived
     std::pmr::monotonic_buffer_resource elem_mbr_;
     ElementMap elems_;
-    ElementKeyBdAggr *elem_key_ = nullptr;
+    ElementKeyAggr *elem_key_ = nullptr;
     size_t elem_key_size_ = 0;
-    BoundBdAggr facts_;
+    BoundAggr facts_;
     std::optional<bool> decided_;
     std::vector<OutputStm::BdElem> out_elems_;
     std::vector<OutputStm::Guard> out_guards_;
     std::pmr::monotonic_buffer_resource *mbr_;
-    AtomKeyBdAggr *atom_key_ = nullptr;
+    AtomKeyAggr *atom_key_ = nullptr;
     size_t current_ = 0;
     AggregateFunction fun_;
     bool domain_;

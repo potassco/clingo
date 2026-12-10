@@ -1,6 +1,7 @@
 # [[[header: include
 set(ide_header_group "Header Files")
 set(header-group-clingo-ground
+    "include/clingo/ground/aggregate.hh"
     "include/clingo/ground/assignment_aggregate.hh"
     "include/clingo/ground/base.hh"
     "include/clingo/ground/body_aggregate.hh"
@@ -26,6 +27,7 @@ set(header
 # [[[source: src
 set(ide_source_group "Source Files")
 set(source-group
+    "src/aggregate.cc"
     "src/assignment_aggregate.cc"
     "src/base.cc"
     "src/body_aggregate.cc"
