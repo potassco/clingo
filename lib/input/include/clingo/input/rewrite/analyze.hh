@@ -164,11 +164,11 @@ auto check_linear(Term const &term) -> std::optional<LinearTerm>;
 //! This function evaluates arithmetic expressions as long as they evaluate to one-elementary pools.
 [[nodiscard]] auto is_fact(SymbolStore &store, Stm const &stm) -> std::optional<Symbol>;
 
-//! Get the ground atom of a body literal.
+//! Get the atom represented by a ground term.
 //!
-//! Returns the sign and the atom of a simple symbolic literal whose atom is
-//! ground. This function evaluates arithmetic expressions like is_fact.
-[[nodiscard]] auto ground_atom(SymbolStore &store, BdLit const &lit) -> std::optional<std::pair<Sign, Symbol>>;
+//! Returns nothing if the term is not ground or not a function symbol. This
+//! function evaluates arithmetic expressions like is_fact.
+[[nodiscard]] auto ground_atom(SymbolStore &store, Term const &term) -> std::optional<Symbol>;
 
 //! Check that none of the given variables are local in the statement.
 [[nodiscard]] auto check_global(Logger &log, VariableSet const &global, Stm const &stm) -> bool;

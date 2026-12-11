@@ -41,6 +41,11 @@ struct Builder : DependencyBuilder {
         }
         oss << ").";
         flush();
+        // NOTE: like the grounder, record the atom guarding the part
+        if (store != nullptr) {
+            facts.emplace_back(store->fun_ref(store->string_ref("#program_" + std::string{param.first->view()}),
+                                              as_symbol_span(param.second), false));
+        }
     }
     void do_meta(std::vector<Stm> const &stms) override {
         for (auto const &stm : stms) {
@@ -50,6 +55,11 @@ struct Builder : DependencyBuilder {
     }
     [[nodiscard]] auto do_is_fact(Symbol atom) const -> bool override {
         return std::ranges::find(facts, atom) != facts.end();
+    }
+    [[nodiscard]] auto do_has_atom(Symbol atom) const -> bool override { return do_is_fact(atom); }
+    [[nodiscard]] auto do_has_atoms(Sig const &sig) const -> bool override {
+        return std::ranges::any_of(
+            facts, [&sig](Symbol atom) { return Sig{atom.name(), atom.args().size(), atom.has_sign()} == sig; });
     }
     void do_fact(std::vector<Symbol> const &facts) override {
         for (auto const &fact : facts) {
@@ -77,6 +87,8 @@ struct Builder : DependencyBuilder {
     std::vector<std::string> res;
     //! The facts so far including facts of earlier steps.
     std::vector<Symbol> facts;
+    //! The store to construct the atoms guarding parts.
+    SymbolStore *store = nullptr;
 };
 
 } // namespace
@@ -255,45 +267,51 @@ TEST_CASE("dependency") {
     SECTION("analyze_program") {
         auto bld = Builder{};
         auto ph = ParseHelper();
+        bld.store = &ph.store();
         auto uprg = UnprocessedProgram{};
         uprg.add(ph.store(), opt_value(ph.statement("#show p/2.")));
         uprg.add(ph.store(), opt_value(ph.statement("#program p(a).")));
         uprg.add(ph.store(), opt_value(ph.statement("p(a).")));
         uprg.add(ph.store(), opt_value(ph.statement("p(b).")));
         uprg.add(ph.store(), opt_value(ph.statement("p(X,a) :- f(X).")));
+        uprg.add(ph.store(), opt_value(ph.statement("f(c).")));
         auto prg = Program{ph.ctx().options()};
         prg.join(ph.logger(), ph.store(), uprg);
         std::ignore = prg.analyze(ph.store(), {ProgramParam{ph.store().string("p"), {ph.store().num(Number(1))}}}, bld);
-        REQUIRE(bld.res == std::vector<std::string>{"#show p/2.", "p(b).", "#program_p(1).", "% component",
+        REQUIRE(bld.res == std::vector<std::string>{"#show p/2.", "p(b).", "f(c).", "#program_p(1).", "% component",
                                                     "% refined component", "p($0) :- #program_p($0).", "% component",
                                                     "% refined component", "p(X,$0) :- #program_p($0); f(X)."});
     }
-    SECTION("prune_facts") {
+    SECTION("prune_bodies") {
         // literals over facts, including facts of earlier steps (r) and rules
-        // that become facts (e), are decided before the dependency analysis,
-        // so that b and p do not form a recursive component
+        // that become facts (e), and literals over atoms that cannot be
+        // derived (u/1, v) are decided before the dependency analysis, so that
+        // b and p do not form a recursive component
         auto bld = Builder{};
         auto ph = ParseHelper();
         bld.facts.emplace_back(ph.store().fun_ref(ph.store().string_ref("r"), {}, false));
         auto uprg = UnprocessedProgram{};
         for (auto const *stm : {
                  "p(a).",
+                 "c(1).",
                  "e :- p(a), r.",
                  "b(X) :- c(X), p(a), not not e.",
                  "d(X) :- c(X), not p(a).",
                  "p(X) :- b(X).",
                  "f :- not r.",
-                 "#show g : p(a), c(1).",
+                 "h(X) :- c(X), u(X).",
+                 "k(X) :- c(X), not u(X), not p(b), not v.",
+                 "#show g : p(a), v.",
              }) {
             uprg.add(ph.store(), opt_value(ph.statement(stm)));
         }
         auto prg = Program{ph.ctx().options()};
         prg.join(ph.logger(), ph.store(), uprg);
         std::ignore = prg.analyze(ph.store(), {ProgramParam{ph.store().string("base"), {}}}, bld);
-        REQUIRE(bld.res == std::vector<std::string>{"p(a).", "e.", "% component", "% refined component",
+        REQUIRE(bld.res == std::vector<std::string>{"p(a).", "c(1).", "e.", "% component", "% refined component",
                                                     "b(X) :- c(X).", "% component", "% refined component",
                                                     "p(X) :- b(X).", "% component", "% refined component",
-                                                    "#show g: c(1)."});
+                                                    "k(X) :- c(X); not p(b)."});
     }
 }
 

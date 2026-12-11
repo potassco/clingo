@@ -539,13 +539,9 @@ auto is_fact(SymbolStore &store, Stm const &stm) -> std::optional<Symbol> {
     return std::nullopt;
 }
 
-auto ground_atom(SymbolStore &store, BdLit const &lit) -> std::optional<std::pair<Sign, Symbol>> {
-    if (auto const *simple = std::get_if<BdLitSimple>(&lit); simple != nullptr) {
-        if (auto const *sym = std::get_if<LitSymbolic>(&simple->lit()); sym != nullptr) {
-            if (auto atom = IsFact{store}(sym->term()); atom && atom->type() == SymbolType::function) {
-                return std::pair{sym->sign(), *atom};
-            }
-        }
+auto ground_atom(SymbolStore &store, Term const &term) -> std::optional<Symbol> {
+    if (auto atom = IsFact{store}(term); atom && atom->type() == SymbolType::function) {
+        return atom;
     }
     return std::nullopt;
 }

@@ -73,6 +73,18 @@ class Builder : public Input::DependencyBuilder {
         return base != nullptr && base->is_fact(atom);
     }
 
+    //! Check whether the given atom has been derived, is a fact, or is external.
+    [[nodiscard]] auto do_has_atom(Symbol atom) const -> bool override {
+        auto const *base = bases_->get_base(std::make_tuple(atom.name(), atom.args().size(), atom.has_sign()));
+        return base != nullptr && base->index(atom) < base->size();
+    }
+
+    //! Check whether the base of the given signature contains atoms.
+    [[nodiscard]] auto do_has_atoms(Input::Sig const &sig) const -> bool override {
+        auto const *base = bases_->get_base(sig);
+        return base != nullptr && base->size() > 0;
+    }
+
     //! Translate components.
     auto do_components(Input::Components const &comps) -> GroundResult override {
         auto lin = Ground::Linearizer{*mbr_, opts_->fun, opts_->sel, opts_->assign};

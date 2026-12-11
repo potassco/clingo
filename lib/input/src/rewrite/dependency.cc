@@ -945,6 +945,33 @@ auto analyze(SymbolStore &store, StmVec const &stms, std::vector<Stm const *> *s
     return comps;
 }
 
+Providers::Providers(SymbolStore &store, std::vector<Stm> const &stms) : store_{&store} {
+    auto provide = ProvideVec{};
+    for (auto const &stm : stms) {
+        provide.clear();
+        std::visit(AddProvide{provide}, stm);
+        for (auto const *term : provide) {
+            // NOTE: variables are renamed apart from the variables of body literals
+            auto renamed = rename(store, *term);
+            auto const &head = renamed ? *renamed : *term;
+            heads_[safe_sig(head)].emplace_back(head);
+        }
+    }
+}
+
+auto Providers::provides(Term const &term) const -> bool {
+    auto sig = signature(term);
+    if (!sig) {
+        return true;
+    }
+    auto it = heads_.find(*sig);
+    if (it == heads_.end()) {
+        return false;
+    }
+    auto unifier = Unifier{*store_};
+    return std::ranges::any_of(it->second, [&](Term const &head) { return unifier.unify(head, term); });
+}
+
 auto unify(SymbolStore &store, Term const &a, Term const &b) -> bool {
     return Unifier{store}.unify(a, b);
 }

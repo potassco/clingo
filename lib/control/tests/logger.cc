@@ -182,7 +182,7 @@ TEST_CASE("logger_test") {
         // each projected position is a different variable
         REQUIRE(
             std::ranges::any_of(fail("r(X,Y,Z) :- q(X,Y); d(Z). r(W,W,W) : r(W,f(W),W) | r(1,W,W) : p(W). "
-                                     "r(1,2,2) | q(2,1) :- r(f(A),B,C)."),
+                                     "r(1,2,2) | q(2,1) :- r(f(A),B,C). d(1)."),
                                 [](auto const &msg) { return msg.find("depends positively") != std::string::npos; }));
         // negative dependencies and conditions from other components are fine
         REQUIRE(ground("a : c | b. c :- not a.").empty());

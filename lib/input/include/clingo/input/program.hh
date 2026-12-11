@@ -120,6 +120,15 @@ class DependencyBuilder {
     //!
     //! This includes the facts added so far and the facts of earlier steps.
     [[nodiscard]] auto is_fact(Symbol atom) const -> bool { return do_is_fact(atom); }
+    //! Check whether the given atom has been derived, is a fact, or is external.
+    //!
+    //! This includes atoms of earlier steps.
+    [[nodiscard]] auto has_atom(Symbol atom) const -> bool { return do_has_atom(atom); }
+    //! Check whether some atom with the given signature has been derived, is a
+    //! fact, or is external.
+    //!
+    //! This includes atoms of earlier steps.
+    [[nodiscard]] auto has_atoms(Sig const &sig) const -> bool { return do_has_atoms(sig); }
     //! Add components.
     [[nodiscard]] auto components(Components const &comps) -> GroundResult { return do_components(comps); }
 
@@ -128,6 +137,8 @@ class DependencyBuilder {
     virtual void do_meta(std::vector<Stm> const &stms) = 0;
     virtual void do_fact(SymbolVec const &facts) = 0;
     [[nodiscard]] virtual auto do_is_fact(Symbol atom) const -> bool = 0;
+    [[nodiscard]] virtual auto do_has_atom(Symbol atom) const -> bool = 0;
+    [[nodiscard]] virtual auto do_has_atoms(Sig const &sig) const -> bool = 0;
     [[nodiscard]] virtual auto do_components(Components const &comps) -> GroundResult = 0;
 };
 

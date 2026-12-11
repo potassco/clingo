@@ -9,6 +9,7 @@
 
 #include <clingo/util/enum.hh>
 #include <clingo/util/ordered_map.hh>
+#include <clingo/util/unordered_map.hh>
 
 namespace CppClingo::Input {
 
@@ -44,10 +45,9 @@ namespace CppClingo::Input {
 //   - provide: g, h
 //
 // The head atoms of choices and disjunctions are not dependencies; such
-// statements are marked as not normal instead. Thus, they are not ordered
-// after other statements defining their head atoms, which can make the
-// simplification of disjunctions with fact heads come too late, e.g., in
-// `p(2) | q(X+1) :- q(X). p(2..3). q(1).` grounding does not terminate.
+// statements are marked as not normal instead. Components are ordered by
+// priority so that normal rules defining their head atoms come first where
+// the dependencies allow it.
 
 // graph:
 // - n: number of statements
@@ -56,6 +56,23 @@ namespace CppClingo::Input {
 // - statement depends on atoms occurring in it (either positively or negatively)
 // - component graph uses both dependencies
 // - refined component graph only considers positive ones
+
+//! The head atoms of statements by signature.
+//!
+//! This is used to check whether a body literal might be derived by some
+//! statement.
+class Providers {
+  public:
+    //! Collect the head atoms of the given statements.
+    Providers(SymbolStore &store, std::vector<Stm> const &stms);
+
+    //! Check whether some head atom unifies with the given term.
+    [[nodiscard]] auto provides(Term const &term) const -> bool;
+
+  private:
+    SymbolStore *store_;
+    Util::unordered_map<Sig, std::vector<Term>> heads_;
+};
 
 //! Analyze the given statements organizing them in components for grounding.
 auto analyze(SymbolStore &store, std::vector<Stm> const &stms, std::vector<Stm const *> *srcs) -> Components;

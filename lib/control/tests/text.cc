@@ -663,15 +663,20 @@ TEST_CASE("grounder_text") {
         SECTION("projection_dependency") {
             // the projected positions of s(_,_,_) are distinct variables, so
             // s(1..2,2,1) unifies with it and p(X) has to wait for s/3
-            grd.parse("d(1..2). p(X) :- d(X); s(_,_,_). s(1..2,2,1) :- not q. q :- p(X), e.");
+            // NOTE: e is external so that q can be derived
+            grd.parse("d(1..2). p(X) :- d(X); s(_,_,_). s(1..2,2,1) :- not q. q :- p(X), e. #external e.");
             REQUIRE(grd.ground(params) == GroundResult::ok);
             REQUIRE(buf.view() == "d(1).\n"
                                   "d(2).\n"
+                                  "#external e. [false]\n"
                                   "s(1,2,1) :- not q.\n"
                                   "s(2,2,1) :- not q.\n"
                                   "p(1) :- s(*,*,*).\n"
                                   "p(2) :- s(*,*,*).\n"
+                                  "q :- p(*); e.\n"
                                   "#show d/1.\n"
+                                  "#show e/0.\n"
+                                  "#show q/0.\n"
                                   "#show s/3.\n"
                                   "#show p/1.\n"
                                   "#show.\n");

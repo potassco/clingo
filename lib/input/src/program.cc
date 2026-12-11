@@ -292,13 +292,43 @@ auto Program::theory_directives() const -> TheorySigVec {
 
 namespace {
 
-//! Simplify statement bodies with facts.
+//! The truth value of a body literal known before grounding.
+enum class Known : uint8_t {
+    unknown, //!< Nothing is known.
+    fact,    //!< The atom is a fact.
+    false_,  //!< The atom cannot be derived.
+};
+
+//! Check what is known about the atom of a simple symbolic body literal.
+auto known(SymbolStore &store, DependencyBuilder const &bld, Providers const &providers, LitSymbolic const &lit)
+    -> Known {
+    if (auto atom = ground_atom(store, lit.term()); atom) {
+        if (bld.is_fact(*atom)) {
+            return Known::fact;
+        }
+        if (bld.has_atom(*atom)) {
+            return Known::unknown;
+        }
+    } else if (auto sig = signature(lit.term()); !sig || bld.has_atoms(*sig)) {
+        return Known::unknown;
+    }
+    return providers.provides(lit.term()) ? Known::unknown : Known::false_;
+}
+
+//! Simplify statement bodies with facts and atoms that cannot be derived.
 //!
-//! Positive literals over facts are removed and statements with negative
-//! literals over facts are dropped, which removes their dependencies before
-//! the dependency analysis. Rules that become facts are added as facts and
-//! simplify the statements after them.
-void prune_facts(SymbolStore &store, DependencyBuilder &bld, StmVec &stms, std::vector<Stm const *> *srcs) {
+//! Positive literals over facts and negative literals over atoms that cannot
+//! be derived are removed. Statements with negative literals over facts or
+//! positive literals over atoms that cannot be derived are dropped. An atom
+//! cannot be derived if it is neither a fact nor has been derived or declared
+//! external in an earlier step, and no head of the given statements unifies
+//! with it. This removes dependencies before the dependency analysis.
+//!
+//! Rules that become facts are added as facts and simplify the statements
+//! after them. The heads of dropped statements are still considered when
+//! checking whether an atom can be derived.
+void prune_bodies(SymbolStore &store, DependencyBuilder &bld, StmVec &stms, std::vector<Stm const *> *srcs) {
+    auto providers = Providers{store, stms};
     auto body = std::vector<BdLit>{};
     auto j = size_t{0};
     for (size_t i = 0; i < stms.size(); ++i) {
@@ -308,12 +338,16 @@ void prune_facts(SymbolStore &store, DependencyBuilder &bld, StmVec &stms, std::
                     body.clear();
                     auto changed = false;
                     for (auto const &lit : stm.body()) {
-                        if (auto atom = ground_atom(store, lit); atom && bld.is_fact(atom->second)) {
-                            if (atom->first == Sign::once) {
-                                return false;
+                        auto const *simple = std::get_if<BdLitSimple>(&lit);
+                        auto const *sym = simple != nullptr ? std::get_if<LitSymbolic>(&simple->lit()) : nullptr;
+                        if (sym != nullptr) {
+                            if (auto val = known(store, bld, providers, *sym); val != Known::unknown) {
+                                if ((val == Known::fact) == (sym->sign() == Sign::once)) {
+                                    return false;
+                                }
+                                changed = true;
+                                continue;
                             }
-                            changed = true;
-                            continue;
                         }
                         body.emplace_back(lit);
                     }
@@ -415,7 +449,7 @@ auto Program::analyze(SymbolStore &store, ProgramParamVec const &params, Depende
         }
     }
     auto *srcs_ptr = opts_->profile != ProfileFlags::off ? &srcs : nullptr;
-    prune_facts(store, bld, stms, srcs_ptr);
+    prune_bodies(store, bld, stms, srcs_ptr);
     return bld.components(CppClingo::Input::analyze(store, stms, srcs_ptr));
 }
 

@@ -89,6 +89,26 @@ TEST_CASE("profile facts of earlier steps", "[cxx][profile]") {
     REQUIRE(keys == std::vector<std::string>{"b(X) :- c(X); t(a).", "b(X) :- c(X)."});
 }
 
+TEST_CASE("profile atoms of earlier steps", "[cxx][profile]") {
+    // atoms that are external or derived in earlier steps can be true, the
+    // others cannot be derived when no head unifies with them; dropped
+    // statements and statements that become facts are not profiled
+    auto lib = Library{};
+    auto ctl = Control{lib, {"--profile"}};
+    ctl.parse_string("#program a. #external x(1). { z(1) }.\n"
+                     "#program b. m :- x(1). n :- x(2). o(X) :- z(X). u(X) :- w(X). v :- not w(1).");
+    ctl.ground({{"a", {}}});
+    ctl.ground({{"b", {}}});
+    auto keys = std::vector<std::string>{};
+    for (auto const &node : ctl.profile()) {
+        if (auto const *stm = std::get_if<ProfileNodeInternal>(&node);
+            stm != nullptr && std::string_view{"mnouv"}.find(stm->key.front()) != std::string_view::npos) {
+            keys.emplace_back(stm->key);
+        }
+    }
+    REQUIRE(keys == std::vector<std::string>{"m :- x(1).", "o(X) :- z(X)."});
+}
+
 TEST_CASE("profile assignment order", "[cxx][profile]") {
     // binding the result of an assignment first turns it into a check
     auto matches = [](char const *mode) {
