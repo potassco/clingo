@@ -290,9 +290,15 @@ class Control {
     //! example, by a parts directive) are grounded or, if there are none, the
     //! base part.
     //!
+    //! Throws if an earlier grounding was interrupted or failed. The result
+    //! may be ignored because this call cannot be interrupted and solving
+    //! reports unsatisfiable programs, too.
+    //!
     //! @param parts the parts to ground the control object with
     //! @param ctx the context to use for grounding
-    void ground(std::optional<PartSpan> parts = std::nullopt, Context ctx = nullptr) const {
+    //! @return the result of grounding
+    // NOLINTNEXTLINE(modernize-use-nodiscard)
+    auto ground(std::optional<PartSpan> parts = std::nullopt, Context ctx = nullptr) const -> GroundResult {
         auto [default_parts, c_parts] = c_parts_(parts);
         constexpr static clingo_ground_event_handler_t handler = clingo_ground_event_handler_t{
             []([[maybe_unused]] char const *name, [[maybe_unused]] size_t name_size,
@@ -317,8 +323,10 @@ class Control {
             nullptr,
         };
 
+        auto res = clingo_ground_result_t{};
         Detail::handle_error(
-            clingo_control_ground(ctl_.get(), c_parts.data(), c_parts.size(), ctx ? &handler : nullptr, &ctx));
+            clingo_control_ground(ctl_.get(), c_parts.data(), c_parts.size(), ctx ? &handler : nullptr, &ctx, &res));
+        return GroundResult{res};
     }
 
     //! Ground the control object with the given parts.
@@ -327,8 +335,10 @@ class Control {
     //!
     //! @param parts the parts to ground the control object with
     //! @param ctx the context to use for grounding
-    void ground(std::initializer_list<Part> parts, Context ctx = nullptr) const {
-        ground(PartSpan{parts}, std::move(ctx));
+    //! @return the result of grounding
+    // NOLINTNEXTLINE(modernize-use-nodiscard)
+    auto ground(std::initializer_list<Part> parts, Context ctx = nullptr) const -> GroundResult {
+        return ground(PartSpan{parts}, std::move(ctx));
     }
 
     //! Ground the logic program with the given parameters.
@@ -341,6 +351,9 @@ class Control {
     //! handle grounding events. The handler is passed by value; use std::ref
     //! if you want to manage its lifetime externally. The handler is optional
     //! and can be set to nullptr to ignore events.
+    //!
+    //! Stopping grounding leaves the program partially grounded. Afterward,
+    //! the control object can no longer be grounded or solved.
     //!
     //! @param parts the parts to ground the control object with
     //! @param handler the handler for grounding events

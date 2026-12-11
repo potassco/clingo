@@ -131,6 +131,22 @@ class TestControl:
             hnd.cancel()
             res = hnd.get()
         assert res == GroundResult.Interrupted
+        # the partially grounded program can neither be grounded nor solved
+        with pytest.raises(RuntimeError, match="interrupted"):
+            ctl.ground()
+        with pytest.raises(RuntimeError, match="interrupted"):
+            ctl.solve()
+
+    def test_ground_unsat(self):
+        """
+        Test that grounding reports unsatisfiable programs.
+        """
+        ctl = Control(self.lib)
+        ctl.parse_string("a. #program p. :- a.")
+        assert ctl.ground() == GroundResult.Ok
+        assert ctl.ground([("p", [])]) == GroundResult.Unsatisfiable
+        assert ctl.ground() == GroundResult.Unsatisfiable
+        assert ctl.solve().unsatisfiable
 
     @needs_threads
     def test_start_ground_interrupt_nowait(self):
@@ -194,7 +210,7 @@ class TestControl:
         ctl = Control(self.lib, ["--convert=text"])
 
         ctl.parse_string("a.")
-        ctl.ground([("base", [])])
+        assert ctl.ground([("base", [])]) == GroundResult.Ok
         ctl.parse_string("#program acid(k). b(k).")
         ctl.ground([("acid", [Number(self.lib, i)]) for i in range(5)])
 

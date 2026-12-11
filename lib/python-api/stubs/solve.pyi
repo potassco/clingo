@@ -18,6 +18,7 @@ The following example shows how to intercept models with a callback:
     >>> ctl = Control(lib, ["0"])
     >>> ctl.parse_string("1 { a; b } 1.")
     >>> ctl.ground()
+    <GroundResult.Ok: 0>
     >>> print(ctl.solve(on_model=print))
     a
     b
@@ -32,6 +33,7 @@ The following example shows how to yield models:
     >>> ctl = Control(lib, ["0"])
     >>> ctl.parse_string("1 { a; b } 1.")
     >>> ctl.ground()
+    <GroundResult.Ok: 0>
     >>> with ctl.start_solve(yield_=True) as hnd:
     ...     for mdl in hnd:
     ...         print(mdl)
@@ -50,6 +52,7 @@ The following example shows how to solve asynchronously:
     >>> ctl = Control(lib, ["0"])
     >>> ctl.parse_string("1 { a; b } 1.")
     >>> ctl.ground()
+    <GroundResult.Ok: 0>
     >>> with ctl.start_solve(on_model=print, async_=True) as hnd:
     ...     # other work: poll with wait or use on_finish
     ...     print(hnd.get())
@@ -67,6 +70,7 @@ This example shows how to solve both iteratively and asynchronously:
     >>> ctl = Control(lib, ["0"])
     >>> ctl.parse_string("1 { a; b } 1.")
     >>> ctl.ground()
+    <GroundResult.Ok: 0>
     >>> with ctl.start_solve(yield_=True, async_=True) as hnd:
     ...     # other work: poll with wait or use on_finish
     ...     while mdl := hnd.model():

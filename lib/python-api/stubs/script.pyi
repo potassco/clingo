@@ -46,6 +46,7 @@ from the main context (just like the embedded one in the standalone clingo).
 ... q(@g(2)).
 ... \"\"\")
 >>> ctl.ground()
+<GroundResult.Ok: 0>
 >>> ctl.buffer
 \"\"\"\\
 p(3).

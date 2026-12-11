@@ -170,7 +170,8 @@ int main(void) {
     CHECK(clingo_control_join(ctl, prog));
 
     // Ground and solve.
-    CHECK(clingo_control_ground(ctl, &part, 1, NULL, NULL));
+    clingo_ground_result_t ground_res = clingo_ground_result_ok;
+    CHECK(clingo_control_ground(ctl, &part, 1, NULL, NULL, &ground_res));
     CHECK(clingo_control_solve(ctl, clingo_solve_mode_default, NULL, 0, &seh, bld, &hnd));
     CHECK(clingo_solve_handle_get(hnd, &res));
 

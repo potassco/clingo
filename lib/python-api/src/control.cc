@@ -661,10 +661,7 @@ auto py_control_ground(PyObject *self, PyObject *const *args, Py_ssize_t nargs, 
     if (!ground_parts(state, self, parts_obj, buf, &ctl, &parts, &size)) {
         return nullptr;
     }
-    if (!py_ground(state->ground_handle_type, ctl, parts, size, ctx_obj != nullptr ? ctx_obj : Py_None)) {
-        return nullptr;
-    }
-    Py_RETURN_NONE;
+    return py_ground(state->ground_handle_type, ctl, parts, size, ctx_obj != nullptr ? ctx_obj : Py_None);
 }
 
 auto py_control_start_ground(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames) -> PyObject * {

@@ -14,6 +14,7 @@ small test program:
 >>> ctl = Control(lib)
 >>> ctl.parse_string("1 { a; b }.")
 >>> ctl.ground()
+<GroundResult.Ok: 0>
 >>> print(ctl.solve(on_model=print))
 a
 SAT
@@ -223,7 +224,7 @@ class Control:
         self,
         parts: Sequence[tuple[str, Sequence[Symbol]]] | None = None,
         context: Any = None,
-    ) -> None:
+    ) -> GroundResult:
         """
         Ground the given program parts.
 
@@ -240,6 +241,12 @@ class Control:
                 are none, the implicit base section without arguments.
             context: An optional object providing functions that can be called
                 during grounding.
+
+        Returns:
+            The result of grounding.
+
+        Raises:
+            RuntimeError: If an earlier grounding was interrupted or failed.
         """
 
     def ground_async(
@@ -426,7 +433,8 @@ class Control:
         Start grounding the given program parts in the background.
 
         See `clingo.control.Control.ground` for details on grounding program
-        parts.
+        parts. Stopping grounding leaves the program partially grounded.
+        Afterward, the control object can no longer be grounded or solved.
 
         Args:
             parts: The program parts to ground.

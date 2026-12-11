@@ -88,7 +88,8 @@ int main(void) {
                          20, &lib));
     CHECK(clingo_control_new(lib, NULL, 0, &ctl));
     CHECK(clingo_control_parse_string(ctl, prg, strlen(prg)));
-    CHECK(clingo_control_ground(ctl, &part, 1, NULL, NULL));
+    clingo_ground_result_t ground_res = clingo_ground_result_ok;
+    CHECK(clingo_control_ground(ctl, &part, 1, NULL, NULL, &ground_res));
 
     // iterate over the grounded theory atoms
     CHECK(clingo_control_base(ctl, &base));

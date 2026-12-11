@@ -581,28 +581,26 @@ auto py_ground_handle_type() -> PyObject * {
     return Py_NewRef(state->handle_type);
 }
 
-auto py_ground(PyObject *type, clingo_control_t *ctl, clingo_part_t const *parts, size_t size, PyObject *ctx) -> bool {
+auto py_ground(PyObject *type, clingo_control_t *ctl, clingo_part_t const *parts, size_t size, PyObject *ctx)
+    -> PyObject * {
     if (ctx == Py_None) {
         ctx = nullptr;
     }
 
-    GroundModuleState *state = nullptr;
-    if (ctx != nullptr) {
-        state = get_state_from_type(type);
-        if (state == nullptr) {
-            return false;
-        }
+    auto *state = get_state_from_type(type);
+    if (state == nullptr) {
+        return nullptr;
     }
 
     auto data = BlockingData{state, ctx};
     auto handler = clingo_ground_event_handler_t{blocking_callable, blocking_call, nullptr, nullptr};
+    auto res = clingo_ground_result_t{};
     auto ok = with_gil_released(
-        [&] { return clingo_control_ground(ctl, parts, size, ctx != nullptr ? &handler : nullptr, &data); });
+        [&] { return clingo_control_ground(ctl, parts, size, ctx != nullptr ? &handler : nullptr, &data, &res); });
     if (!ok) {
-        py_handle_error();
-        return false;
+        return py_handle_error();
     }
-    return true;
+    return PyObject_CallFunction(state->ground_result_enum, "i", static_cast<int>(res));
 }
 
 auto py_ground_start(PyObject *type, clingo_control_t *ctl, PyObject *owner, clingo_part_t const *parts, size_t size,

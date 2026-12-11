@@ -101,6 +101,7 @@ information.
 >>> ctl = Control(lib, ["0"])
 >>> ctl.parse_string("1 {p(1..2)} 1. q(@f(X)) :- p(X).")
 >>> ctl.ground(context=Context(lib))
+<GroundResult.Ok: 0>
 >>> ctl.solve(on_model=print)
 ```
 """

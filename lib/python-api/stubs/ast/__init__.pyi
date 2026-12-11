@@ -18,6 +18,7 @@ The following example shows how to parse individual statements and add them to a
 >>> prg.add(ast.parse_statement(lib, "c(X+1) :- b(X)."))
 >>> ctl.join(prg)
 >>> ctl.ground()
+<GroundResult.Ok: 0>
 >>> ctl.buffer
 \"\"\"
 a(1).

@@ -185,17 +185,21 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_control_parse_string(clingo_control_t *con
 //! @param[in] size size of the parts array
 //! @param[in] handler handler for grounding events (may be NULL)
 //! @param[in] data user data for the handler
-//! @return whether the call was successful
+//! @param[out] result the result of grounding
+//! @return whether the call was successful; might set one of the following error codes:
+//! - ::clingo_result_logic if an earlier grounding was interrupted or failed
 CLINGO_VISIBILITY_DEFAULT bool clingo_control_ground(clingo_control_t *control, clingo_part_t const *parts, size_t size,
-                                                     clingo_ground_event_handler_t const *handler, void *data);
+                                                     clingo_ground_event_handler_t const *handler, void *data,
+                                                     clingo_ground_result_t *result);
 
 //! Start grounding a program asynchronously.
 //!
 //! The function returns a handle and immediately starts grounding in the
 //! background. The handle can be used to wait for the grounding to finish, get
 //! the result, or cancel the grounding. Stopping grounding leaves the program
-//! in an unpredictable state. There is currently no way to rollback a
-//! partially grounded program.
+//! partially grounded. There is no way to rollback a partially grounded
+//! program, so afterward the control object can no longer be grounded or
+//! solved.
 //!
 //! The returned handle must be released using ::clingo_ground_handle_close().
 //!

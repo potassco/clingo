@@ -107,16 +107,18 @@ extern "C" void clingo_ground_handle_close(clingo_ground_handle_t *handle) {
 }
 
 extern "C" auto clingo_control_ground(clingo_control_t *control, clingo_part_t const *parts, size_t size,
-                                      clingo_ground_event_handler_t const *handler, void *data) -> bool {
+                                      clingo_ground_event_handler_t const *handler, void *data,
+                                      clingo_ground_result_t *result) -> bool {
     CLINGO_TRY {
         // NOTE: the handler owns the data also if the arguments are invalid
         auto hnd = CHandler{handler, data};
-        require(control != nullptr);
+        require(not_null(control, result));
         auto ctx = std::optional<Handler>{};
         if (hnd) {
             ctx.emplace(control->lib, std::move(hnd));
         }
-        control->slv->ground(convert(control, parts, size), ctx ? &*ctx : nullptr);
+        *result = static_cast<clingo_ground_result_t>(
+            control->slv->ground(convert(control, parts, size), ctx ? &*ctx : nullptr));
     }
     CLINGO_CATCH;
 }

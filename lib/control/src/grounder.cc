@@ -16,6 +16,7 @@
 #include <gperftools/profiler.h>
 #endif
 
+#include <stdexcept>
 #include <utility>
 
 namespace CppClingo::Control {
@@ -434,8 +435,15 @@ void Grounder::mark_unsat() {
     }
 }
 
+void Grounder::check_usable() const {
+    if (impl_->status == GroundResult::interrupted) {
+        throw std::logic_error{"grounding was interrupted or failed before"};
+    }
+}
+
 auto Grounder::ground(Input::ProgramParamVec const &params, Ground::ScriptCallback *context, Util::StopFlag *stop)
     -> GroundResult {
+    check_usable();
     prepare_();
     CLINGO_REPORT(*impl_->log, debug) << "grounding...";
     GCLock lock{*impl_->store};
@@ -452,10 +460,17 @@ auto Grounder::ground(Input::ProgramParamVec const &params, Ground::ScriptCallba
         auto bld = Builder{impl_->mbr,   *impl_->log, *impl_->store, impl_->prg.theory_directives(),
                            impl_->bases, context,     *impl_->out,   impl_->profile,
                            *impl_->opts, stop};
-        impl_->status = impl_->prg.analyze(*impl_->store, params, bld);
-        impl_->meta();
-        impl_->project();
-        impl_->clear();
+        // NOTE: grounding that stops early leaves partially grounded
+        // components behind, which cannot be continued
+        try {
+            impl_->status = impl_->prg.analyze(*impl_->store, params, bld);
+            impl_->meta();
+            impl_->project();
+            impl_->clear();
+        } catch (...) {
+            impl_->status = GroundResult::interrupted;
+            throw;
+        }
     }
     impl_->out->end_ground();
     if (p != Input::ProfileFlags::off && !params.empty()) {

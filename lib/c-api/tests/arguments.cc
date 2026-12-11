@@ -264,20 +264,25 @@ TEST_CASE("c-api-ground") {
     REQUIRE(clingo_control_new(lib, nullptr, 0, &ctl));
     auto freed = 0;
     auto handler = clingo_ground_event_handler_t{nullptr, nullptr, nullptr, Logger::free};
+    auto res = clingo_ground_result_t{};
     // the handler data is freed also if the arguments are invalid
-    REQUIRE(failed_invalid(clingo_control_ground(nullptr, nullptr, 0, &handler, &freed), "clingo_control_ground"));
+    REQUIRE(
+        failed_invalid(clingo_control_ground(nullptr, nullptr, 0, &handler, &freed, &res), "clingo_control_ground"));
     REQUIRE(freed == 1);
+    REQUIRE(failed_invalid(clingo_control_ground(ctl, nullptr, 0, &handler, &freed, nullptr), "clingo_control_ground"));
+    REQUIRE(freed == 2);
     REQUIRE(failed_invalid(clingo_control_start_ground(ctl, nullptr, 0, &handler, &freed, nullptr),
                            "clingo_control_start_ground"));
-    REQUIRE(freed == 2);
-    auto part = clingo_part_t{"base", 4, nullptr, 1};
-    REQUIRE(failed_invalid(clingo_control_ground(ctl, &part, 1, &handler, &freed), "clingo_control_ground"));
     REQUIRE(freed == 3);
+    auto part = clingo_part_t{"base", 4, nullptr, 1};
+    REQUIRE(failed_invalid(clingo_control_ground(ctl, &part, 1, &handler, &freed, &res), "clingo_control_ground"));
+    REQUIRE(freed == 4);
     REQUIRE(failed_invalid(clingo_ground_handle_get(nullptr, nullptr), "clingo_ground_handle_get"));
     REQUIRE(failed_invalid(clingo_ground_handle_cancel(nullptr), "clingo_ground_handle_cancel"));
     clingo_ground_handle_close(nullptr);
-    REQUIRE(clingo_control_ground(ctl, nullptr, 0, &handler, &freed));
-    REQUIRE(freed == 4);
+    REQUIRE(clingo_control_ground(ctl, nullptr, 0, &handler, &freed, &res));
+    REQUIRE(res == clingo_ground_result_ok);
+    REQUIRE(freed == 5);
     clingo_control_release(ctl);
     clingo_lib_release(lib);
 }
@@ -287,7 +292,8 @@ TEST_CASE("c-api-solve") {
     REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib));
     clingo_control_t *ctl = nullptr;
     REQUIRE(clingo_control_new(lib, nullptr, 0, &ctl));
-    REQUIRE(clingo_control_ground(ctl, nullptr, 0, nullptr, nullptr));
+    auto ground_res = clingo_ground_result_t{};
+    REQUIRE(clingo_control_ground(ctl, nullptr, 0, nullptr, nullptr, &ground_res));
     auto freed = 0;
     auto handler = clingo_solve_event_handler_t{nullptr, nullptr, nullptr, nullptr, Logger::free};
     clingo_solve_handle_t *hnd = nullptr;
@@ -319,7 +325,8 @@ TEST_CASE("c-api-model") {
     clingo_control_t *ctl = nullptr;
     REQUIRE(clingo_control_new(lib, nullptr, 0, &ctl));
     REQUIRE(clingo_control_parse_string(ctl, "a.", 2));
-    REQUIRE(clingo_control_ground(ctl, nullptr, 0, nullptr, nullptr));
+    auto ground_res = clingo_ground_result_t{};
+    REQUIRE(clingo_control_ground(ctl, nullptr, 0, nullptr, nullptr, &ground_res));
     clingo_solve_handle_t *hnd = nullptr;
     REQUIRE(clingo_control_solve(ctl, clingo_solve_mode_yield, nullptr, 0, nullptr, nullptr, &hnd));
     clingo_model_t *mdl = nullptr;
@@ -375,7 +382,8 @@ TEST_CASE("c-api-base") {
     REQUIRE(clingo_control_new(lib, nullptr, 0, &ctl));
     REQUIRE(clingo_control_parse_string(ctl, "p(1). #show q(X) : p(X).", 24));
     auto part = clingo_part_t{"base", 4, nullptr, 0};
-    REQUIRE(clingo_control_ground(ctl, &part, 1, nullptr, nullptr));
+    auto ground_res = clingo_ground_result_t{};
+    REQUIRE(clingo_control_ground(ctl, &part, 1, nullptr, nullptr, &ground_res));
     clingo_base_t const *base = nullptr;
     REQUIRE(clingo_control_base(ctl, &base));
     auto size = size_t{0};
@@ -485,7 +493,8 @@ TEST_CASE("c-api-lifetime") {
         auto prg = std::string_view{R"({ p("a long string") }. #show r("another long string") : p(_). #show p/1.)"};
         REQUIRE(clingo_control_parse_string(ctl, prg.data(), prg.size()));
         auto part = clingo_part_t{"base", 4, nullptr, 0};
-        REQUIRE(clingo_control_ground(ctl, &part, 1, nullptr, nullptr));
+        auto ground_res = clingo_ground_result_t{};
+        REQUIRE(clingo_control_ground(ctl, &part, 1, nullptr, nullptr, &ground_res));
         // writing symbols makes the control reference the shown symbols
         REQUIRE(clingo_control_write_aspif(ctl, nullptr, 0,
                                            clingo_write_aspif_mode_symbols | clingo_write_aspif_mode_preprocess));

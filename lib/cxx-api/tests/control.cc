@@ -159,8 +159,37 @@ TEST_CASE("control start_ground interrupt", "[cxx][control][start_ground]") {
     hnd.cancel();
     auto res = hnd.get();
     REQUIRE(res == GroundResult::interrupted);
+    // the partially grounded program can neither be grounded nor solved
+    REQUIRE_THROWS_AS(ctl.ground(), std::logic_error);
+    REQUIRE_THROWS_AS(ctl.solve(), std::logic_error);
 }
 #endif
+
+TEST_CASE("control ground result", "[cxx][control][ground]") {
+    auto lib = Library{};
+    auto ctl = Control{lib};
+    ctl.parse_string("a.");
+    REQUIRE(ctl.ground() == GroundResult::ok);
+    ctl.parse_string("#program p. :- a.");
+    REQUIRE(ctl.ground({{"p", {}}}) == GroundResult::unsatisfiable);
+    // an unsatisfiable program stays unsatisfiable
+    REQUIRE(ctl.ground() == GroundResult::unsatisfiable);
+    REQUIRE(ctl.solve().unsatisfiable());
+}
+
+TEST_CASE("control ground error", "[cxx][control][ground]") {
+    auto lib = Library{};
+    auto ctl = Control{lib};
+    ctl.parse_string("p(@fail()).");
+    auto fail = []([[maybe_unused]] std::string_view name, [[maybe_unused]] SymbolSpan args) -> SymbolVector {
+        throw std::runtime_error{"fail"};
+    };
+    REQUIRE_THROWS_AS(ctl.ground({{"base", {}}}, fail), std::runtime_error);
+    // grounding that failed leaves the program partially grounded
+    REQUIRE_THROWS_AS(ctl.ground(), std::logic_error);
+    REQUIRE_THROWS_AS(ctl.solve(), std::logic_error);
+    REQUIRE_THROWS_AS(ctl.backend(), std::logic_error);
+}
 
 TEST_CASE("control incmode", "[cxx][control][incmode]") {
     auto lib = Library{};

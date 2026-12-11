@@ -52,7 +52,8 @@ typedef struct clingo_backend clingo_backend_t;
 //!
 //! @param[in] control the control object
 //! @param[out] backend the resulting backend
-//! @return whether the call was successful
+//! @return whether the call was successful; might set one of the following error codes:
+//! - ::clingo_result_logic if an earlier grounding was interrupted or failed
 CLINGO_VISIBILITY_DEFAULT bool clingo_control_backend(clingo_control_t *control, clingo_backend_t **backend);
 
 //! Finalize the backend after using it.

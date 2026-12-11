@@ -123,7 +123,11 @@ TEST_CASE_METHOD(Fixture, "error script", "[cxx][error][script]") {
     ctl.parse_string("p(@fun(1)). q.");
 
     REQUIRE_THROWS_MATCHES(ctl.ground(), std::runtime_error, MessageMatches(ContainsSubstring("fun called with 1")));
-    REQUIRE_THROWS_MATCHES(ctl.main(), std::runtime_error, MessageMatches(ContainsSubstring("fun called with 1")));
+    // the failed grounding left the program partially grounded
+    REQUIRE_THROWS_MATCHES(ctl.main(), std::logic_error, MessageMatches(ContainsSubstring("interrupted or failed")));
+    auto other = Control{lib, {"0"}};
+    other.parse_string("p(@fun(1)). q.");
+    REQUIRE_THROWS_MATCHES(other.main(), std::runtime_error, MessageMatches(ContainsSubstring("fun called with 1")));
 }
 
 TEST_CASE_METHOD(Fixture, "error observer", "[cxx][error][observer]") {

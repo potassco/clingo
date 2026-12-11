@@ -63,7 +63,14 @@ class Grounder {
     void mark_unsat();
     //! Begin a new solving step.
     void begin_step();
+    //! Throw if the grounder cannot be used anymore.
+    //!
+    //! This is the case after grounding was interrupted or failed with an
+    //! exception because the program is then only partially grounded.
+    void check_usable() const;
     //! Ground the program.
+    //!
+    //! Throws if the grounder cannot be used anymore (see check_usable()).
     [[nodiscard]] auto ground(Input::ProgramParamVec const &params, Ground::ScriptCallback *context = nullptr,
                               Util::StopFlag *stop = nullptr) -> GroundResult;
     //! Print per step summaries.

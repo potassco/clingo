@@ -200,7 +200,8 @@ CLINGO_VISIBILITY_DEFAULT void clingo_solve_handle_close(clingo_solve_handle_t *
 //! @param[in] handler the event handler to register (may be NULL)
 //! @param[in] data the user data for the event handler
 //! @param[out] handle handle to the current search to enumerate models
-//! @return whether the call was successful
+//! @return whether the call was successful; might set one of the following error codes:
+//! - ::clingo_result_logic if an earlier grounding was interrupted or failed
 CLINGO_VISIBILITY_DEFAULT bool clingo_control_solve(clingo_control_t *control, clingo_solve_mode_bitset_t mode,
                                                     clingo_literal_t const *assumptions, size_t assumptions_size,
                                                     clingo_solve_event_handler_t const *handler, void *data,

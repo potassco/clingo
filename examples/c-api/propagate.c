@@ -158,7 +158,8 @@ int main(void) {
     CHECK(clingo_control_new(lib, args, 1, &ctl));
     CHECK(clingo_control_register_propagator(ctl, &prop, &aiffb));
     CHECK(clingo_control_parse_string(ctl, prg, strlen(prg)));
-    CHECK(clingo_control_ground(ctl, &part, 1, NULL, NULL));
+    clingo_ground_result_t ground_res = clingo_ground_result_ok;
+    CHECK(clingo_control_ground(ctl, &part, 1, NULL, NULL, &ground_res));
     CHECK(clingo_control_solve(ctl, clingo_solve_mode_default, NULL, 0, &seh, bld, &hnd));
     CHECK(clingo_solve_handle_get(hnd, &res));
 

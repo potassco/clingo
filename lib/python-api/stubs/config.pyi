@@ -36,6 +36,7 @@ opt_stop: "-1,opt,no"\\
 >>> ctl.config.solve.models = 0
 >>> ctl.parse_string("1 {a; b}.")
 >>> ctl.ground()
+<GroundResult.Ok: 0>
 >>> print(ctl.solve(on_model=print))
 b
 a

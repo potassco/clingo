@@ -17,6 +17,7 @@ Functions and classes to work with atom and term bases.
 ... q(X) :- p(X).
 ... \"\"\")
 >>> ctl.ground()
+<GroundResult.Ok: 0>
 >>> bse = ctl.base
 >>> len(bse)
 2

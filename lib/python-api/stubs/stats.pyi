@@ -17,6 +17,7 @@ The following example shows how to add custom stats and access the stats:
 >>> ctl = Control(lib, ['--stats'])
 >>> ctl.parse_string("{a}.")
 >>> ctl.ground()
+<GroundResult.Ok: 0>
 >>> print(ctl.solve(on_stats=on_stats))
 SAT
 >>> print(ctl.solve(on_stats=on_stats))

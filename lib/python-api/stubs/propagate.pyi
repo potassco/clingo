@@ -48,6 +48,7 @@ Functions and classes to implement custom propagators.
 >>> ctl.register_propagator(AIFFB())
 >>> ctl.parse_string("1 { a; b }.")
 >>> ctl.ground()
+<GroundResult.Ok: 0>
 >>> print(ctl.solve(on_model=print))
 a b
 SAT

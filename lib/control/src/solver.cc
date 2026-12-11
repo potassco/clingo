@@ -1305,6 +1305,7 @@ auto Solver::map_model(Clasp::Model const &mdl) -> Model & {
 
 auto Solver::solve(USolveEventHandler handler, PrgLitSpan assumptions, SolveMode mode) -> USolveHandle {
     auto guard = unlock_guard{impl_->lock_};
+    impl_->grd_.check_usable();
     if (impl_->state_ == Impl::State::initial ||
         (impl_->state_ == Impl::State::solved && impl_->opts_.backend_type != BackendType::clasp)) {
         // we inject an empty ground to go to grounded state
@@ -1478,6 +1479,7 @@ auto Solver::ground(Input::ProgramParamVec const &params, Ground::ScriptCallback
     -> GroundResult {
     auto res = GroundResult::ok;
     if (impl_->opts_.mode >= AppMode::ground) {
+        impl_->grd_.check_usable();
         impl_->prepare_();
         res = impl_->grd_.ground(params, ctx != nullptr ? ctx : impl_->scripts_, stop);
         impl_->clasp_->ctx.report(Grounded{params});
@@ -1506,6 +1508,7 @@ void Solver::register_propagator(UPropagator propagator) {
 
 auto Solver::backend() -> UBackendHandle {
     if (impl_->backend_ != nullptr && impl_->clasp_->asp() != nullptr && impl_->theory_ != nullptr) {
+        impl_->grd_.check_usable();
         impl_->prepare_();
         return std::make_unique<BackendHandleImpl>(impl_->grd_, *impl_->backend_, *impl_->clasp_->asp(),
                                                    *impl_->theory_);

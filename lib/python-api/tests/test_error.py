@@ -233,6 +233,11 @@ class TestError:
         ctl.parse_string("p(@fun(1)). q.")
         with pytest.raises(RuntimeError, match="fun called with 1"):
             ctl.ground()
+        # the failed grounding left the program partially grounded
+        with pytest.raises(RuntimeError, match="interrupted or failed"):
+            ctl.main()
+        ctl = Control(self.lib)
+        ctl.parse_string("p(@fun(1)). q.")
         with pytest.raises(RuntimeError, match="fun called with 1"):
             ctl.main()
 

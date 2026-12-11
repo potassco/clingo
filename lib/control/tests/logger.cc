@@ -1,6 +1,7 @@
 #include <clingo/control/grounder.hh>
 
 #include <clingo/output/text.hh>
+#include <clingo/util/sync.hh>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -223,6 +224,24 @@ TEST_CASE("grounder_recover") {
     REQUIRE(msgs.empty());
     // the fact a(1) of the first step is not output again
     REQUIRE(buf.view() == "e(1).\nd(1,m).\n");
+}
+
+TEST_CASE("grounder_interrupt") {
+    // an interrupted grounder cannot be used anymore
+    auto store = make_symbol_store(true, false);
+    auto opts = Input::RewriteOptions{};
+    auto gopts = Control::GroundOptions{};
+    auto log = Logger{[]([[maybe_unused]] MessageCode code, [[maybe_unused]] std::string_view msg) {}};
+    auto buf = Util::OutputBuffer{};
+    auto out = Output::make_text_output(buf);
+    auto grd = Control::Grounder{log, *store, opts, gopts, *out};
+    auto params = Input::ProgramParamVec{{store->string("base"), {}}};
+    grd.parse("p(0). p(X+1) :- p(X).");
+    auto stop = Util::StopFlag{};
+    stop.request_stop();
+    REQUIRE(grd.ground(params, nullptr, &stop) == GroundResult::interrupted);
+    REQUIRE_THROWS_AS(grd.ground(params), std::logic_error);
+    REQUIRE_THROWS_AS(grd.check_usable(), std::logic_error);
 }
 
 } // namespace CppClingo::Test

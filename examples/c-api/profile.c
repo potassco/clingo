@@ -50,7 +50,8 @@ int main(void) {
                          20, &lib));
     CHECK(clingo_control_new(lib, args, 1, &ctl));
     CHECK(clingo_control_parse_string(ctl, prg, strlen(prg)));
-    CHECK(clingo_control_ground(ctl, &part, 1, NULL, NULL));
+    clingo_ground_result_t ground_res = clingo_ground_result_ok;
+    CHECK(clingo_control_ground(ctl, &part, 1, NULL, NULL, &ground_res));
 
     // visit the profile tree
     CHECK(clingo_control_profile(ctl, &visitor, NULL));
