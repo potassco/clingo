@@ -70,14 +70,15 @@ class Builder : public Input::DependencyBuilder {
     //! Translate components.
     auto do_components(Input::Components const &comps) -> GroundResult override {
         auto lin = Ground::Linearizer{*mbr_, opts_->fun, opts_->sel, opts_->assign};
-        // NOTE: once a disjunction has been seen, dependencies are recorded for all remaining components
+        // NOTE: once a disjunction with conditional elements has been seen,
+        // dependencies are recorded for all remaining components
         auto head_cycles = false;
         for (auto const &ref_comps : comps) {
             CLINGO_REPORT(*log_, debug) << "  component";
             auto last_states = Ground::UStateVec{};
             for (auto const &ref_comp : ref_comps) {
                 CLINGO_REPORT(*log_, debug) << "    refined component";
-                // A component is classified w.r.t. to previously accumulated
+                // A component is classified w.r.t. previously accumulated
                 // atoms. It is domain if it is positive (i.e., contains no
                 // negative cycle) and all bases it depends on are domain.
                 // A domain component only derives facts.
@@ -285,7 +286,7 @@ struct Grounder::Impl : CppClingo::SymbolOwner {
 
     //! Memory resource for efficient allocation.
     //!
-    //! This memory resources is used to build the indices of literals that are
+    //! This memory resource is used to build the indices of literals that are
     //! potentially used throughout a whole grounding step but are cleared afterward.
     std::pmr::monotonic_buffer_resource mbr;
     //! The logger used by the grounder.
@@ -296,7 +297,7 @@ struct Grounder::Impl : CppClingo::SymbolOwner {
     Input::UnprocessedProgram unprocessed_prg;
     //! The program stored in the grounder.
     Input::Program prg;
-    //! Options to fine ture grounding.
+    //! Options to fine-tune grounding.
     GroundOptions const *opts;
     //! The atom and term bases.
     Ground::Bases bases;
