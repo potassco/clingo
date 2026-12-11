@@ -42,7 +42,10 @@ class OutputBuffer {
     //! This function is a noop if there is no associated file.
     void flush() {
         if (out_ != nullptr) {
-            fwrite(buf_.data(), sizeof(char), size_, out_);
+            // NOTE: the data of an empty buffer can be null, which fwrite does not accept
+            if (size_ > 0) {
+                fwrite(buf_.data(), sizeof(char), size_, out_);
+            }
             fflush(out_);
             size_ = 0;
         }
