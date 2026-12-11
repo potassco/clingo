@@ -69,36 +69,7 @@ class AtomDisjunction {
 };
 
 //! The base capturing derived disjunction atoms.
-class BaseDisjunction : public BaseImpl<Symbol const *, BaseDisjunction> {
-  public:
-    using BaseImpl::contains;
-    //! Mapping from global variables to disjunction atoms.
-    using AtomMap = Util::ordered_map<Symbol const *, AtomDisjunction, Util::array_hash, Util::array_equal_to>;
-
-    //! Construct an empty base.
-    explicit BaseDisjunction(size_t size) : atoms_{0, Util::array_hash{size}, Util::array_equal_to{size}} {}
-
-    //! Add an atom to the current generation.
-    auto add(Symbol const *sym) -> std::pair<AtomMap::iterator, bool>;
-
-    //! Get the number of derived atoms.
-    [[nodiscard]] auto size() const -> size_t;
-
-    //! Get the atom index of the given symbol.
-    //!
-    //! Note that only derived atoms have indices.
-    [[nodiscard]] auto index(Symbol const *sym) const -> size_t;
-    //! Get the i-th atom in the base.
-    [[nodiscard]] auto nth(size_t i) const -> AtomMap::const_iterator;
-    //! Get the i-th atom in the base.
-    [[nodiscard]] auto nth(size_t i) -> AtomMap::iterator;
-
-    //! Get the underlying atom map.
-    [[nodiscard]] auto atoms() -> AtomMap &;
-
-  private:
-    AtomMap atoms_;
-};
+using BaseDisjunction = BaseAtomMap<AtomDisjunction>;
 
 //! State storing all necessary information to ground disjunctions.
 class StateDisjunction : public State {

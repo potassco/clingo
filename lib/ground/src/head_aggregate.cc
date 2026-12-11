@@ -26,32 +26,6 @@ auto AtomHdAggr::updated() const -> std::span<size_t const> {
     return updated_;
 }
 
-// definition of BaseHdAggr
-
-auto BaseHdAggr::add(Symbol const *sym) -> std::pair<AtomMap::iterator, bool> {
-    return atoms_.try_emplace(sym);
-}
-
-auto BaseHdAggr::size() const -> size_t {
-    return atoms_.size();
-}
-
-auto BaseHdAggr::index(Symbol const *sym) const -> size_t {
-    return atoms_.find(sym) - atoms_.begin();
-}
-
-auto BaseHdAggr::nth(size_t i) const -> AtomMap::const_iterator {
-    return atoms_.nth(i);
-}
-
-auto BaseHdAggr::nth(size_t i) -> AtomMap::iterator {
-    return atoms_.nth(i);
-}
-
-auto BaseHdAggr::atoms() -> AtomMap & {
-    return atoms_;
-}
-
 // definition of StateHdAggr
 
 // NOLINTBEGIN

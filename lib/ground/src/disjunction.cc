@@ -49,32 +49,6 @@ void AtomDisjunction::uid(size_t uid) {
     uid_ = uid;
 }
 
-// definition of BaseDisjunction
-
-auto BaseDisjunction::add(Symbol const *sym) -> std::pair<AtomMap::iterator, bool> {
-    return atoms_.try_emplace(sym);
-}
-
-auto BaseDisjunction::size() const -> size_t {
-    return atoms_.size();
-}
-
-auto BaseDisjunction::index(Symbol const *sym) const -> size_t {
-    return atoms_.find(sym) - atoms_.begin();
-}
-
-auto BaseDisjunction::nth(size_t i) const -> AtomMap::const_iterator {
-    return atoms_.nth(i);
-}
-
-auto BaseDisjunction::nth(size_t i) -> AtomMap::iterator {
-    return atoms_.nth(i);
-}
-
-auto BaseDisjunction::atoms() -> AtomMap & {
-    return atoms_;
-}
-
 // definition of StateAggr
 
 auto StateDisjunction::global() const -> VariableVec const & {

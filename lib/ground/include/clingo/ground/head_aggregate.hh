@@ -114,36 +114,7 @@ class AtomHdAggr : public AtomAggrElems {
 };
 
 //! The base capturing derived head aggregate atoms.
-class BaseHdAggr : public BaseImpl<Symbol const *, BaseHdAggr> {
-  public:
-    using BaseImpl::contains;
-    //! Map containing the atoms.
-    using AtomMap = Util::ordered_map<Symbol const *, AtomHdAggr, Util::array_hash, Util::array_equal_to>;
-
-    //! Construct an empty base.
-    explicit BaseHdAggr(size_t size) : atoms_{0, Util::array_hash{size}, Util::array_equal_to{size}} {}
-
-    //! Add an atom to the base.
-    //!
-    //! The atom is matched by matchers initialized afterward.
-    auto add(Symbol const *sym) -> std::pair<AtomMap::iterator, bool>;
-
-    //! Get the number of derived atoms.
-    [[nodiscard]] auto size() const -> size_t;
-
-    //! Get the atom index of the given symbol.
-    [[nodiscard]] auto index(Symbol const *sym) const -> size_t;
-    //! Get the i-th atom in the base.
-    [[nodiscard]] auto nth(size_t i) const -> AtomMap::const_iterator;
-    //! Get the i-th atom in the base.
-    [[nodiscard]] auto nth(size_t i) -> AtomMap::iterator;
-
-    //! Get the underlying atom map.
-    [[nodiscard]] auto atoms() -> AtomMap &;
-
-  private:
-    AtomMap atoms_;
-};
+using BaseHdAggr = BaseAtomMap<AtomHdAggr>;
 
 class StmHdAggrElem;
 class LitHdAggr;

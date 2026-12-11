@@ -87,36 +87,7 @@ class AtomTheory {
 };
 
 //! The base capturing theory atoms encountered during grounding.
-class BaseTheory : public BaseImpl<Symbol const *, BaseTheory> {
-  public:
-    using BaseImpl::contains;
-    //! Map containing the atoms.
-    using AtomMap = Util::ordered_map<Symbol const *, AtomTheory, Util::array_hash, Util::array_equal_to>;
-
-    //! Construct an empty base.
-    explicit BaseTheory(size_t size) : atoms_{0, Util::array_hash{size}, Util::array_equal_to{size}} {}
-
-    //! Add an atom.
-    auto add(Symbol const *sym, Symbol name, std::optional<size_t> rhs) -> std::pair<AtomMap::iterator, bool>;
-
-    //! Get the number of derived atoms.
-    [[nodiscard]] auto size() const -> size_t;
-
-    //! Get the atom index of the given symbol.
-    //!
-    //! Note that only derived atoms have indices.
-    [[nodiscard]] auto index(Symbol const *sym) const -> size_t;
-    //! Get the i-th atom in the base.
-    [[nodiscard]] auto nth(size_t i) const -> AtomMap::const_iterator;
-    //! Get the i-th atom in the base.
-    [[nodiscard]] auto nth(size_t i) -> AtomMap::iterator;
-
-    //! Get the underlying atom map.
-    [[nodiscard]] auto atoms() -> AtomMap &;
-
-  private:
-    AtomMap atoms_;
-};
+using BaseTheory = BaseAtomMap<AtomTheory>;
 
 //! State storing all necessary information to ground theory atoms.
 class StateTheory : public Ground::State {

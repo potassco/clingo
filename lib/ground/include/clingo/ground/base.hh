@@ -9,6 +9,7 @@
 #include <clingo/core/output.hh>
 #include <clingo/core/symbol.hh>
 
+#include <clingo/util/hash.hh>
 #include <clingo/util/index_sequence.hh>
 #include <clingo/util/ordered_map.hh>
 #include <clingo/util/ordered_set.hh>
@@ -197,6 +198,45 @@ template <class KeyType, class BaseType> class BaseImpl {
 
     GenerationCounts counts_;
     std::unique_ptr<BaseContext> context_;
+};
+
+//! A base whose atoms are identified by the values of global variables.
+//!
+//! The atoms are stored in an ordered map from arrays of symbols of the size
+//! given at construction to atoms of the given type. Head aggregates,
+//! disjunctions, and theory atoms use it to store one atom per assignment of
+//! their global variables.
+template <class Atom> class BaseAtomMap : public BaseImpl<Symbol const *, BaseAtomMap<Atom>> {
+  public:
+    //! Mapping from values of global variables to atoms.
+    using AtomMap = Util::ordered_map<Symbol const *, Atom, Util::array_hash, Util::array_equal_to>;
+
+    //! Construct an empty base for arrays of the given size.
+    explicit BaseAtomMap(size_t size) : atoms_{0, Util::array_hash{size}, Util::array_equal_to{size}} {}
+
+    //! Add an atom constructed from the given arguments if it does not exist yet.
+    //!
+    //! The atom is matched by matchers initialized afterward.
+    template <class... Args>
+    auto add(Symbol const *sym, Args &&...args) -> std::pair<typename AtomMap::iterator, bool> {
+        return atoms_.try_emplace(sym, std::forward<Args>(args)...);
+    }
+
+    //! Get the number of atoms.
+    [[nodiscard]] auto size() const -> size_t { return atoms_.size(); }
+
+    //! Get the index of the given atom.
+    [[nodiscard]] auto index(Symbol const *sym) const -> size_t { return atoms_.find(sym) - atoms_.begin(); }
+    //! Get the i-th atom in the base.
+    [[nodiscard]] auto nth(size_t i) const -> AtomMap::const_iterator { return atoms_.nth(i); }
+    //! Get the i-th atom in the base.
+    [[nodiscard]] auto nth(size_t i) -> AtomMap::iterator { return atoms_.nth(i); }
+
+    //! Get the underlying atom map.
+    [[nodiscard]] auto atoms() -> AtomMap & { return atoms_; }
+
+  private:
+    AtomMap atoms_;
 };
 
 //! An atom base used to store derivable atoms and associated state.

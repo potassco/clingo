@@ -25,32 +25,6 @@ void AtomTheory::uid(size_t uid) {
     uid_ = uid;
 }
 
-// definition of BaseTheory
-
-auto BaseTheory::add(Symbol const *sym, Symbol name, std::optional<size_t> rhs) -> std::pair<AtomMap::iterator, bool> {
-    return atoms_.try_emplace(sym, name, rhs);
-}
-
-auto BaseTheory::size() const -> size_t {
-    return atoms_.size();
-}
-
-auto BaseTheory::index(Symbol const *sym) const -> size_t {
-    return atoms_.find(sym) - atoms_.begin();
-}
-
-auto BaseTheory::nth(size_t i) const -> AtomMap::const_iterator {
-    return atoms_.nth(i);
-}
-
-auto BaseTheory::nth(size_t i) -> AtomMap::iterator {
-    return atoms_.nth(i);
-}
-
-auto BaseTheory::atoms() -> AtomMap & {
-    return atoms_;
-}
-
 // definition of StateBdTheory
 
 StateTheory::ElementKey::ElementKey([[maybe_unused]] priv_tag tag, EvalContext const &ctx, OutputTheory &out,
