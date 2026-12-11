@@ -23,30 +23,53 @@
 
 namespace CppClingo::Ground {
 
-// Outline:
-// - rules:
-//      H :- L, B.
-//   accu :- A, E.
-//   - literal L simply matches everything
-//   - atom A matches the theory atoms output while grounding
-//   - statements elem gather the ground elements of theory atoms
-//     whose grounding is delayed until output
-// - propagate
-//   - no propagation is necessary because theory atoms always match
-// - output
-//   - as with other aggregates, output is delayed until the end of a component
-//   - unlike other aggregates, elements are grounded during output
-// - classes
-//   - AtomTheory       (ground representation for theory atoms)
-//   - BaseTheory       (a base for theory atoms)
-//   - StateTheoryAtom  (gathers state for grounding/output)
-//   - MatchTheory      (match object for theory atoms)
-//   - LitMatchTheory   (binder to ground theory elements)
-//   - StmTheoryElement (statement to accumulate elements)
-//   - LitTheoryAtom    (atom to capture theory atoms in bodies)
-//   - StmTheoryAtom    (statement to capture theory atoms in heads)
-
 //! @addtogroup ground_theory
+//!
+//! A theory atom `&n(T) { E_1 : C_1; ...; E_k : C_k } op G` passes a set of
+//! tuples E_i with conditions C_i, and optionally a guard, to a theory. Its
+//! global variables are those of the name and the guard and the variables of
+//! the elements that also occur in the rule body; the atom is grounded once
+//! per assignment of them, and in the code, it is called an atom. Theory
+//! atoms derive no atoms and are never simplified: a body atom always
+//! matches, and a head atom is output whenever its body holds.
+//!
+//! Control::build_hd_lit and Control::build_bd_lit
+//! (lib/control/src/theory.cc) ground a theory atom by the following
+//! statements over a StateTheory:
+//!
+//! @code{.unparsed}
+//! H    :- B, atom(G).          (LitBdTheory in the body of the rule)
+//! atom(G) :- B.                (StmHdTheory for head atoms)
+//! elem(G,E) :- C, atom(G).     (StmTheoryElement, one per element)
+//! @endcode
+//!
+//! where G are the global variables. Outputting the literal or the head
+//! inserts the atom into the BaseTheory. The element statements are not
+//! grounded with the rules: StateTheory::output grounds them in a queue of
+//! their own once the whole component is grounded (output_last), so the
+//! conditions are evaluated against complete atoms like stratified
+//! conditions. LitMatchTheory binds the global variables of an element to an
+//! atom and provides its index. Unlike for aggregates, the pairs of tuple and
+//! condition are kept as they are: duplicate conditions of a tuple are
+//! dropped, but a fact condition does not absorb the others, because
+//! theories receive every pair.
+//!
+//! **Example.** In the program
+//!
+//! @code{.unparsed}
+//! p(1..2). { q(1..2) }.
+//! s(Y) :- p(Y), &a(Y) { X : p(X), not q(X); Y }.
+//! @endcode
+//!
+//! Y is global. The element `X : p(X), not q(X)` gives the pairs
+//! `1: not q(1)` and `2: not q(2)` for both atoms, and the element `Y` gives
+//! the unconditional `1` for Y=1 and `2` for Y=2. Both are kept for the
+//! same tuple:
+//!
+//! @code{.unparsed}
+//! s(1) :- &a(1) { 1: not q(1); 1; 2: not q(2) }.
+//! s(2) :- &a(2) { 1: not q(1); 2: not q(2); 2 }.
+//! @endcode
 //! @{
 
 //! The right-hand-side of a theory atom.
@@ -92,9 +115,10 @@ using BaseTheory = BaseAtomMap<AtomTheory>;
 //! State storing all necessary information to ground theory atoms.
 class StateTheory : public Ground::State {
   public:
-    //! Keys for aggregate elements storing their tuple and their aggregate index.
+    //! Keys for theory atom elements storing their output tuple and the index
+    //! of their atom.
     //!
-    //! The atom index is used to store all elements in one big hash table.
+    //! The atom index is used to store the elements of all atoms in one map.
     class ElementKey {
       private:
         struct priv_tag {};
@@ -109,8 +133,6 @@ class StateTheory : public Ground::State {
         static void construct(std::pmr::monotonic_buffer_resource &mbr, EvalContext const &ctx, OutputTheory &out,
                               size_t atom_idx, UTheoryTermVec const &terms, ElementKey *&target);
 
-        //! Get the terms.
-        [[nodiscard]] auto terms() const -> UTheoryTermVec const &;
         //! Get the size of the tuple.
         [[nodiscard]] auto size() const -> size_t;
         //! Get the tuple.
@@ -132,7 +154,8 @@ class StateTheory : public Ground::State {
 
     //! Map containing the atoms.
     using AtomMap = BaseTheory::AtomMap;
-    //! Map capturing the elements of theory atoms.
+    //! Map from the elements of theory atoms to the sorted ids of their
+    //! conditions.
     using ElementMap = Util::ordered_map<ElementKey *, Util::small_vector<size_t>>;
 
     //! Construct the state.
@@ -141,19 +164,20 @@ class StateTheory : public Ground::State {
         : base_{global.size()}, lin_mbr_{&mbr}, global_{std::move(global)}, name_{std::move(name)},
           guard_{std::move(guard)}, type_{type} {}
 
-    //! Find a previously grounded theory atom.
-    //!
-    //! Assumes that the assignment binds the global variables of the atom.
-    auto find_atom(Assignment &ass) -> AtomMap::iterator;
     //! Insert a theory atom.
     //!
     //! Assumes that the assignment binds the global variables of the atom.
     auto insert_atom(Symbol name, std::optional<size_t> rhs, Assignment &ass) -> std::pair<AtomMap::iterator, bool>;
-    //! Insert a theory atom element.
+    //! Insert an element of the atom at the given index.
     //!
-    //! Assumes that the assignment binds the global/local variables of the element.
-    void insert_elem(EvalContext const &ctx, AtomMap::iterator it, UTheoryTermVec const &tuple, ElementKey *&elem_key,
-                     auto const &get_cond);
+    //! Assumes that the assignment binds the global and local variables of
+    //! the element. Each condition of an element is stored once.
+    //!
+    //! Unlike for aggregates, a fact condition does not absorb the other
+    //! conditions of an element: theories receive every pair of tuple and
+    //! condition.
+    void insert_elem(EvalContext const &ctx, size_t atom_idx, UTheoryTermVec const &tuple, ElementKey *&elem_key,
+                     std::span<ULit const> cond);
     //! Print a debug representation of the theory atom.
     void print(std::ostream &out);
     //! Output all previously output theory atoms.
@@ -217,11 +241,15 @@ class MatchTheory {
     StateTheory *state_;
 };
 
-//! Literal to match a theory atom.
+//! Literal binding the global variables of an element to those of a theory
+//! atom.
 class LitMatchTheory : public Lit, private MatchTheory {
   public:
     //! Construct the matcher.
     explicit LitMatchTheory(StateTheory &state) : MatchTheory{state} {}
+
+    //! Get the index of the last matched atom.
+    [[nodiscard]] auto offset() const -> size_t { return offset_; }
 
   private:
     void do_vars(VariableSet &vars, VarSelectMode mode) const override;
@@ -246,8 +274,12 @@ class LitMatchTheory : public Lit, private MatchTheory {
 class StmTheoryElement : public Stm {
   public:
     //! Construct the statement.
-    StmTheoryElement(StateTheory &state, UTheoryTermVec tuple, ULitVec body, ProfileNodeInternal *node)
-        : state_{&state}, tuple_{std::move(tuple)}, body_{std::move(body)}, node_{node} {}
+    //!
+    //! The literal must be the last literal of the body; it binds the global
+    //! variables and provides the index of the matched atom.
+    StmTheoryElement(StateTheory &state, UTheoryTermVec tuple, ULitVec body, LitMatchTheory const &lit,
+                     ProfileNodeInternal *node)
+        : state_{&state}, tuple_{std::move(tuple)}, body_{std::move(body)}, lit_{&lit}, node_{node} {}
 
   private:
     [[nodiscard]] auto do_body() const -> ULitVec const & override;
@@ -263,10 +295,11 @@ class StmTheoryElement : public Stm {
     StateTheory::ElementKey *elem_key_ = nullptr;
     UTheoryTermVec tuple_;
     ULitVec body_;
+    LitMatchTheory const *lit_;
     ProfileNodeInternal *node_;
 };
 
-//! Literal to match a theory atom.
+//! Literal for a theory atom in a rule body.
 class LitBdTheory : public Lit {
   public:
     //! Construct the matcher.

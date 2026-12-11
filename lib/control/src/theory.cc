@@ -8,24 +8,9 @@
 
 namespace CppClingo::Control {
 
-// Outline for body atoms:
-//
-// H :- B, &pred { E1; ...; En }.
-// - theory atoms always match
-// - there is no need to apply seminaive evaluation to conditions
-// - elements can be grounded just before output
-// - the theory atom T always matches
-//     H :- B, T.
-// - when the atom is output
-//     accu :- T, E1.
-//     ...
-//     accu :- T, En.
-// - differences to aggregates:
-//   - linearization of E1 to En has to be avoided
-//   - positive literals are marked as single pass
-//   - negative literals stay keep their recursive index
-//
-// Head theory atoms are handled in a very similar way.
+// NOTE: see the ground_theory group in clingo/ground/theory_atom.hh for an
+// overview; element conditions are built as stratified literals because the
+// elements are grounded once the whole component is grounded
 
 namespace {
 
@@ -101,9 +86,11 @@ auto build_state(BuildContext &ctx, Input::TheoryAtom<HasSign> const &lit, Groun
     auto stms = Ground::UStmVec{};
     stms.reserve(elems.size());
     for (auto &elem : elems) {
-        elem.second.emplace_back(std::make_unique<Ground::LitMatchTheory>(state));
+        auto lit = std::make_unique<Ground::LitMatchTheory>(state);
+        auto const &ref = *lit;
+        elem.second.emplace_back(std::move(lit));
         stms.emplace_back(std::make_unique<Ground::StmTheoryElement>(state, std::move(elem.first),
-                                                                     std::move(elem.second), get_node()));
+                                                                     std::move(elem.second), ref, get_node()));
     }
     state.elems(std::move(stms));
 

@@ -25,10 +25,6 @@ class TheoryTerm {
     virtual ~TheoryTerm() = default;
     //! Collect all variables in the term.
     void vars(VariableSet &vars) const { do_vars(vars); }
-    //! Create a copy of the term.
-    [[nodiscard]] auto copy() const -> UTheoryTerm { return do_copy(); }
-    //! Compute a hash for the term.
-    [[nodiscard]] auto hash() const -> size_t { return do_hash(); }
 
     //! Collect all variables in the term.
     [[nodiscard]] auto vars() const -> VariableSet {
@@ -40,12 +36,6 @@ class TheoryTerm {
     //! Output the term.
     auto output(EvalContext const &ctx, OutputTheory &out) const -> size_t { return do_output(ctx, out); }
 
-    //! Compare two terms.
-    friend auto operator==(TheoryTerm const &a, TheoryTerm const &b) -> bool { return a.do_equal_to(b); }
-    //! Compare two terms.
-    friend auto operator<=>(TheoryTerm const &a, TheoryTerm const &b) -> std::strong_ordering {
-        return a.do_compare_to(b);
-    }
     //! Print the term.
     friend auto operator<<(std::ostream &out, TheoryTerm const &term) -> std::ostream & {
         term.do_print(out);
@@ -56,10 +46,6 @@ class TheoryTerm {
     virtual void do_vars(VariableSet &vars) const = 0;
     virtual void do_print(std::ostream &out) const = 0;
     virtual auto do_output(EvalContext const &ctx, OutputTheory &out) const -> size_t = 0;
-    [[nodiscard]] virtual auto do_copy() const -> UTheoryTerm = 0;
-    [[nodiscard]] virtual auto do_hash() const -> size_t = 0;
-    [[nodiscard]] virtual auto do_equal_to(TheoryTerm const &other) const -> bool = 0;
-    [[nodiscard]] virtual auto do_compare_to(TheoryTerm const &other) const -> std::strong_ordering = 0;
 };
 
 //! A symbolic theory term.
@@ -72,10 +58,6 @@ class TheoryTermSymbol : public TheoryTerm {
     void do_vars(VariableSet &vars) const override;
     void do_print(std::ostream &out) const override;
     auto do_output(EvalContext const &ctx, OutputTheory &out) const -> size_t override;
-    [[nodiscard]] auto do_copy() const -> UTheoryTerm override;
-    [[nodiscard]] auto do_hash() const -> size_t override;
-    [[nodiscard]] auto do_equal_to(TheoryTerm const &other) const -> bool override;
-    [[nodiscard]] auto do_compare_to(TheoryTerm const &other) const -> std::strong_ordering override;
 
     Symbol sym_;
 };
@@ -90,10 +72,6 @@ class TheoryTermVariable : public TheoryTerm {
     void do_vars(VariableSet &vars) const override;
     void do_print(std::ostream &out) const override;
     auto do_output(EvalContext const &ctx, OutputTheory &out) const -> size_t override;
-    [[nodiscard]] auto do_copy() const -> UTheoryTerm override;
-    [[nodiscard]] auto do_hash() const -> size_t override;
-    [[nodiscard]] auto do_equal_to(TheoryTerm const &other) const -> bool override;
-    [[nodiscard]] auto do_compare_to(TheoryTerm const &other) const -> std::strong_ordering override;
 
     size_t var_;
 };
@@ -108,10 +86,6 @@ class TheoryTermTuple : public TheoryTerm {
     void do_vars(VariableSet &vars) const override;
     void do_print(std::ostream &out) const override;
     auto do_output(EvalContext const &ctx, OutputTheory &out) const -> size_t override;
-    [[nodiscard]] auto do_copy() const -> UTheoryTerm override;
-    [[nodiscard]] auto do_hash() const -> size_t override;
-    [[nodiscard]] auto do_equal_to(TheoryTerm const &other) const -> bool override;
-    [[nodiscard]] auto do_compare_to(TheoryTerm const &other) const -> std::strong_ordering override;
 
     TheoryTermTupleType type_;
     UTheoryTermVec args_;
@@ -127,10 +101,6 @@ class TheoryTermFunction : public TheoryTerm {
     void do_vars(VariableSet &vars) const override;
     void do_print(std::ostream &out) const override;
     auto do_output(EvalContext const &ctx, OutputTheory &out) const -> size_t override;
-    [[nodiscard]] auto do_copy() const -> UTheoryTerm override;
-    [[nodiscard]] auto do_hash() const -> size_t override;
-    [[nodiscard]] auto do_equal_to(TheoryTerm const &other) const -> bool override;
-    [[nodiscard]] auto do_compare_to(TheoryTerm const &other) const -> std::strong_ordering override;
 
     String name_;
     UTheoryTermVec args_;

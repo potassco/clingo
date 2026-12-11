@@ -1,8 +1,7 @@
+#include <clingo/ground/aggregate.hh>
 #include <clingo/ground/theory_atom.hh>
 
-#include <algorithm>
 #include <limits>
-#include <numeric>
 
 namespace CppClingo::Ground {
 
@@ -25,7 +24,7 @@ void AtomTheory::uid(size_t uid) {
     uid_ = uid;
 }
 
-// definition of StateBdTheory
+// definition of StateTheory
 
 StateTheory::ElementKey::ElementKey([[maybe_unused]] priv_tag tag, EvalContext const &ctx, OutputTheory &out,
                                     size_t atom_idx, UTheoryTermVec const &terms)
@@ -99,22 +98,6 @@ void StateTheory::elems(UStmVec elems) {
     elems_ = std::move(elems);
 }
 
-auto StateTheory::find_atom(Assignment &ass) -> AtomMap::iterator {
-    // NOTE: symbols are trivially destructible, so the key can be overwritten
-    if (atom_key_ == nullptr) {
-        atom_key_ = static_cast<Symbol *>(mbr_.allocate(global_.size() * sizeof(Symbol), alignof(Symbol)));
-    }
-    auto *it = atom_key_;
-    for (auto const &var : global_) {
-        // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-        std::construct_at(it, ass[var].value());
-        it = std::next(it);
-    }
-    auto jt = base_.atoms().find(atom_key_);
-    assert(jt != base_.atoms().end());
-    return jt;
-}
-
 auto StateTheory::insert_atom(Symbol name, std::optional<size_t> rhs, Assignment &ass)
     -> std::pair<AtomMap::iterator, bool> {
     // NOTE: symbols are trivially destructible, so the key can be overwritten
@@ -134,44 +117,16 @@ auto StateTheory::insert_atom(Symbol name, std::optional<size_t> rhs, Assignment
     return res;
 }
 
-void StateTheory::insert_elem(EvalContext const &ctx, AtomMap::iterator it, UTheoryTermVec const &tuple,
-                              ElementKey *&elem_key, auto const &get_cond) {
-    ElementKey::construct(mbr_, ctx, ctx.out().theory(), it - base().atoms().begin(), tuple, elem_key);
+void StateTheory::insert_elem(EvalContext const &ctx, size_t atom_idx, UTheoryTermVec const &tuple,
+                              ElementKey *&elem_key, std::span<ULit const> cond) {
+    ElementKey::construct(mbr_, ctx, ctx.out().theory(), atom_idx, tuple, elem_key);
     auto [jt, jns] = tuples_.try_emplace(elem_key);
     if (jns) {
         elem_key = nullptr;
-        it.value().add_elem(jt - tuples_.begin());
+        base_.nth(atom_idx).value().add_elem(jt - tuples_.begin());
     }
-    jt.value().emplace_back(get_cond());
+    add_cond(jt.value(), output_cond(ctx, cond).first);
 }
-
-namespace {
-
-//! Remove duplicate element ids keeping the first occurrence of each.
-//!
-//! Like aggregate elements, the elements of a theory atom form a set. Outputs
-//! intern elements, so equal elements have equal ids. The order vector is
-//! scratch space to avoid allocations.
-void unique_elems(std::vector<size_t> &elems, std::vector<size_t> &order) {
-    if (elems.size() < 2) {
-        return;
-    }
-    order.resize(elems.size());
-    std::iota(order.begin(), order.end(), size_t{0});
-    std::ranges::sort(order, [&elems](size_t a, size_t b) { return std::pair{elems[a], a} < std::pair{elems[b], b}; });
-    auto removed = std::numeric_limits<size_t>::max();
-    auto prev = elems[order.front()];
-    for (auto it = order.begin() + 1; it != order.end(); ++it) {
-        if (elems[*it] == prev) {
-            elems[*it] = removed;
-        } else {
-            prev = elems[*it];
-        }
-    }
-    std::erase(elems, removed);
-}
-
-} // namespace
 
 void StateTheory::output(Logger &log, SymbolStore &store, OutputStm &out) {
     CLINGO_REPORT(log, debug) << "    delayed statements";
@@ -187,8 +142,9 @@ void StateTheory::output(Logger &log, SymbolStore &store, OutputStm &out) {
     }
     std::ignore = queue.process(log, store, out);
     auto &thy = out.theory();
-    std::vector<size_t> elems;
-    std::vector<size_t> order;
+    // NOTE: the elements of an atom are distinct: tuples are unique per atom
+    // and the condition ids of a tuple are sorted and unique
+    auto elems = std::vector<size_t>{};
     auto guard = OutputTheory::OptGuard{};
     if (guard_) {
         guard.emplace(guard_->first, size_t{});
@@ -201,7 +157,6 @@ void StateTheory::output(Logger &log, SymbolStore &store, OutputStm &out) {
                 elems.emplace_back(thy.elem(tuple->span(), cond));
             }
         }
-        unique_elems(elems, order);
         if (guard_) {
             // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
             guard->second = *atm.second.rhs();
@@ -303,12 +258,13 @@ auto LitMatchTheory::do_copy() const -> ULit {
 }
 
 auto LitMatchTheory::do_hash() const -> size_t {
-    // NOLINTNEXTLINE
-    return Util::value_hash(reinterpret_cast<uintptr_t>(this));
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    return Util::value_hash(reinterpret_cast<uintptr_t>(&state()));
 }
 
 auto LitMatchTheory::do_equal_to(Lit const &other) const -> bool {
-    return this == &other;
+    auto const *x = dynamic_cast<LitMatchTheory const *>(&other);
+    return x != nullptr && &state() == &x->state();
 }
 
 // definition of StmTheoryElement
@@ -331,14 +287,8 @@ void StmTheoryElement::do_init(size_t gen) {
 }
 
 auto StmTheoryElement::do_report(EvalContext const &ctx) -> bool {
-    auto &ass = ctx.ass();
-    auto it = state_->find_atom(ass);
-    auto get_cond = [this, &ctx] {
-        // output the condition
-        output_lits(ctx, body_, ctx.out().cond());
-        return ctx.out().cond_id();
-    };
-    state_->insert_elem(ctx, it, tuple_, elem_key_, get_cond);
+    assert(lit_->offset() != invalid_offset);
+    state_->insert_elem(ctx, lit_->offset(), tuple_, elem_key_, body_);
     return true;
 }
 
@@ -415,7 +365,8 @@ auto LitBdTheory::do_hash() const -> size_t {
 }
 
 auto LitBdTheory::do_equal_to(Lit const &other) const -> bool {
-    return &other == this;
+    auto const *x = dynamic_cast<LitBdTheory const *>(&other);
+    return x != nullptr && state_ == x->state_ && sign_ == x->sign_;
 }
 
 // definition of StmHdTheory

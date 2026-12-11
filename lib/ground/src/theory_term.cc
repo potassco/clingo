@@ -1,7 +1,5 @@
 #include <clingo/ground/theory_term.hh>
 
-#include <typeindex>
-
 namespace CppClingo::Ground {
 
 // definition of TheoryTermSymbol
@@ -15,27 +13,6 @@ void TheoryTermSymbol::do_print(std::ostream &out) const {
 
 auto TheoryTermSymbol::do_output([[maybe_unused]] EvalContext const &ctx, OutputTheory &out) const -> size_t {
     return out.sym(sym_);
-}
-
-auto TheoryTermSymbol::do_copy() const -> UTheoryTerm {
-    return std::make_unique<TheoryTermSymbol>(sym_);
-}
-
-auto TheoryTermSymbol::do_hash() const -> size_t {
-    return Util::value_hash(sym_);
-}
-
-auto TheoryTermSymbol::do_equal_to(TheoryTerm const &other) const -> bool {
-    auto const *x = dynamic_cast<TheoryTermSymbol const *>(&other);
-    return x != nullptr && sym_ == x->sym_;
-}
-
-auto TheoryTermSymbol::do_compare_to(TheoryTerm const &other) const -> std::strong_ordering {
-    auto const *x = dynamic_cast<TheoryTermSymbol const *>(&other);
-    if (x != nullptr) {
-        return sym_ <=> x->sym_;
-    }
-    return std::type_index(typeid(*this)) <=> std::type_index(typeid(other));
 }
 
 // definition of TheoryTermVariable
@@ -52,27 +29,6 @@ auto TheoryTermVariable::do_output(EvalContext const &ctx, OutputTheory &out) co
     assert(ctx.ass()[var_]);
     // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
     return out.sym(*ctx.ass()[var_]);
-}
-
-auto TheoryTermVariable::do_copy() const -> UTheoryTerm {
-    return std::make_unique<TheoryTermVariable>(var_);
-}
-
-auto TheoryTermVariable::do_hash() const -> size_t {
-    return Util::value_hash(var_);
-}
-
-auto TheoryTermVariable::do_equal_to(TheoryTerm const &other) const -> bool {
-    auto const *x = dynamic_cast<TheoryTermVariable const *>(&other);
-    return x != nullptr && var_ == x->var_;
-}
-
-auto TheoryTermVariable::do_compare_to(TheoryTerm const &other) const -> std::strong_ordering {
-    auto const *x = dynamic_cast<TheoryTermVariable const *>(&other);
-    if (x != nullptr) {
-        return var_ <=> x->var_;
-    }
-    return std::type_index(typeid(*this)) <=> std::type_index(typeid(other));
 }
 
 // definition of TheoryTermTuple
@@ -94,31 +50,6 @@ auto TheoryTermTuple::do_output(EvalContext const &ctx, OutputTheory &out) const
         args.emplace_back(arg->output(ctx, out));
     }
     return out.tup(type_, args);
-}
-
-auto TheoryTermTuple::do_copy() const -> UTheoryTerm {
-    return std::make_unique<TheoryTermTuple>(type_, copy_uvec(args_));
-}
-
-auto TheoryTermTuple::do_hash() const -> size_t {
-    return Util::value_hash(args_);
-}
-
-auto TheoryTermTuple::do_equal_to(TheoryTerm const &other) const -> bool {
-    auto const *x = dynamic_cast<TheoryTermTuple const *>(&other);
-    return x != nullptr && type_ == x->type_ && Util::value_equal_to{}(args_, x->args_);
-}
-
-auto TheoryTermTuple::do_compare_to(TheoryTerm const &other) const -> std::strong_ordering {
-    auto const *x = dynamic_cast<TheoryTermTuple const *>(&other);
-    if (x != nullptr) {
-        if (auto n = type_ <=> x->type_; std::is_neq(n)) {
-            return n;
-        }
-        return std::lexicographical_compare_three_way(args_.begin(), args_.end(), x->args_.begin(), x->args_.end(),
-                                                      [](auto const &a, auto const &b) { return *a <=> *b; });
-    }
-    return std::type_index(typeid(*this)) <=> std::type_index(typeid(other));
 }
 
 // definition of TheoryTermFunction
@@ -143,31 +74,6 @@ auto TheoryTermFunction::do_output(EvalContext const &ctx, OutputTheory &out) co
         args.emplace_back(arg->output(ctx, out));
     }
     return out.fun(name_, args);
-}
-
-auto TheoryTermFunction::do_copy() const -> UTheoryTerm {
-    return std::make_unique<TheoryTermFunction>(name_, copy_uvec(args_));
-}
-
-auto TheoryTermFunction::do_hash() const -> size_t {
-    return Util::value_hash(args_);
-}
-
-auto TheoryTermFunction::do_equal_to(TheoryTerm const &other) const -> bool {
-    auto const *x = dynamic_cast<TheoryTermFunction const *>(&other);
-    return x != nullptr && name_ == x->name_ && Util::value_equal_to{}(args_, x->args_);
-}
-
-auto TheoryTermFunction::do_compare_to(TheoryTerm const &other) const -> std::strong_ordering {
-    auto const *x = dynamic_cast<TheoryTermFunction const *>(&other);
-    if (x != nullptr) {
-        if (auto n = name_ <=> x->name_; std::is_neq(n)) {
-            return n;
-        }
-        return std::lexicographical_compare_three_way(args_.begin(), args_.end(), x->args_.begin(), x->args_.end(),
-                                                      [](auto const &a, auto const &b) { return *a <=> *b; });
-    }
-    return std::type_index(typeid(*this)) <=> std::type_index(typeid(other));
 }
 
 } // namespace CppClingo::Ground
