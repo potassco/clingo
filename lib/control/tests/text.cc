@@ -373,6 +373,8 @@ TEST_CASE("grounder_text") {
                                   "p(2).\n"
                                   "{ q(1) }.\n"
                                   "{ q(2) }.\n"
+                                  "#false :- q(1).\n"
+                                  "#false :- q(2).\n"
                                   "{ p(1) }.\n"
                                   "{ p(3) }.\n"
                                   "a(1,2); a(1,1): p(1); a(1,3): p(3) :- q(1).\n"
@@ -381,8 +383,6 @@ TEST_CASE("grounder_text") {
                                   "b(1,2) :- a(1,2).\n"
                                   "b(1,1) :- a(1,1).\n"
                                   "b(1,3) :- a(1,3).\n"
-                                  "#false :- q(1).\n"
-                                  "#false :- q(2).\n"
                                   "#show.\n");
         }
         SECTION("disjunction_same_signature") {
@@ -437,10 +437,10 @@ TEST_CASE("grounder_text") {
                                   "c(2).\n"
                                   "c(3).\n"
                                   "#sum+ { 1,0,a(1): a(1); 1,0,a(2): a(2); 1,0,a(3): a(3) } >= 2.\n"
-                                  "#sum+ { 1,0,b(1): b(1); 1,0,b(2): b(2); 1,0,b(3): b(3) } >= 4.\n"
                                   "aa(1) :- a(1).\n"
                                   "aa(2) :- a(2).\n"
                                   "aa(3) :- a(3).\n"
+                                  "#sum+ { 1,0,b(1): b(1); 1,0,b(2): b(2); 1,0,b(3): b(3) } >= 4.\n"
                                   "#show.\n");
         }
         SECTION("bd_aggr") {
@@ -1185,13 +1185,13 @@ TEST_CASE("grounder_text") {
                 {p(1..3)}.
                 #minimize {X,p: p(X); a; 0 }.)");
             REQUIRE(grd.ground(params) == GroundResult::ok);
-            REQUIRE(buf.view() == "{ p(1) }.\n"
+            REQUIRE(buf.view() == " :~ . [0].\n"
+                                  "{ p(1) }.\n"
                                   "{ p(2) }.\n"
                                   "{ p(3) }.\n"
                                   " :~ p(1). [1,p].\n"
                                   " :~ p(2). [2,p].\n"
                                   " :~ p(3). [3,p].\n"
-                                  " :~ . [0].\n"
                                   "#show.\n");
         }
         SECTION("heuristic") {
@@ -1238,10 +1238,10 @@ TEST_CASE("grounder_text") {
                 d(1..2).
                 #edge (Z+1,Z) : d(Z), d(X), p(W) : d(W), W < X.)");
             REQUIRE(grd.ground(params) == GroundResult::ok);
-            REQUIRE(buf.view() == "{ p(1) }.\n"
-                                  "{ p(2) }.\n"
-                                  "d(1).\n"
+            REQUIRE(buf.view() == "d(1).\n"
                                   "d(2).\n"
+                                  "{ p(1) }.\n"
+                                  "{ p(2) }.\n"
                                   "#edge (2,1).\n"
                                   "#edge (3,2).\n"
                                   "#edge (2,1): #false: not p(1).\n"
@@ -1292,10 +1292,10 @@ TEST_CASE("grounder_text") {
                 #show a.
                 #show X: p(X).)");
             REQUIRE(grd.ground(params) == GroundResult::ok);
-            REQUIRE(buf.view() == "{ p(1) }.\n"
+            REQUIRE(buf.view() == "#show a.\n"
+                                  "{ p(1) }.\n"
                                   "{ p(2) }.\n"
                                   "{ p(3) }.\n"
-                                  "#show a.\n"
                                   "#show 1: p(1).\n"
                                   "#show 2: p(2).\n"
                                   "#show 3: p(3).\n"

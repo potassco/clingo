@@ -9,8 +9,10 @@
 #include <clingo/util/type_traits.hh>
 #include <clingo/util/unordered_map.hh>
 
+#include <algorithm>
 #include <deque>
 #include <functional>
+#include <queue>
 
 namespace CppClingo::Input {
 
@@ -773,6 +775,99 @@ template <class T> void encode_html(T const &stm, std::ostream &out) {
 
 } // namespace
 
+namespace {
+
+//! The priority of a statement when ordering components.
+//!
+//! Components are grounded as early as possible in this order: integrity
+//! constraints, which can stop grounding, then normal rules and all other
+//! statements, whose facts simplify later heads, then disjunctions, and last
+//! choices and head aggregates.
+enum class StmPriority : uint8_t {
+    constraint = 0,
+    normal = 1,
+    disjunction = 2,
+    choice = 3,
+};
+
+auto stm_priority(Stm const &stm) -> StmPriority {
+    auto const *rule = std::get_if<StmRule>(&stm);
+    if (rule == nullptr) {
+        return StmPriority::normal;
+    }
+    return std::visit(
+        []<class T>(T const &hd) {
+            if constexpr (Util::matches<T, HdLitSimple>) {
+                auto const *lit = std::get_if<LitBool>(&hd.lit());
+                auto is_false = lit != nullptr && (lit->sign() == Sign::once) == lit->value();
+                return is_false ? StmPriority::constraint : StmPriority::normal;
+            } else if constexpr (Util::matches<T, HdLitDisjunction>) {
+                return StmPriority::disjunction;
+            } else if constexpr (Util::matches<T, HdLitAggregate, HdLitSetAggregate>) {
+                return StmPriority::choice;
+            } else {
+                return StmPriority::normal;
+            }
+        },
+        rule->head());
+}
+
+//! Reorder the given components by priority.
+//!
+//! The components are given in a topological order of the dependency graph
+//! with scc indices assigned to the nodes. Among the components whose
+//! dependencies have been grounded, the one with the lowest priority is
+//! chosen next, where the priority of a component is the highest priority of
+//! its statements; ties keep the given order. The components themselves stay
+//! unchanged.
+void order_components(StmVec const &stms, std::vector<Node> const &nodes, Components &comps) {
+    auto n = comps.size();
+    auto prio = std::vector<StmPriority>(n, StmPriority::constraint);
+    auto succ = std::vector<std::vector<size_t>>(n);
+    auto in_degree = std::vector<size_t>(n, 0);
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        auto scc = nodes[i].scc;
+        prio[scc] = std::max(prio[scc], stm_priority(stms[i]));
+        for (auto const &edge : nodes[i].depend) {
+            if (auto dep = nodes[edge.index].scc; dep != scc) {
+                assert(dep < scc);
+                succ[dep].emplace_back(scc);
+            }
+        }
+    }
+    for (auto &out : succ) {
+        std::ranges::sort(out);
+        auto [it, ie] = std::ranges::unique(out);
+        out.erase(it, ie);
+        for (auto scc : out) {
+            ++in_degree[scc];
+        }
+    }
+    using Item = std::pair<StmPriority, size_t>;
+    auto queue = std::priority_queue<Item, std::vector<Item>, std::greater<>>{};
+    for (size_t scc = 0; scc < n; ++scc) {
+        if (in_degree[scc] == 0) {
+            queue.emplace(prio[scc], scc);
+        }
+    }
+    auto sorted = Components{};
+    sorted.reserve(n);
+    while (!queue.empty()) {
+        auto scc = queue.top().second;
+        queue.pop();
+        sorted.emplace_back(std::move(comps[scc]));
+        for (auto next : succ[scc]) {
+            if (--in_degree[next] == 0) {
+                queue.emplace(prio[next], next);
+            }
+        }
+    }
+    assert(sorted.size() == n);
+    comps = std::move(sorted);
+}
+
+} // namespace
+
 auto analyze(SymbolStore &store, StmVec const &stms, std::vector<Stm const *> *srcs) -> Components {
     assert(srcs == nullptr || stms.size() == srcs->size());
     auto nodes = build_nodes(store, stms);
@@ -846,6 +941,7 @@ auto analyze(SymbolStore &store, StmVec const &stms, std::vector<Stm const *> *s
         });
         ++num_scc;
     });
+    order_components(stms, nodes, comps);
     return comps;
 }
 

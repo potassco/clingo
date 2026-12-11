@@ -234,7 +234,8 @@ class TestObserve:
         assert obs.incremental
         assert obs.begin_steps == obs.end_steps == 1
         assert obs.symbols == ["a", "b", "c"]
-        assert len(obs.rules) == 3
+        # the constraint is grounded first, so the backend drops `b :- a.`
+        assert len(obs.rules) == 2
 
         obs = ExampleObserver()
         self.ctl.observe(obs, preprocess=True)

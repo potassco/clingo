@@ -203,7 +203,8 @@ TEST_CASE_METHOD(Fixture, "observe preprocess", "[cxx][observe][preprocess]") {
         REQUIRE(obs.begin_steps == 1);
         REQUIRE(obs.end_steps == 1);
         REQUIRE(obs.symbols == std::vector<std::string>{"a", "b", "c"});
-        REQUIRE(obs.rules.size() == 3);
+        // the constraint is grounded first, so the backend drops `b :- a.`
+        REQUIRE(obs.rules.size() == 2);
     }
 
     {
