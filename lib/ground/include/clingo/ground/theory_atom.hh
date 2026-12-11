@@ -167,7 +167,7 @@ class StateTheory : public Ground::State {
     //! Construct the state.
     StateTheory(std::pmr::monotonic_buffer_resource &mbr, VariableVec global, UTerm name, TheoryRGuard guard,
                 OutputTheory::AtomType type)
-        : base_{global.size()}, mbr_{&mbr}, global_{std::move(global)}, name_{std::move(name)},
+        : base_{global.size()}, lin_mbr_{&mbr}, global_{std::move(global)}, name_{std::move(name)},
           guard_{std::move(guard)}, type_{type} {}
 
     //! Find a previously grounded theory atom.
@@ -204,7 +204,8 @@ class StateTheory : public Ground::State {
   private:
     BaseTheory base_;
     ElementMap tuples_;
-    std::pmr::monotonic_buffer_resource *mbr_;
+    std::pmr::monotonic_buffer_resource mbr_;
+    std::pmr::monotonic_buffer_resource *lin_mbr_;
     VariableVec global_;
     UTerm name_;
     TheoryRGuard guard_;

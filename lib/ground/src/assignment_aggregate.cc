@@ -238,7 +238,7 @@ void StateAssignAggr::enqueue_(AtomMap::iterator it) {
 }
 
 auto StateAssignAggr::insert_atom(EvalContext const &ctx) -> std::pair<AtomMap::iterator, bool> {
-    AtomKeyAssignAggr::construct(*mbr_, ctx.ass(), global_, atom_key_);
+    AtomKeyAssignAggr::construct(mbr_, ctx.ass(), global_, atom_key_);
     auto [it, ins] = base_.atoms().try_emplace(atom_key_->syms(), fun_);
     if (ins) {
         atom_key_ = nullptr;
@@ -248,7 +248,7 @@ auto StateAssignAggr::insert_atom(EvalContext const &ctx) -> std::pair<AtomMap::
 }
 
 void StateAssignAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmAssignAggrElem &elem) {
-    if (ElementKeyAggr::construct(*mbr_, ctx, fun_, atom_index(it), elem.tuple_, elem.logged_, elem.elem_key_)) {
+    if (ElementKeyAggr::construct(mbr_, ctx, fun_, atom_index(it), elem.tuple_, elem.logged_, elem.elem_key_)) {
         auto [jt, jns] = tuples_.try_emplace(elem.elem_key_);
         if (jns) {
             elem.elem_key_ = nullptr;
@@ -495,7 +495,7 @@ auto StateAssignAggrStrat::domain() const -> bool {
 }
 
 auto StateAssignAggrStrat::add(EvalContext const &ctx) -> bool {
-    AtomKeyAssignAggr::construct(*mbr_, ctx.ass(), global_, atom_key_);
+    AtomKeyAssignAggr::construct(mbr_, ctx.ass(), global_, atom_key_);
     auto [it, ins] = atoms_.try_emplace(atom_key_->syms());
     if (ins) {
         atom_key_ = nullptr;
@@ -564,7 +564,7 @@ void StateAssignAggrStrat::derive(SymbolStore &store) {
         elems.reserve(elems_.size());
         for (auto jt = elems_.begin(), je = elems_.end(); jt != je; ++jt) {
             auto tuple = jt.key()->span();
-            auto *syms = static_cast<Symbol *>(mbr_->allocate(tuple.size() * sizeof(Symbol), alignof(Symbol)));
+            auto *syms = static_cast<Symbol *>(mbr_.allocate(tuple.size() * sizeof(Symbol), alignof(Symbol)));
             std::ranges::uninitialized_copy(tuple, std::span{syms, tuple.size()});
             elems.emplace_back(SymbolSpan{syms, tuple.size()}, std::move(jt.value()));
         }

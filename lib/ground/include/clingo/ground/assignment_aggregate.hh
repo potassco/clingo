@@ -209,10 +209,8 @@ class StateAssignAggr : public State {
     using ElementMap = Util::ordered_map<ElementKeyAggr *, Util::small_vector<size_t>>;
 
     //! Initialize an aggregate state.
-    StateAssignAggr(std::pmr::monotonic_buffer_resource &mbr, VariableVec global, UTerm term, AggregateFunction fun,
-                    size_t index)
-        : base_{global.size()}, global_{std::move(global)}, term_{std::move(term)}, mbr_{&mbr}, index_{index},
-          fun_{fun} {
+    StateAssignAggr(VariableVec global, UTerm term, AggregateFunction fun, size_t index)
+        : base_{global.size()}, global_{std::move(global)}, term_{std::move(term)}, index_{index}, fun_{fun} {
         assert(fun_ != AggregateFunction::count && index_ != stratified_index);
     }
 
@@ -258,7 +256,7 @@ class StateAssignAggr : public State {
     VariableVec global_;
     UTerm term_;
     std::vector<size_t> queue_;
-    std::pmr::monotonic_buffer_resource *mbr_;
+    std::pmr::monotonic_buffer_resource mbr_;
     AtomKeyAssignAggr *atom_key_ = nullptr;
     size_t index_;
     AggregateFunction fun_;
@@ -436,11 +434,10 @@ class AtomAssignAggrStrat {
 class StateAssignAggrStrat : public State {
   public:
     //! Construct an empty state.
-    StateAssignAggrStrat(std::pmr::monotonic_buffer_resource &mbr, VariableVec global, UTerm term,
-                         AggregateFunction fun, bool domain)
+    StateAssignAggrStrat(VariableVec global, UTerm term, AggregateFunction fun, bool domain)
         : global_{std::move(global)}, term_{std::move(term)},
-          atoms_{0, Util::array_hash{global_.size()}, Util::array_equal_to{global_.size()}}, values_{fun}, mbr_{&mbr},
-          fun_{fun}, domain_{domain} {
+          atoms_{0, Util::array_hash{global_.size()}, Util::array_equal_to{global_.size()}}, values_{fun}, fun_{fun},
+          domain_{domain} {
         assert(fun_ != AggregateFunction::count);
     }
 
@@ -493,7 +490,7 @@ class StateAssignAggrStrat : public State {
     AtomAssignAggr values_;
     std::vector<OutputStm::BdElem> out_elems_;
     std::vector<OutputStm::Guard> out_guards_;
-    std::pmr::monotonic_buffer_resource *mbr_;
+    std::pmr::monotonic_buffer_resource mbr_;
     AtomKeyAssignAggr *atom_key_ = nullptr;
     size_t current_ = 0;
     AggregateFunction fun_;

@@ -221,7 +221,7 @@ void StateHdAggr::enqueue_(AtomMap::iterator it) {
 }
 
 auto StateHdAggr::insert_atom(EvalContext const &ctx) -> std::optional<AtomMap::iterator> {
-    if (!AtomKeyAggr::construct(*mbr_, ctx, global_, guards_, atom_key_)) {
+    if (!AtomKeyAggr::construct(mbr_, ctx, global_, guards_, atom_key_)) {
         return std::nullopt;
     }
     auto [it, ins] = base_.add(atom_key_->syms());
@@ -240,7 +240,7 @@ void StateHdAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmH
             return;
         }
     }
-    if (!ElementKey::construct(*mbr_, ctx, fun_, atom_index_(it), elem.tuple_, elem.logged_, elem.elem_key_)) {
+    if (!ElementKey::construct(mbr_, ctx, fun_, atom_index_(it), elem.tuple_, elem.logged_, elem.elem_key_)) {
         return;
     }
     auto [jt, jns] = tuples_.try_emplace(elem.elem_key_);

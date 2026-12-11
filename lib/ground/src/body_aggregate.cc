@@ -137,7 +137,7 @@ void StateBdAggr::enqueue_(AtomMap::iterator it) {
 }
 
 auto StateBdAggr::insert_atom(EvalContext const &ctx) -> std::optional<AtomMap::iterator> {
-    if (!AtomKeyAggr::construct(*mbr_, ctx, global_, guards_, atom_key_)) {
+    if (!AtomKeyAggr::construct(mbr_, ctx, global_, guards_, atom_key_)) {
         return std::nullopt;
     }
     auto [it, ins] = base_.atoms().try_emplace(atom_key_->syms(), fun_);
@@ -149,7 +149,7 @@ auto StateBdAggr::insert_atom(EvalContext const &ctx) -> std::optional<AtomMap::
 }
 
 auto StateBdAggr::insert_atom(Symbol const *tuple) -> AtomMap::iterator {
-    AtomKeyAggr::construct(*mbr_, tuple, global_.size() + guards_.size(), atom_key_);
+    AtomKeyAggr::construct(mbr_, tuple, global_.size() + guards_.size(), atom_key_);
     auto [it, ins] = base_.atoms().try_emplace(atom_key_->syms(), fun_);
     if (ins) {
         atom_key_ = nullptr;
@@ -158,7 +158,7 @@ auto StateBdAggr::insert_atom(Symbol const *tuple) -> AtomMap::iterator {
 }
 
 void StateBdAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmBdAggrElem &elem) {
-    if (ElementKeyAggr::construct(*mbr_, ctx, fun_, atom_index_(it), elem.tuple_, elem.logged_, elem.elem_key_)) {
+    if (ElementKeyAggr::construct(mbr_, ctx, fun_, atom_index_(it), elem.tuple_, elem.logged_, elem.elem_key_)) {
         auto [jt, jns] = tuples_.try_emplace(elem.elem_key_);
         if (jns) {
             elem.elem_key_ = nullptr;
@@ -367,7 +367,7 @@ auto StateBdAggrStrat::domain() const -> bool {
 }
 
 auto StateBdAggrStrat::add(EvalContext const &ctx) -> std::optional<bool> {
-    if (!AtomKeyAggr::construct(*mbr_, ctx, global_, guards_, atom_key_)) {
+    if (!AtomKeyAggr::construct(mbr_, ctx, global_, guards_, atom_key_)) {
         return std::nullopt;
     }
     auto [it, ins] = atoms_.try_emplace(atom_key_->syms());
@@ -447,7 +447,7 @@ void StateBdAggrStrat::derive() {
                 elems.reserve(elems_.size());
                 for (auto jt = elems_.begin(), je = elems_.end(); jt != je; ++jt) {
                     auto tuple = jt.key()->span();
-                    auto *syms = static_cast<Symbol *>(mbr_->allocate(tuple.size() * sizeof(Symbol), alignof(Symbol)));
+                    auto *syms = static_cast<Symbol *>(mbr_.allocate(tuple.size() * sizeof(Symbol), alignof(Symbol)));
                     std::ranges::uninitialized_copy(tuple, std::span{syms, tuple.size()});
                     elems.emplace_back(SymbolSpan{syms, tuple.size()}, std::move(jt.value()));
                 }

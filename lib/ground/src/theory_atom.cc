@@ -126,11 +126,9 @@ void StateTheory::elems(UStmVec elems) {
 }
 
 auto StateTheory::find_atom(Assignment &ass) -> AtomMap::iterator {
-    auto n = global_.size() * sizeof(Symbol);
+    // NOTE: symbols are trivially destructible, so the key can be overwritten
     if (atom_key_ == nullptr) {
-        atom_key_ = static_cast<Symbol *>(mbr_->allocate(n, alignof(Symbol)));
-    } else {
-        std::destroy_n(atom_key_, n);
+        atom_key_ = static_cast<Symbol *>(mbr_.allocate(global_.size() * sizeof(Symbol), alignof(Symbol)));
     }
     auto *it = atom_key_;
     for (auto const &var : global_) {
@@ -145,11 +143,9 @@ auto StateTheory::find_atom(Assignment &ass) -> AtomMap::iterator {
 
 auto StateTheory::insert_atom(Symbol name, std::optional<size_t> rhs, Assignment &ass)
     -> std::pair<AtomMap::iterator, bool> {
-    auto n = global_.size() * sizeof(Symbol);
+    // NOTE: symbols are trivially destructible, so the key can be overwritten
     if (atom_key_ == nullptr) {
-        atom_key_ = static_cast<Symbol *>(mbr_->allocate(n, alignof(Symbol)));
-    } else {
-        std::destroy_n(atom_key_, n);
+        atom_key_ = static_cast<Symbol *>(mbr_.allocate(global_.size() * sizeof(Symbol), alignof(Symbol)));
     }
     auto *it = atom_key_;
     for (auto const &var : global_) {
@@ -166,7 +162,7 @@ auto StateTheory::insert_atom(Symbol name, std::optional<size_t> rhs, Assignment
 
 void StateTheory::insert_elem(EvalContext const &ctx, AtomMap::iterator it, UTheoryTermVec const &tuple,
                               ElementKey *&elem_key, auto const &get_cond) {
-    ElementKey::construct(*mbr_, ctx, ctx.out().theory(), it - base().atoms().begin(), tuple, elem_key);
+    ElementKey::construct(mbr_, ctx, ctx.out().theory(), it - base().atoms().begin(), tuple, elem_key);
     auto [jt, jns] = tuples_.try_emplace(elem_key);
     if (jns) {
         elem_key = nullptr;
@@ -209,7 +205,7 @@ void StateTheory::output(Logger &log, SymbolStore &store, OutputStm &out) {
         CLINGO_REPORT(log, debug) << "      " << *stm;
     }
     auto ass = Assignment{};
-    auto lin = Linearizer{*mbr_, EstimateFunction::average, EstimateSelector::pred, AssignmentHeuristic{}};
+    auto lin = Linearizer{*lin_mbr_, EstimateFunction::average, EstimateSelector::pred, AssignmentHeuristic{}};
     auto queue = Queue{};
     lin.start(queue);
     for (auto &elem : elems_) {

@@ -154,7 +154,7 @@ void StateSortAggr::enqueue_(AtomMap::iterator it) {
 }
 
 auto StateSortAggr::insert_atom(EvalContext const &ctx) -> AtomMap::iterator {
-    AtomKeyAssignAggr::construct(*mbr_, ctx.ass(), global_, atom_key_);
+    AtomKeyAssignAggr::construct(mbr_, ctx.ass(), global_, atom_key_);
     auto [it, ins] = base_.atoms().try_emplace(atom_key_->syms());
     if (ins) {
         atom_key_ = nullptr;
@@ -455,7 +455,7 @@ auto StateSortAggrStrat::domain() const -> bool {
 }
 
 auto StateSortAggrStrat::add(EvalContext const &ctx) -> bool {
-    AtomKeyAssignAggr::construct(*mbr_, ctx.ass(), global_, atom_key_);
+    AtomKeyAssignAggr::construct(mbr_, ctx.ass(), global_, atom_key_);
     auto [it, ins] = atoms_.try_emplace(atom_key_->syms());
     if (ins) {
         atom_key_ = nullptr;

@@ -190,8 +190,8 @@ class StateSortAggr : public State {
     using ElementMap = Util::ordered_map<ElementKey, Util::small_vector<size_t>>;
 
     //! Initialize an aggregate state.
-    StateSortAggr(std::pmr::monotonic_buffer_resource &mbr, VariableVec global, UTerm term, size_t index)
-        : base_{global.size()}, global_{std::move(global)}, term_{std::move(term)}, mbr_{&mbr}, index_{index} {
+    StateSortAggr(VariableVec global, UTerm term, size_t index)
+        : base_{global.size()}, global_{std::move(global)}, term_{std::move(term)}, index_{index} {
         assert(index_ != stratified_index);
     }
 
@@ -239,7 +239,7 @@ class StateSortAggr : public State {
     std::vector<size_t> queue_;
     // NOTE: the pairs of the atom being propagated
     AtomSortAggr::Pairs pairs_;
-    std::pmr::monotonic_buffer_resource *mbr_;
+    std::pmr::monotonic_buffer_resource mbr_;
     AtomKeyAssignAggr *atom_key_ = nullptr;
     size_t index_;
 };
@@ -401,10 +401,9 @@ class AtomSortAggrStrat {
 class StateSortAggrStrat : public State {
   public:
     //! Construct an empty state.
-    StateSortAggrStrat(std::pmr::monotonic_buffer_resource &mbr, VariableVec global, UTerm term, bool domain)
+    StateSortAggrStrat(VariableVec global, UTerm term, bool domain)
         : global_{std::move(global)}, term_{std::move(term)},
-          atoms_{0, Util::array_hash{global_.size()}, Util::array_equal_to{global_.size()}}, mbr_{&mbr},
-          domain_{domain} {}
+          atoms_{0, Util::array_hash{global_.size()}, Util::array_equal_to{global_.size()}}, domain_{domain} {}
 
     //! Get the global variables in the aggregate.
     [[nodiscard]] auto global() const -> VariableVec const &;
@@ -449,7 +448,7 @@ class StateSortAggrStrat : public State {
     // NOTE: the elements of the current aggregate
     ElementMap elems_;
     std::vector<std::pair<Symbol, IndexSpan>> out_elems_;
-    std::pmr::monotonic_buffer_resource *mbr_;
+    std::pmr::monotonic_buffer_resource mbr_;
     AtomKeyAssignAggr *atom_key_ = nullptr;
     size_t current_ = 0;
     bool domain_;

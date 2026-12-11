@@ -264,8 +264,8 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::P
     // initialize state
     Ground::merge_bases(bases);
 
-    auto &state = ctx.state<Ground::StateHdAggr>(ctx.mbr(), std::move(bases), vars_global.release(), std::move(guards),
-                                                 fun, index, sp_body, sp_elems);
+    auto &state = ctx.state<Ground::StateHdAggr>(std::move(bases), vars_global.release(), std::move(guards), fun, index,
+                                                 sp_body, sp_elems);
 
     // add accumulation rules for tuples
     Ground::ProfileNodeInternal *sub_node = nullptr;
@@ -358,14 +358,14 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
 
     if (assign && sp_elems) {
         assert(lit.sign() == Sign::none && guards.size() == 1 && guards.front().first == Relation::equal);
-        auto &state = ctx.state<Ground::StateAssignAggrStrat>(ctx.mbr(), vars_global.release(),
-                                                              std::move(guards.front().second), fun, dom);
+        auto &state =
+            ctx.state<Ground::StateAssignAggrStrat>(vars_global.release(), std::move(guards.front().second), fun, dom);
         ctx.body().emplace_back(std::make_unique<Ground::LitAssignAggrStrat>(
             state, stms.add_sp<Ground::ElemAssignAggrStrat>(state, elems)));
     } else if (assign) {
         assert(lit.sign() == Sign::none && guards.size() == 1 && guards.front().first == Relation::equal);
-        auto &state = ctx.state<Ground::StateAssignAggr>(ctx.mbr(), vars_global.release(),
-                                                         std::move(guards.front().second), fun, index);
+        auto &state =
+            ctx.state<Ground::StateAssignAggr>(vars_global.release(), std::move(guards.front().second), fun, index);
         // add rule for empty case
         auto body = create_body(ctx.body().size());
         auto neutral = neutral_val(fun);
@@ -373,14 +373,12 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitAggregate const &lit, Ground::P
         stms.add<Ground::StmAssignAggrElem>(state, elems);
         ctx.body().emplace_back(std::make_unique<Ground::LitAssignAggr>(state));
     } else if (sp_elems) {
-        auto &state =
-            ctx.state<Ground::StateBdAggrStrat>(ctx.mbr(), vars_global.release(), std::move(guards), fun, dom);
+        auto &state = ctx.state<Ground::StateBdAggrStrat>(vars_global.release(), std::move(guards), fun, dom);
         ctx.body().emplace_back(std::make_unique<Ground::LitBdAggrStrat>(
             state, stms.add_sp<Ground::ElemBdAggrStrat>(state, elems), lit.sign()));
     } else {
         auto mon = Input::reduct_is_monotone(lit.lhs(), fun, lit.rhs());
-        auto &state =
-            ctx.state<Ground::StateBdAggr>(ctx.mbr(), vars_global.release(), std::move(guards), fun, index, dom, mon);
+        auto &state = ctx.state<Ground::StateBdAggr>(vars_global.release(), std::move(guards), fun, index, dom, mon);
         auto body = create_body(ctx.body().size() + state.guards().size());
         auto neutral = neutral_val(fun);
         // detect if accumulation rule for empty case is necessary
@@ -429,12 +427,11 @@ void build_bd_lit(BuildContext &ctx, Input::BdLitSort const &lit, Ground::Profil
     // literal and need no priority
     auto stms = BdElemBuilder{ctx, lit, node, !sp_elems ? ctx.inc_priority() : 0};
     if (sp_elems) {
-        auto &state = ctx.state<Ground::StateSortAggrStrat>(ctx.mbr(), vars_global.release(), std::move(lhs), dom);
+        auto &state = ctx.state<Ground::StateSortAggrStrat>(vars_global.release(), std::move(lhs), dom);
         ctx.body().emplace_back(
             std::make_unique<Ground::LitSortAggrStrat>(state, stms.add_sp<Ground::ElemSortAggrStrat>(state, elems)));
     } else {
-        auto &state =
-            ctx.state<Ground::StateSortAggr>(ctx.mbr(), vars_global.release(), std::move(lhs), ctx.next_index());
+        auto &state = ctx.state<Ground::StateSortAggr>(vars_global.release(), std::move(lhs), ctx.next_index());
         stms.add<Ground::StmSortAggrElem>(state, elems);
         ctx.body().emplace_back(std::make_unique<Ground::LitSortAggr>(state));
     }

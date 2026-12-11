@@ -208,11 +208,10 @@ class StateHdAggr : public State {
     //!
     //! If the conditions of the elements are single pass, the heads of the
     //! elements are only derived once the guards can be satisfied.
-    StateHdAggr(std::pmr::monotonic_buffer_resource &mbr, BaseVec bases, VariableVec global, GuardVec guards,
-                AggregateFunction fun, size_t index, bool single_pass_body, bool single_pass_elems)
+    StateHdAggr(BaseVec bases, VariableVec global, GuardVec guards, AggregateFunction fun, size_t index,
+                bool single_pass_body, bool single_pass_elems)
         : base_{global.size()}, global_{std::move(global)}, guards_{std::move(guards)}, bases_{std::move(bases)},
-          mbr_{&mbr}, index_{index}, fun_{fun}, single_pass_body_{single_pass_body},
-          single_pass_elems_{single_pass_elems} {}
+          index_{index}, fun_{fun}, single_pass_body_{single_pass_body}, single_pass_elems_{single_pass_elems} {}
 
     //! Get the global variables in the aggregate.
     [[nodiscard]] auto global() const -> VariableVec const &;
@@ -266,7 +265,7 @@ class StateHdAggr : public State {
     GuardVec guards_;
     BaseVec bases_;
     std::vector<size_t> queue_;
-    std::pmr::monotonic_buffer_resource *mbr_;
+    std::pmr::monotonic_buffer_resource mbr_;
     AtomKeyAggr *atom_key_ = nullptr;
     size_t index_;
     AggregateFunction fun_;

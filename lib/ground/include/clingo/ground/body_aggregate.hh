@@ -213,10 +213,9 @@ class StateBdAggr : public State {
     using ElementMap = Util::ordered_map<ElementKeyAggr *, Util::small_vector<size_t>>;
 
     //! Initialize an aggregate state.
-    StateBdAggr(std::pmr::monotonic_buffer_resource &mbr, VariableVec global, GuardVec guards, AggregateFunction fun,
-                size_t index, bool domain, bool monotone)
-        : base_{global.size()}, global_{std::move(global)}, guards_{std::move(guards)}, mbr_{&mbr}, index_{index},
-          fun_{fun}, domain_{domain}, monotone_{monotone} {}
+    StateBdAggr(VariableVec global, GuardVec guards, AggregateFunction fun, size_t index, bool domain, bool monotone)
+        : base_{global.size()}, global_{std::move(global)}, guards_{std::move(guards)}, index_{index}, fun_{fun},
+          domain_{domain}, monotone_{monotone} {}
 
     //! Get the global variables in the aggregate.
     [[nodiscard]] auto global() const -> VariableVec const &;
@@ -276,7 +275,7 @@ class StateBdAggr : public State {
     VariableVec global_;
     GuardVec guards_;
     std::vector<size_t> queue_;
-    std::pmr::monotonic_buffer_resource *mbr_;
+    std::pmr::monotonic_buffer_resource mbr_;
     AtomKeyAggr *atom_key_ = nullptr;
     size_t index_;
     AggregateFunction fun_;
@@ -426,13 +425,12 @@ class ElemBdAggrStrat;
 class StateBdAggrStrat : public State {
   public:
     //! Construct an empty state.
-    StateBdAggrStrat(std::pmr::monotonic_buffer_resource &mbr, VariableVec global, GuardVec guards,
-                     AggregateFunction fun, bool domain)
+    StateBdAggrStrat(VariableVec global, GuardVec guards, AggregateFunction fun, bool domain)
         : global_{std::move(global)}, guards_{std::move(guards)},
           // NOTE: the global variables include the variables of the guards,
           // so they determine the guard values in the keys
-          atoms_{0, Util::array_hash{global_.size()}, Util::array_equal_to{global_.size()}}, facts_{fun}, mbr_{&mbr},
-          fun_{fun}, domain_{domain} {}
+          atoms_{0, Util::array_hash{global_.size()}, Util::array_equal_to{global_.size()}}, facts_{fun}, fun_{fun},
+          domain_{domain} {}
 
     //! Get the global variables in the aggregate.
     [[nodiscard]] auto global() const -> VariableVec const &;
@@ -489,7 +487,7 @@ class StateBdAggrStrat : public State {
     std::optional<bool> decided_;
     std::vector<OutputStm::BdElem> out_elems_;
     std::vector<OutputStm::Guard> out_guards_;
-    std::pmr::monotonic_buffer_resource *mbr_;
+    std::pmr::monotonic_buffer_resource mbr_;
     AtomKeyAggr *atom_key_ = nullptr;
     size_t current_ = 0;
     AggregateFunction fun_;
