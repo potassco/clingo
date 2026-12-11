@@ -149,6 +149,8 @@ class Program {
     //!
     //! (The highest rewrite level has to be used for grounding.)
     explicit Program(RewriteOptions const &opts) : opts_{&opts} {}
+    //! The options must outlive the program.
+    explicit Program(RewriteOptions &&opts) = delete;
     //! Join with the given unprocessed program.
     //!
     //! If fresh const statements are added, they will be merged with the previous ones.

@@ -18,7 +18,8 @@ auto rewrite_program(std::vector<char const *> const &stms) -> SV {
             upr.add(ph.store(), *stm);
         }
     }
-    Program prg{RewriteOptions{}};
+    auto opts = RewriteOptions{};
+    Program prg{opts};
     prg.join(ph.logger(), ph.store(), upr);
     SV ret;
     prg.visit_stms(ph.store(), [&ret](auto const &stm) { ret.emplace_back(to_str(stm)); });
@@ -34,7 +35,8 @@ auto rewrite_messages(std::vector<char const *> const &stms) -> SV {
             upr.add(ph.store(), *stm);
         }
     }
-    Program prg{RewriteOptions{}};
+    auto opts = RewriteOptions{};
+    Program prg{opts};
     auto failed = false;
     try {
         prg.join(ph.logger(), ph.store(), upr);
@@ -60,7 +62,8 @@ auto check_messages(std::vector<char const *> const &stms) -> SV {
             upr.add(ph.store(), *stm);
         }
     }
-    Program prg{RewriteOptions{}};
+    auto opts = RewriteOptions{};
+    Program prg{opts};
     prg.join(ph.logger(), ph.store(), upr);
     prg.check(ph.logger());
     SV ret;
