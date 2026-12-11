@@ -1620,15 +1620,23 @@ class OutputBackend : public OutputStm, OutputTheory {
         }
     }
 
-    void do_rule(std::optional<std::tuple<Symbol, size_t, bool>> head) override {
-        if (head) {
-            auto choice = get<2>(*head);
-            auto lit = uid_to_lit(get<1>(*head));
-            if (lit != fact_) {
-                rule_.add(bld_, std::array{lit}, body_.literals(), body_.dependencies(), choice);
-            }
-        } else {
+    void do_rule(HeadAtomSpan head, bool choice) override {
+        if (head.empty()) {
             rule_.add(bld_, {}, body_.literals(), false);
+            return;
+        }
+        // NOTE: a fact satisfies a disjunctive head and is irrelevant in a
+        // choice head
+        head_.clear();
+        for (auto const &[atom, uid] : head) {
+            if (auto lit = uid_to_lit(uid); lit != fact_) {
+                head_.emplace_back(lit);
+            } else if (!choice) {
+                return;
+            }
+        }
+        if (!head_.empty()) {
+            rule_.add(bld_, head_, body_.literals(), body_.dependencies(), choice);
         }
     }
 
@@ -1868,6 +1876,7 @@ class OutputBackend : public OutputStm, OutputTheory {
     void do_simplify(std::function<TruthValue(prg_lit_t)> const &pred) override { minimize_.simplify(pred); }
 
     PrgLitVec lits_;
+    PrgLitVec head_;
     BuilderBase bld_;
     BuilderRule rule_;
     BuilderMinMax<FwdSym> min_;

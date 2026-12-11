@@ -34,9 +34,11 @@ namespace CppClingo::Ground {
 //! it is called an atom.
 //!
 //! Control::build_hd_lit (lib/control/src/aggregate.cc) translates
-//! aggregates without guards into one choice rule `{ H } :- B, C.` per
-//! element with an atom as head; check literals drop the elements whose
-//! tuples cannot be evaluated or whose weights are invalid. Otherwise, count
+//! aggregates without guards into choice rules (StmChoiceRule): the atoms of
+//! elements without conditions and checks form one choice rule
+//! `{ H_1; ...; H_n } :- B.`, and every other element with an atom as head
+//! gets its own `{ H } :- B, C.`, where check literals drop the elements
+//! whose tuples cannot be evaluated or whose weights are invalid. Otherwise, count
 //! aggregates and sum aggregates with non-negative constant weights become
 //! sum+ aggregates (count aggregates over tuples starting with weight 1),
 //! and the rule is grounded by the following statements over a StateHdAggr:

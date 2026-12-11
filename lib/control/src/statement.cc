@@ -31,8 +31,11 @@ class BuilderHdLit {
         build_hd_lit(*ctx_, lit, node);
     }
     void operator()(Input::HdLitSimple const &lit, Ground::ProfileNodeInternal *node) const {
-        ctx_->gcomp().add(std::make_unique<Ground::StmRule>(ctx_->simple_lit(lit.lit()), std::move(ctx_->body()),
-                                                            Ground::RuleType::normal, node));
+        auto heads = Ground::RuleHeadVec{};
+        if (auto head = ctx_->simple_lit(lit.lit())) {
+            heads.emplace_back(*std::move(head));
+        }
+        ctx_->gcomp().add(std::make_unique<Ground::StmRule>(std::move(heads), std::move(ctx_->body()), node));
     }
 
   private:

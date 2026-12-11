@@ -28,7 +28,7 @@ class NullOutputStm : public OutputStm {
     void do_fact([[maybe_unused]] Symbol sym, [[maybe_unused]] size_t uid) override {}
     void do_project_atom([[maybe_unused]] size_t p_atom, [[maybe_unused]] size_t atom) override {}
     auto do_body() -> OutputLit & override { return lout; }
-    void do_rule([[maybe_unused]] std::optional<std::tuple<Symbol, size_t, bool>> head) override {}
+    void do_rule([[maybe_unused]] HeadAtomSpan head, [[maybe_unused]] bool choice) override {}
     void do_external([[maybe_unused]] Symbol atom, [[maybe_unused]] size_t uid,
                      [[maybe_unused]] ExternalType type) override {}
     void do_project([[maybe_unused]] Symbol atom, [[maybe_unused]] size_t uid) override {}

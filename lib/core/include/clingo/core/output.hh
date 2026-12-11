@@ -124,6 +124,10 @@ class OutputStm {
     using DisjElem = std::tuple<Symbol, size_t, IndexSpan>;
     //! A span of disjunction elements.
     using DisjElemSpan = std::span<DisjElem const>;
+    //! A head atom of a rule with its unique id.
+    using HeadAtom = std::pair<Symbol, size_t>;
+    //! A span of head atoms.
+    using HeadAtomSpan = std::span<HeadAtom const>;
 
     //! Destroy the output.
     virtual ~OutputStm() = default;
@@ -152,8 +156,11 @@ class OutputStm {
     auto body() -> OutputLit & { return do_body(); }
     //! Output the given rule.
     //!
-    //! The body of the rule has to be output first.
-    void rule(std::optional<std::tuple<Symbol, size_t, bool>> head) { do_rule(head); }
+    //! The body of the rule has to be output first. A rule that is not a
+    //! choice rule is an integrity constraint if its head is empty, a normal
+    //! rule if it has one atom, and a disjunctive rule otherwise. The head
+    //! atoms are distinct, and choice rules have at least one.
+    void rule(HeadAtomSpan head, bool choice) { do_rule(head, choice); }
     //! Output the given external.
     void external(Symbol atom, size_t uid, ExternalType type) { do_external(atom, uid, type); }
     //! Output the given external.
@@ -240,7 +247,7 @@ class OutputStm {
     virtual void do_project_atom(size_t p_atom, size_t atom) = 0;
 
     virtual auto do_body() -> OutputLit & = 0;
-    virtual void do_rule(std::optional<std::tuple<Symbol, size_t, bool>> head) = 0;
+    virtual void do_rule(HeadAtomSpan head, bool choice) = 0;
     virtual void do_external(Symbol atom, size_t uid, ExternalType type) = 0;
     virtual void do_project(Symbol atom, size_t uid) = 0;
     virtual auto do_aggr_rule(std::optional<size_t> uid) -> size_t = 0;

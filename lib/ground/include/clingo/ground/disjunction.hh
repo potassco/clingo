@@ -31,8 +31,10 @@ namespace CppClingo::Ground {
 //! conditions. Conditions must not depend positively on the heads of their
 //! disjunction, which is checked before grounding.
 //!
-//! Control::build_hd_lit (lib/control/src/condlit.cc) grounds a disjunction
-//! by the following statements over a StateDisjunction:
+//! Control::build_hd_lit (lib/control/src/condlit.cc) grounds disjunctions
+//! of plain atoms like normal rules (StmRule). Disjunctions with conditional
+//! elements are grounded by the following statements over a
+//! StateDisjunction:
 //!
 //! @code{.unparsed}
 //! disj(G)   :- B.            (StmDisjunction)

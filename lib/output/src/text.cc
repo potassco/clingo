@@ -167,15 +167,12 @@ class OutputText : public OutputStm, OutputTheory {
     explicit OutputText(Util::OutputBuffer &out) : out_{&out} {};
 
   private:
-    template <class T> static void simple_head_(T &out, std::optional<std::tuple<Symbol, size_t, bool>> const &head) {
-        if (head) {
-            if (get<2>(*head)) {
-                out << "{ ";
-            }
-            out << get<0>(*head);
-            if (get<2>(*head)) {
-                out << " }";
-            }
+    template <class T> static void rule_head_(T &out, HeadAtomSpan head, bool choice) {
+        auto p_atom = [](auto &out, auto const &atom) { out << atom.first; };
+        if (choice) {
+            out << "{ " << Util::p_range(head, "; ", p_atom) << " }";
+        } else {
+            out << Util::p_range(head, "; ", p_atom);
         }
     }
 
@@ -193,10 +190,10 @@ class OutputText : public OutputStm, OutputTheory {
         return body_;
     }
 
-    void do_rule(std::optional<std::tuple<Symbol, size_t, bool>> head) override {
+    void do_rule(HeadAtomSpan head, bool choice) override {
         if (!body_.delayed()) {
-            simple_head_(*out_, head);
-            if (!body_.empty() || !head) {
+            rule_head_(*out_, head, choice);
+            if (!body_.empty() || head.empty()) {
                 *out_ << " :- ";
             }
             *out_ << body_.end() << ".\n";
@@ -204,7 +201,7 @@ class OutputText : public OutputStm, OutputTheory {
         } else {
             body_.buf() << ".\n";
             body_.delay();
-            simple_head_(body_.buf(), head);
+            rule_head_(body_.buf(), head, choice);
             body_.buf() << " :- ";
             body_.prepend();
         }

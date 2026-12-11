@@ -446,24 +446,68 @@ auto Linearizer::order_(InstanceCallback &cb, std::vector<MatcherType> const &to
     return {std::move(inst), res_index};
 }
 
-void StmRule::init_() {
-    if (head_) {
-        body_.emplace_back(std::make_unique<LitFactCheck>(*base_, *head_, atom_));
+namespace {
+
+//! Add the variables of the given heads.
+void head_vars(RuleHeadVec const &heads, VariableSet &vars) {
+    for (auto const &head : heads) {
+        head.term->vars(vars);
     }
 }
 
-void StmRule::do_print_head(std::ostream &out) const {
-    if (head_) {
-        if (type_ == RuleType::choice) {
-            out << "{ " << *head_ << " }";
-        } else {
-            out << *head_;
+//! Update the generations of the bases of the given heads.
+void head_init(RuleHeadVec const &heads, size_t gen) {
+    for (auto const &head : heads) {
+        head.base->update(gen);
+    }
+}
+
+//! Propagate the indices of the bases of the given heads that have updates.
+void head_propagate(RuleHeadVec const &heads, Queue &queue) {
+    for (auto const &head : heads) {
+        if (head.base->has_update()) {
+            for (auto idx : head.indices) {
+                queue.propagate(idx);
+            }
         }
     }
 }
 
+//! Print the given heads separated by semicolons.
+void head_print(std::ostream &out, RuleHeadVec const &heads) {
+    out << Util::p_range(heads, "; ", [](std::ostream &out, auto const &head) { out << *head.term; });
+}
+
+//! Collect the indices of the given heads for printing.
+auto head_indices(RuleHeadVec const &heads) -> std::vector<size_t> {
+    auto res = std::vector<size_t>{};
+    for (auto const &head : heads) {
+        res.insert(res.end(), head.indices.begin(), head.indices.end());
+    }
+    std::ranges::sort(res);
+    res.erase(std::ranges::unique(res).begin(), res.end());
+    return res;
+}
+
+//! Check if the given atom is among the output heads.
+auto contains_head(std::span<OutputStm::HeadAtom const> out, Symbol atom) -> bool {
+    return std::ranges::find(out, atom, [](auto const &head) { return head.first; }) != out.end();
+}
+
+} // namespace
+
+void StmRule::init_() {
+    for (auto &head : heads_) {
+        body_.emplace_back(std::make_unique<LitFactCheck>(*head.base, *head.term, head.atom));
+    }
+}
+
+void StmRule::do_print_head(std::ostream &out) const {
+    head_print(out, heads_);
+}
+
 void StmRule::do_print(std::ostream &out) const {
-    print_rule(out, *this, indices_);
+    print_rule(out, *this, head_indices(heads_));
 }
 
 auto StmRule::do_body() const -> ULitVec const & {
@@ -471,39 +515,101 @@ auto StmRule::do_body() const -> ULitVec const & {
 }
 
 auto StmRule::do_important() const -> VariableSet {
-    VariableSet important;
-    if (head_) {
-        head_->vars(important);
-    }
+    auto important = VariableSet{};
+    head_vars(heads_, important);
     return important;
 }
 
 void StmRule::do_init(size_t gen) {
-    if (base_ != nullptr) {
-        base_->update(gen);
-    }
+    head_init(heads_, gen);
 }
 
 auto StmRule::do_report(EvalContext const &ctx) -> bool {
-    auto fact = output_lits(ctx, body_, ctx.out().body()) && type_ == RuleType::normal;
-    if (head_ != nullptr) {
-        auto it =
-            base_->add(atom_, fact ? StateAtom::fact : StateAtom::derived, [&ctx, fact] { return ctx.out().uid(fact); })
-                .first;
-        ctx.out().rule(std::tuple{atom_, static_cast<size_t>(it.value().id), type_ == RuleType::choice});
-    } else if (type_ == RuleType::normal) {
-        ctx.out().rule(std::nullopt);
+    auto body_fact = output_lits(ctx, body_, ctx.out().body());
+    // NOTE: the fact checks in the body evaluated the heads
+    out_.clear();
+    auto unique = std::ranges::count_if(heads_, [this](auto const &head) {
+        if (contains_head(out_, head.atom)) {
+            return false;
+        }
+        out_.emplace_back(head.atom, 0);
+        return true;
+    });
+    auto fact = body_fact && unique == 1;
+    auto it = out_.begin();
+    for (auto const &head : heads_) {
+        if (it != out_.end() && it->first == head.atom) {
+            it->second = head.base
+                             ->add(head.atom, fact ? StateAtom::fact : StateAtom::derived,
+                                   [&ctx, fact] { return ctx.out().uid(fact); })
+                             .first.value()
+                             .id;
+            ++it;
+        }
     }
-    return head_ != nullptr || !fact;
+    ctx.out().rule(out_, false);
+    return !heads_.empty() || !body_fact;
 }
 
 void StmRule::do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_unused]] OutputStm &out, Queue &queue) {
-    // Consider adding the propagation to the instantiator...
-    if (base_ != nullptr && base_->has_update()) {
-        for (auto const &idx : indices_) {
-            queue.propagate(idx);
+    head_propagate(heads_, queue);
+}
+
+// definition of StmChoiceRule
+
+void StmChoiceRule::do_print_head(std::ostream &out) const {
+    out << "{ ";
+    head_print(out, heads_);
+    out << " }";
+}
+
+void StmChoiceRule::do_print(std::ostream &out) const {
+    print_rule(out, *this, head_indices(heads_));
+}
+
+auto StmChoiceRule::do_body() const -> ULitVec const & {
+    return body_;
+}
+
+auto StmChoiceRule::do_important() const -> VariableSet {
+    auto important = VariableSet{};
+    head_vars(heads_, important);
+    return important;
+}
+
+void StmChoiceRule::do_init(size_t gen) {
+    head_init(heads_, gen);
+}
+
+auto StmChoiceRule::do_report(EvalContext const &ctx) -> bool {
+    // drop heads that are facts or cannot be evaluated
+    out_.clear();
+    for (auto &head : heads_) {
+        if (auto atom = head.term->eval(ctx); atom && !head.base->is_fact(*atom) && !contains_head(out_, *atom)) {
+            head.atom = *atom;
+            out_.emplace_back(*atom, 0);
+        } else {
+            head.atom = SymbolStore::sup();
         }
     }
+    if (out_.empty()) {
+        return true;
+    }
+    output_lits(ctx, body_, ctx.out().body());
+    auto it = out_.begin();
+    for (auto const &head : heads_) {
+        if (it != out_.end() && it->first == head.atom) {
+            it->second =
+                head.base->add(head.atom, StateAtom::derived, [&ctx] { return ctx.out().uid(false); }).first.value().id;
+            ++it;
+        }
+    }
+    ctx.out().rule(out_, true);
+    return true;
+}
+
+void StmChoiceRule::do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_unused]] OutputStm &out, Queue &queue) {
+    head_propagate(heads_, queue);
 }
 
 // definition of StmExternal

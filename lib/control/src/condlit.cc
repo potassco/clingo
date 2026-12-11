@@ -32,6 +32,21 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitDisjunction const &lit, Ground:
         throw ground_error();
     }
 
+    // NOTE: disjunctions of plain atoms are grounded like normal rules; the
+    // checks that no head is a fact also drop rules with heads that cannot be
+    // evaluated, like empty pools
+    if (std::ranges::all_of(lit.elems(), [](auto const &elem) { return std::holds_alternative<Input::Lit>(elem); })) {
+        auto heads = Ground::RuleHeadVec{};
+        heads.reserve(lit.elems().size());
+        for (auto const &elem : lit.elems()) {
+            auto head = ctx.simple_lit(std::get<Input::Lit>(elem));
+            assert(head.has_value());
+            heads.emplace_back(*std::move(head));
+        }
+        ctx.gcomp().add(std::make_unique<Ground::StmRule>(std::move(heads), std::move(ctx.body()), node));
+        return;
+    }
+
     auto vars_body = ctx.body_vars();
 
     auto vars_global = Ground::VariableSet{};

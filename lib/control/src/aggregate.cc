@@ -171,36 +171,66 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::P
     auto guards = init_guards(ctx, vars_global, lit);
 
     if (guards.empty()) {
-        size_t n = lit.elems().size();
-        for (auto const &elem : lit.elems()) {
-            --n;
-            // ignore anything that is not a symbolic atom
-            if (!is_atom(elem.lit())) {
-                continue;
-            }
-            // get terms that can fail
-            std::vector<Input::Term> can_fail;
+        // NOTE: rewriting already drops elements with invalid constant
+        // weights; weights of minimum and maximum aggregates are always
+        // valid and count aggregates have none
+        auto check_weight = [&lit](Input::HdLitAggregateElement const &elem) {
+            return (lit.fun() == AggregateFunction::sum || lit.fun() == AggregateFunction::sump) &&
+                   !elem.tuple().empty() && !std::holds_alternative<Input::TermSymbol>(elem.tuple().front());
+        };
+        // get terms that can fail
+        auto get_can_fail = [](Input::HdLitAggregateElement const &elem) {
+            auto can_fail = std::vector<Input::Term>{};
             for (auto const &term : elem.tuple()) {
                 Input::extract_can_fail(term, can_fail);
             }
-            // NOTE: rewriting already drops elements with invalid constant
-            // weights; weights of minimum and maximum aggregates are always
-            // valid and count aggregates have none
-            auto check_weight = (lit.fun() == AggregateFunction::sum || lit.fun() == AggregateFunction::sump) &&
-                                !elem.tuple().empty() &&
-                                !std::holds_alternative<Input::TermSymbol>(elem.tuple().front());
-            // body literals
+            return can_fail;
+        };
+        // NOTE: elements without condition and checks form one choice rule,
+        // the others get one choice rule each; anything that is not a
+        // symbolic atom is ignored
+        auto is_plain = [&](Input::HdLitAggregateElement const &elem) {
+            return elem.cond().empty() && !check_weight(elem) && get_can_fail(elem).empty();
+        };
+        auto plain = Ground::RuleHeadVec{};
+        auto n = size_t{0};
+        for (auto const &elem : lit.elems()) {
+            if (!is_atom(elem.lit())) {
+                continue;
+            }
+            if (is_plain(elem)) {
+                if (auto head = ctx.simple_lit(elem.lit())) {
+                    plain.emplace_back(*std::move(head));
+                }
+            } else {
+                ++n;
+            }
+        }
+        // the body of the last rule is moved, the others are copies
+        auto get_body = [&ctx](size_t remaining, size_t extra) {
             auto body = Ground::ULitVec{};
-            auto size = ctx.body().size() + elem.cond().size() + (can_fail.empty() ? 0 : 1) + (check_weight ? 1 : 0);
-            if (n > 0) {
-                body.reserve(size);
+            if (remaining > 0) {
+                body.reserve(ctx.body().size() + extra);
                 for (auto const &lit : ctx.body()) {
                     body.emplace_back(lit->copy());
                 }
             } else {
                 body = std::move(ctx.body());
-                body.reserve(size);
+                body.reserve(body.size() + extra);
             }
+            return body;
+        };
+        if (!plain.empty()) {
+            ctx.gcomp().add(std::make_unique<Ground::StmChoiceRule>(std::move(plain), get_body(n, 0), node));
+        }
+        for (auto const &elem : lit.elems()) {
+            if (!is_atom(elem.lit()) || is_plain(elem)) {
+                continue;
+            }
+            --n;
+            auto can_fail = get_can_fail(elem);
+            auto weight = check_weight(elem);
+            auto body = get_body(n, elem.cond().size() + (can_fail.empty() ? 0 : 1) + (weight ? 1 : 0));
             // condition
             for (auto const &lit : elem.cond()) {
                 build_lit(ctx, lit,
@@ -216,13 +246,16 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::P
                 body.emplace_back(std::make_unique<Ground::LitFailCheck>(std::move(terms)));
             }
             // weight check
-            if (check_weight) {
+            if (weight) {
                 body.emplace_back(std::make_unique<Ground::LitWeightCheck>(
                     lit.fun(), build_term(ctx.var_map(), elem.tuple().front())));
             }
             // choice rule
-            ctx.gcomp().add(std::make_unique<Ground::StmRule>(ctx.simple_lit(elem.lit()), std::move(body),
-                                                              Ground::RuleType::choice, node));
+            auto head = ctx.simple_lit(elem.lit());
+            assert(head.has_value());
+            auto heads = Ground::RuleHeadVec{};
+            heads.emplace_back(*std::move(head));
+            ctx.gcomp().add(std::make_unique<Ground::StmChoiceRule>(std::move(heads), std::move(body), node));
         }
         return;
     }

@@ -89,20 +89,35 @@ class Linearizer {
     AssignmentHeuristic assign_;
 };
 
-//! Enumeration of available rule types.
-enum class RuleType : uint8_t {
-    normal, //!< A normal rule.
-    choice, //!< A choice rule.
+//! A head atom of a normal, disjunctive, or choice rule.
+struct RuleHead {
+    //! Construct the head from a simple atom.
+    explicit RuleHead(AtomSimple::value_type atom)
+        : term{std::move(std::get<0>(atom))}, base{&std::get<1>(atom)}, indices{std::move(std::get<2>(atom))} {}
+
+    //! The non-ground atom.
+    UTerm term;
+    //! The base of the atom.
+    AtomBase *base;
+    //! The indices of recursive body literals over the base.
+    //!
+    //! They are propagated when the rule adds atoms to the base.
+    std::vector<size_t> indices;
+    //! The atom of the current instance.
+    Symbol atom = SymbolStore::sup();
 };
 
-//! A statement capturing normal rules and integrity constraints.
+//! A vector of rule heads.
+using RuleHeadVec = std::vector<RuleHead>;
+
+//! A statement capturing integrity constraints, normal, and disjunctive rules.
+//!
+//! The rule has no head, one head, or a disjunction of plain atoms.
 class StmRule : public Stm {
   public:
     //! Construct the statement.
-    StmRule(AtomSimple head, ULitVec body, RuleType type, ProfileNodeInternal *node)
-        : head_{head ? std::move(std::get<0>(*head)) : nullptr}, node_{node},
-          base_{head ? &std::get<1>(*head) : nullptr},
-          indices_{head ? std::move(std::get<2>(*head)) : std::vector<size_t>{}}, body_{std::move(body)}, type_{type} {
+    StmRule(RuleHeadVec heads, ULitVec body, ProfileNodeInternal *node)
+        : heads_{std::move(heads)}, body_{std::move(body)}, node_{node} {
         init_();
     }
 
@@ -122,20 +137,46 @@ class StmRule : public Stm {
     [[nodiscard]] auto do_priority() const -> size_t override { return std::numeric_limits<size_t>::max(); }
     [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return node_; }
 
-    //! The head of the rule.
+    //! The heads of the rule; empty for integrity constraints.
     //!
-    //! Note that this unique pointer is zero in case of constraints.
-    UTerm head_;
-    ProfileNodeInternal *node_ = nullptr;
-    AtomBase *base_;
-    //! A list of indices.
-    //!
-    //! Recursive body literals that unify with the rule head have matching indices.
-    //! This allows for updating the indices of these literals while grounding.
-    std::vector<size_t> indices_;
+    //! The body checks that no head is a fact and stores the atoms of the
+    //! instance in the heads.
+    RuleHeadVec heads_;
     ULitVec body_;
-    Symbol atom_ = SymbolStore::sup();
-    RuleType type_;
+    std::vector<OutputStm::HeadAtom> out_;
+    ProfileNodeInternal *node_;
+};
+
+//! A statement capturing choice rules over plain atoms.
+//!
+//! Heads that are facts or cannot be evaluated are dropped from an instance;
+//! instances without heads are not output.
+class StmChoiceRule : public Stm {
+  public:
+    //! Construct the statement.
+    StmChoiceRule(RuleHeadVec heads, ULitVec body, ProfileNodeInternal *node)
+        : heads_{std::move(heads)}, body_{std::move(body)}, node_{node} {
+        assert(!heads_.empty());
+    }
+
+  private:
+    // Stm interface
+    void do_print(std::ostream &out) const override;
+    [[nodiscard]] auto do_body() const -> ULitVec const & override;
+    [[nodiscard]] auto do_important() const -> VariableSet override;
+
+    // InstanceCallback interface
+    void do_print_head(std::ostream &out) const override;
+    void do_init(size_t gen) override;
+    [[nodiscard]] auto do_report(EvalContext const &ctx) -> bool override;
+    void do_propagate(SymbolStore &store, OutputStm &out, Queue &queue) override;
+    [[nodiscard]] auto do_priority() const -> size_t override { return std::numeric_limits<size_t>::max(); }
+    [[nodiscard]] auto do_profile_node() const -> ProfileNodeInternal * override { return node_; }
+
+    RuleHeadVec heads_;
+    ULitVec body_;
+    std::vector<OutputStm::HeadAtom> out_;
+    ProfileNodeInternal *node_;
 };
 
 //! A statement capturing external directives.

@@ -408,8 +408,7 @@ TEST_CASE("grounder_text") {
                 h(X+1) | -h(X) | b :- c(X).
                 h(X+1) : #true | -h(X) | b :- c(X).)");
             REQUIRE(grd.ground(params) == GroundResult::ok);
-            REQUIRE(buf.view() == "{ c(a) }.\n"
-                                  "{ c(1) }.\n"
+            REQUIRE(buf.view() == "{ c(a); c(1) }.\n"
                                   "h(2); -h(1); b :- c(1).\n"
                                   "-h(a); b :- c(a).\n"
                                   "h(2); -h(1); b :- c(1).\n"
@@ -1130,8 +1129,7 @@ TEST_CASE("grounder_text") {
                 c :- &p { y; y : b; y; y : b }.
                 )");
             REQUIRE(grd.ground(params) == GroundResult::ok);
-            REQUIRE(buf.view() == "{ a }.\n"
-                                  "{ b }.\n"
+            REQUIRE(buf.view() == "{ a; b }.\n"
                                   "&p { x; x: a; (1+1); 1; 2; 3 }.\n"
                                   "c :- &p { y; y: b }.\n"
                                   "#show.\n");
