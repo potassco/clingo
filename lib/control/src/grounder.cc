@@ -1,3 +1,4 @@
+#include <clingo/control/context.hh>
 #include <clingo/control/grounder.hh>
 #include <clingo/control/parse.hh>
 #include <clingo/control/statement.hh>
@@ -112,6 +113,14 @@ class Builder : public Input::DependencyBuilder {
                 auto src_it = ref_comp.srcs.begin();
                 auto src_ie = ref_comp.srcs.end();
                 auto cycles = false;
+                auto def_map = DefMap{};
+                auto index = size_t{0};
+                for (auto const &[bd, hds] : ref_comp.incomplete) {
+                    for (auto const &hd : hds) {
+                        def_map[hd].emplace_back(index);
+                    }
+                    ++index;
+                }
                 for (auto const &stm : ref_comp.stms) {
                     Util::unordered_map<String, size_t> var_map;
                     Input::visit_variables(
@@ -121,14 +130,6 @@ class Builder : public Input::DependencyBuilder {
                         },
                         Input::VariableContext::all);
                     auto body = Ground::ULitVec{};
-                    auto def_map = Util::unordered_map<Input::Term const *, std::vector<size_t>>{};
-                    auto i = size_t{0};
-                    for (auto const &[bd, hds] : ref_comp.incomplete) {
-                        for (auto const &hd : hds) {
-                            def_map[hd].emplace_back(i);
-                        }
-                        ++i;
-                    }
                     auto ctx =
                         BuildContext{*mbr_,   *log_, *store_, theory_directives_, *bases_,  ref_comp, def_map, gcomp,
                                      var_map, body,  states,  context_,           *profile_};
@@ -286,6 +287,21 @@ struct Grounder::Impl : CppClingo::SymbolOwner {
         }
     }
 
+    //! Parse statements into the unprocessed program.
+    //!
+    //! The given function runs the parse helper on the input.
+    template <class F>
+    auto parse(Ground::ScriptExec *code, ProgramBackend *prg_backend, TheoryBackend *thy_backend, F &&fun)
+        -> BuiltinIncludes {
+        if (status != GroundResult::ok) {
+            return BuiltinIncludes::empty;
+        }
+        GCLock lock{*store};
+        auto add = [this](Input::Stm stm) { unprocessed_prg.add(*store, std::move(stm)); };
+        auto prs = ParseHelper{*log, *store, add, code, prg_backend, thy_backend};
+        return std::invoke(std::forward<F>(fun), prs);
+    }
+
     //! Ensure that rules for all projected atoms have been added.
     void project() const {
         for (auto const &[term, base] : bases.projected()) {
@@ -342,7 +358,7 @@ void Grounder::add_const(String name, Symbol value) {
     if (impl_->status == GroundResult::ok) {
         auto lock = GCLock{*impl_->store};
         auto str = impl_->store->static_string("<cli>");
-        auto loc = Location(Position{str, 1, 1}, Position{str, 1, 1});
+        auto loc = Location{Position{str, 1, 1}, Position{str, 1, 1}};
         auto val = Input::TermSymbol{loc, value};
         impl_->unprocessed_prg.add(*impl_->store,
                                    Input::StmConst{loc, Input::Precedence::override_, name, std::move(val)});
@@ -362,14 +378,7 @@ auto Grounder::parse(std::string_view str, Ground::ScriptExec *code, ProgramBack
 #ifdef CLINGO_PROFILE
     auto prof = Profiler{"clingo-parse.prof"};
 #endif
-    if (impl_->status == GroundResult::ok) {
-        GCLock lock{*impl_->store};
-        auto prs = ParseHelper{
-            *impl_->log, *impl_->store, [&](Input::Stm stm) { impl_->unprocessed_prg.add(store(), std::move(stm)); },
-            code,        prg,           thy};
-        return prs.process_string(str);
-    }
-    return BuiltinIncludes::empty;
+    return impl_->parse(code, prg, thy, [str](ParseHelper &prs) { return prs.process_string(str); });
 }
 
 auto Grounder::parse(std::span<std::string_view const> const &files, Ground::ScriptExec *code, ProgramBackend *prg,
@@ -378,14 +387,7 @@ auto Grounder::parse(std::span<std::string_view const> const &files, Ground::Scr
 #ifdef CLINGO_PROFILE
     auto prof = Profiler{"clingo-parse.prof"};
 #endif
-    if (impl_->status == GroundResult::ok) {
-        GCLock lock{*impl_->store};
-        auto prs = ParseHelper{
-            *impl_->log, *impl_->store, [&](Input::Stm stm) { impl_->unprocessed_prg.add(store(), std::move(stm)); },
-            code,        prg,           thy};
-        return prs.process_files(files);
-    }
-    return BuiltinIncludes::empty;
+    return impl_->parse(code, prg, thy, [&files](ParseHelper &prs) { return prs.process_files(files); });
 }
 
 void Grounder::prepare_() {

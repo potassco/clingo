@@ -87,7 +87,7 @@ class BuildContext {
     //! Construct the build context.
     BuildContext(std::pmr::monotonic_buffer_resource &mbr, Logger &log, SymbolStore &store,
                  TheorySigVec const &theory_directives, Ground::Bases &base, Input::Component const &comp,
-                 DefMap &def_map, Ground::Component &gcomp, VarMap &var_map, Ground::ULitVec &body,
+                 DefMap const &def_map, Ground::Component &gcomp, VarMap &var_map, Ground::ULitVec &body,
                  Ground::UStateVec &states, Ground::ScriptCallback *context, ProfileProgram &profile)
         : mbr_{&mbr}, log_{&log}, store_{&store}, theory_directives_{&theory_directives}, base_{&base}, comp_{&comp},
           def_map_{&def_map}, gcomp_{&gcomp}, var_map_{&var_map}, body_{&body}, states_{&states}, context_{context},
@@ -162,8 +162,6 @@ class BuildContext {
     //! Get the monotonic allocator for the component.
     [[nodiscard]] auto mbr() const -> std::pmr::monotonic_buffer_resource & { return *mbr_; }
 
-    //! Get the definition map.
-    [[nodiscard]] auto def_map() const -> DefMap & { return *def_map_; }
     //! Get the variable map.
     [[nodiscard]] auto var_map() const -> VarMap & { return *var_map_; }
 
@@ -258,7 +256,7 @@ class BuildContext {
     TheorySigVec const *theory_directives_;
     Ground::Bases *base_;
     Input::Component const *comp_;
-    DefMap *def_map_;
+    DefMap const *def_map_;
     Ground::Component *gcomp_;
     Util::unordered_map<String, size_t> *var_map_;
     Ground::ULitVec *body_;
