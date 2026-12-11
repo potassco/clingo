@@ -23,9 +23,10 @@ class ProfileTimer {
     }
 
   private:
-    using TimePoint = std::chrono::high_resolution_clock::time_point;
+    // NOTE: high_resolution_clock may be the system clock, which can jump
+    using TimePoint = std::chrono::steady_clock::time_point;
 
-    static auto now() -> TimePoint { return std::chrono::high_resolution_clock::now(); }
+    static auto now() -> TimePoint { return std::chrono::steady_clock::now(); }
     static auto diff(TimePoint start, TimePoint finish) -> uint64_t {
         return std::chrono::duration_cast<std::chrono::nanoseconds>(finish - start).count();
     }

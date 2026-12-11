@@ -29,14 +29,14 @@ enum class ProfileDetail : uint8_t {
 };
 
 //! Helper to print indentation.
-struct ProfileIndent {
+class ProfileIndent {
   public:
     //! Construct the indent with the given amount.
-    explicit ProfileIndent(size_t level, size_t width = 2) : level{level}, width{width} {}
+    explicit ProfileIndent(size_t level, size_t width = 2) : level_{level}, width_{width} {}
 
     //! Print the given indentation to the given output stream.
     friend auto operator<<(std::ostream &out, ProfileIndent const &indent) -> std::ostream & {
-        for (size_t i = 0; i < indent.level * indent.width; ++i) {
+        for (size_t i = 0; i < indent.level_ * indent.width_; ++i) {
             out << ' ';
         }
         return out;
@@ -44,27 +44,24 @@ struct ProfileIndent {
 
     //! Add indentation to the given indent.
     friend auto operator+(ProfileIndent const &indent, size_t add) -> ProfileIndent {
-        return ProfileIndent{indent.level + add, indent.width};
+        return ProfileIndent{indent.level_ + add, indent.width_};
     }
 
     //! Add indentation to the current indent (inplace).
     friend auto operator+=(ProfileIndent &indent, size_t add) -> ProfileIndent & {
-        indent.level += add;
+        indent.level_ += add;
         return indent;
     }
 
   private:
     //! The indentation level.
-    size_t level;
+    size_t level_;
     //! The width of the indentation.
-    size_t width;
+    size_t width_;
 };
 
 //! The profiling data.
 struct ProfileStats {
-    //! The default constructor.
-    ProfileStats() = default;
-
     //! Reset the profiling data to zero.
     void reset() { matches = instances = time_instantiate = time_propagate = 0; }
 
@@ -82,6 +79,8 @@ struct ProfileStats {
     }
 
     //! Print the profiling data to the given output stream.
+    //!
+    //! The formatting state of the stream is preserved.
     void print(std::ostream &out, ProfileIndent indent) const;
 
     //! Compute a score for sorting profile nodes based on time.
@@ -128,16 +127,16 @@ class ProfileNode {
     [[nodiscard]] auto equal(ProfileNode const &node) const -> bool { return do_equal(node); }
 
     //! Get a score for sorting profile nodes.
-    [[nodiscard]] virtual auto score(ProfileType type) const -> double { return do_score(type); }
+    [[nodiscard]] auto score(ProfileType type) const -> double { return do_score(type); }
 
     //! Reset the per step statistics.
-    virtual void begin_step() { do_begin_step(); }
+    void begin_step() { do_begin_step(); }
 
     //! Accumulate the per step stats into the accumulated stats.
-    virtual void end_step() { do_end_step(); }
+    void end_step() { do_end_step(); }
 
     //! Combine stats below this node.
-    virtual void combine(ProfileStats &stats, ProfileType type, bool nested) const { do_combine(stats, type, nested); }
+    void combine(ProfileStats &stats, ProfileType type, bool nested) const { do_combine(stats, type, nested); }
 
     //! Visit the profile node with the given visitor function.
     void accept(Visitor const &visit, size_t depth) const { do_accept(visit, depth); }
@@ -261,10 +260,6 @@ template <typename T> class ProfileNodeExpression : public ProfileNodeInternal {
 
 //! This profile node holds the profiling data for a single step and accumulated data.
 class ProfileData : public ProfileNode {
-  public:
-    //! Construct the profile data.
-    ProfileData() = default;
-
   private:
     friend class Instantiator;
 
