@@ -61,7 +61,7 @@ struct Builder : DependencyBuilder {
         return std::ranges::any_of(
             facts, [&sig](Symbol atom) { return Sig{atom.name(), atom.args().size(), atom.has_sign()} == sig; });
     }
-    void do_fact(std::vector<Symbol> const &facts) override {
+    void do_fact(SymbolSpan facts) override {
         for (auto const &fact : facts) {
             this->facts.emplace_back(fact);
             oss << fact << ".";

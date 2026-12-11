@@ -61,7 +61,7 @@ class Builder : public Input::DependencyBuilder {
     void do_meta([[maybe_unused]] std::vector<Input::Stm> const &stms) override {}
 
     //! Handle facts.
-    void do_fact(std::vector<Symbol> const &facts) override {
+    void do_fact(SymbolSpan facts) override {
         for (auto const &fact : facts) {
             auto &base = bases_->add_base(std::make_tuple(fact.name(), fact.args().size(), fact.has_sign()));
             // NOTE: facts of parametrized parts are added again for every
@@ -206,8 +206,6 @@ struct Grounder::Impl : CppClingo::SymbolOwner {
             CLINGO_REPORT(*log, trace) << "  mark projection domain: " << *key;
             state->p_base().mark(gc);
         }
-        unprocessed_prg.mark(gc);
-        prg.mark(gc);
         out->mark(gc);
     }
 
@@ -485,7 +483,7 @@ void Grounder::output_unprocessed_program(std::ostream &out) {
     }
     for (auto const &[prg_stm, stms, srcs, facts] : impl_->unprocessed_prg.parts()) {
         out << prg_stm << "\n";
-        for (auto fact : facts) {
+        for (auto const &fact : as_symbol_span(facts)) {
             out << fact << ".\n";
         }
         for (const auto &stm : stms) {

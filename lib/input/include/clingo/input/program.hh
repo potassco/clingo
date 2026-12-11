@@ -37,7 +37,10 @@ struct ProgramPart {
     //! The source index of the statement at the corresponding index.
     std::vector<Stm const *> srcs;
     //! The facts in the program part.
-    SymbolVec facts;
+    //!
+    //! They are reference counted, so programs need not be marked for garbage
+    //! collection.
+    SharedSymbolVec facts;
 };
 //! Statements grouped by parts.
 using ProgramPartVec = std::vector<ProgramPart>;
@@ -53,9 +56,6 @@ class UnprocessedProgram {
 
     //! Check if the program is empty.
     [[nodiscard]] auto empty() const -> bool;
-
-    //! Mark symbols occurring in the program.
-    void mark(SymbolCollector &gc) const;
 
     //! Join with another unprocessed program.
     void join(UnprocessedProgram const &other);
@@ -115,7 +115,7 @@ class DependencyBuilder {
     //! Add meta statements.
     void meta(std::vector<Stm> const &stms) { do_meta(stms); }
     //! Add facts.
-    void fact(std::vector<Symbol> const &facts) { do_fact(facts); }
+    void fact(SymbolSpan facts) { do_fact(facts); }
     //! Check whether the given atom is a fact.
     //!
     //! This includes the facts added so far and the facts of earlier steps.
@@ -135,7 +135,7 @@ class DependencyBuilder {
   private:
     virtual void do_param(ProgramParam const &param) = 0;
     virtual void do_meta(std::vector<Stm> const &stms) = 0;
-    virtual void do_fact(SymbolVec const &facts) = 0;
+    virtual void do_fact(SymbolSpan facts) = 0;
     [[nodiscard]] virtual auto do_is_fact(Symbol atom) const -> bool = 0;
     [[nodiscard]] virtual auto do_has_atom(Symbol atom) const -> bool = 0;
     [[nodiscard]] virtual auto do_has_atoms(Sig const &sig) const -> bool = 0;
@@ -187,7 +187,7 @@ class Program {
             auto ids = SharedStringArray{pum.begin(), pum.end(), [](auto const &x) { return *x.second; }};
             fun(StmProgram{loc, *sig.first, std::move(ids)});
             for (auto const &fact : part.facts) {
-                fun(Stm{StmRule{loc, HdLitSimple{LitSymbolic{loc, Sign::none, TermSymbol{loc, fact}}}, BdLitArray{}}});
+                fun(Stm{StmRule{loc, HdLitSimple{LitSymbolic{loc, Sign::none, TermSymbol{loc, *fact}}}, BdLitArray{}}});
             }
             for (auto const &stm : part.stms) {
                 if (auto unmapped = unmap_(store, pum, stm); unmapped) {
@@ -204,9 +204,6 @@ class Program {
     //! Prepare the statements in a program for grounding.
     [[nodiscard]] auto analyze(SymbolStore &store, ProgramParamVec const &params, DependencyBuilder &bld)
         -> GroundResult;
-
-    //! Mark symbols occurring in the program.
-    void mark(SymbolCollector &gc) const;
 
     //! Check program and emit diagnostics.
     void check(Logger &log);

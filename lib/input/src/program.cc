@@ -11,14 +11,6 @@
 
 namespace CppClingo::Input {
 
-void UnprocessedProgram::mark(SymbolCollector &gc) const {
-    for (auto const &[part, stms, srcs, facts] : parts_) {
-        for (auto const &sym : facts) {
-            gc.mark(sym);
-        }
-    }
-}
-
 void UnprocessedProgram::join(UnprocessedProgram const &other) {
     meta_stms_.insert(meta_stms_.end(), other.meta_stms_.begin(), other.meta_stms_.end());
     parts_.insert(parts_.end(), other.parts_.begin(), other.parts_.end());
@@ -189,7 +181,7 @@ void Program::join_(Logger &log, SymbolStore &store, UnprocessedProgram const &p
         fill_source(res_part);
 
         // process facts
-        for (auto const &fact : facts) {
+        for (auto const &fact : as_symbol_span(facts)) {
             provide_.emplace(fact.name(), fact.args().size(), fact.has_classical_sign());
             std::visit(
                 // NOLINTNEXTLINE
@@ -240,8 +232,8 @@ void Program::join_(Logger &log, SymbolStore &store, UnprocessedProgram const &p
     ParamUnmap res;
     if (!part.part.args().empty()) {
         StringSet ids;
-        for (auto const &facts : part.facts) {
-            collect_ids(facts, ids);
+        for (auto const &fact : as_symbol_span(part.facts)) {
+            collect_ids(fact, ids);
         }
         for (auto const &stm : part.stms) {
             collect_ids(stm, ids);
@@ -399,7 +391,7 @@ auto Program::analyze(SymbolStore &store, ProgramParamVec const &params, Depende
             fill_source(it.value());
             // NOTE: facts are not subject to parameters, so they are added once per part
             if (sig_ins) {
-                bld.fact(it->second.facts);
+                bld.fact(as_symbol_span(it->second.facts));
             }
             if (it->first.second == 0) {
                 stms.insert(stms.end(), it->second.stms.begin(), it->second.stms.end());
@@ -451,14 +443,6 @@ auto Program::analyze(SymbolStore &store, ProgramParamVec const &params, Depende
     auto *srcs_ptr = opts_->profile != ProfileFlags::off ? &srcs : nullptr;
     prune_bodies(store, bld, stms, srcs_ptr);
     return bld.components(CppClingo::Input::analyze(store, stms, srcs_ptr));
-}
-
-void Program::mark(SymbolCollector &gc) const {
-    for (auto const &[sig, part] : parts_) {
-        for (auto const &sym : part.facts) {
-            gc.mark(sym);
-        }
-    }
 }
 
 void Program::mark_sig(Input::Sig const &sig) {

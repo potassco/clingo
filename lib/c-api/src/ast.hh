@@ -4,11 +4,9 @@
 
 #include <clingo/ast.h>
 
-struct clingo_program : public CppClingo::SymbolOwner {
-    explicit clingo_program(clingo_lib_t *lib);
-    ~clingo_program() noexcept override;
+struct clingo_program {
+    explicit clingo_program(clingo_lib_t *lib) : lib{lib} {}
 
-    void mark(CppClingo::SymbolCollector &gc) const override;
     clingo_lib_t *lib;
     CppClingo::Input::UnprocessedProgram program;
 };

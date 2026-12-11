@@ -760,6 +760,15 @@ TEST_CASE("grounder_text") {
                                   "f(1).\n"
                                   "f(2) :- b(2,*).\n");
         }
+        SECTION("gc_facts") {
+            // facts are reference counted and survive garbage collection
+            // before grounding
+            grd.parse("#show. f(g(1)). h(\"s\").");
+            auto res = store->gc(false);
+            REQUIRE(std::get<2>(res) == 0);
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "f(g(1)).\nh(\"s\").\n#show.\n");
+        }
         SECTION("param_facts") {
             // the facts of a parametrized part are output once although
             // they are added again for each grounded instance

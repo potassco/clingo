@@ -1580,18 +1580,6 @@ extern "C" auto clingo_ast_rewrite(clingo_ast_rewrite_context_t *context, clingo
     CLINGO_CATCH;
 }
 
-clingo_program::clingo_program(clingo_lib_t *lib) : lib{lib} {
-    lib->store->gc_add_owner(*this);
-}
-
-clingo_program::~clingo_program() noexcept {
-    lib->store->gc_del_owner(*this);
-}
-
-void clingo_program::mark(CppClingo::SymbolCollector &gc) const {
-    program.mark(gc);
-}
-
 extern "C" auto clingo_program_new(clingo_lib_t *lib, clingo_program_t **program) -> bool {
     CLINGO_TRY {
         require(not_null(lib, program));
