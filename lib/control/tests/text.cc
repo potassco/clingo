@@ -1164,6 +1164,23 @@ TEST_CASE("grounder_text") {
                                   "c :- &p { y; y: b }.\n"
                                   "#show.\n");
         }
+        SECTION("theory_undefined_name") {
+            // instances whose atom name cannot be evaluated are dropped, also
+            // under negation
+            grd.parse(R"(
+                #show.
+                #theory t { t {}; &a/1: t, any }.
+                d(0..1).
+                &a(1/X) { X } :- d(X).
+                h(X) :- d(X), not &a(2/X) { X }.
+                )");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "d(0).\n"
+                                  "d(1).\n"
+                                  "&a(1) { 1 }.\n"
+                                  "h(1) :- not &a(2) { 1 }.\n"
+                                  "#show.\n");
+        }
         SECTION("hd_theory_cond") {
             grd.parse(R"(
                 #show.
