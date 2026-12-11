@@ -62,8 +62,12 @@ class Builder : public Input::DependencyBuilder {
     void do_fact(std::vector<Symbol> const &facts) override {
         for (auto const &fact : facts) {
             auto &base = bases_->add_base(std::make_tuple(fact.name(), fact.args().size(), fact.has_sign()));
-            auto [it, state] = base.add(fact, Ground::StateAtom::fact, [this] { return out_->uid(true); });
-            out_->fact(fact, it->second.id);
+            // NOTE: facts of parametrized parts are added again for every
+            // grounded instance and facts of earlier steps stay facts
+            if (auto [it, upd] = base.add(fact, Ground::StateAtom::fact, [this] { return out_->uid(true); });
+                upd != Ground::AtomUpdate::unchanged) {
+                out_->fact(fact, it->second.id);
+            }
         }
     }
 

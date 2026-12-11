@@ -760,6 +760,25 @@ TEST_CASE("grounder_text") {
                                   "f(1).\n"
                                   "f(2) :- b(2,*).\n");
         }
+        SECTION("param_facts") {
+            // the facts of a parametrized part are output once although
+            // they are added again for each grounded instance
+            auto param = [&](int32_t num) {
+                return Input::ProgramParamVec{{store->string("p"), {SymbolStore::num(num)}}};
+            };
+            grd.parse(R"(
+                #program p(k).
+                f.
+                a(k).
+                #show.)");
+            REQUIRE(grd.ground(param(1)) == GroundResult::ok);
+            REQUIRE(grd.ground(param(2)) == GroundResult::ok);
+            REQUIRE(grd.ground(param(2)) == GroundResult::ok);
+            REQUIRE(buf.view() == "f.\n"
+                                  "a(1).\n"
+                                  "#show.\n"
+                                  "a(2).\n");
+        }
         SECTION("bd_aggr_dom") {
             auto param_a = Input::ProgramParamVec{{store->string("a"), {}}};
             auto param_b = Input::ProgramParamVec{{store->string("b"), {}}};

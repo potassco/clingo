@@ -221,7 +221,8 @@ TEST_CASE("grounder_recover") {
     params.emplace_back(store->string("p"), std::vector{SymbolStore::num(1)});
     REQUIRE(grd.ground(params) == GroundResult::ok);
     REQUIRE(msgs.empty());
-    REQUIRE(buf.view() == "a(1).\ne(1).\nd(1,m).\n");
+    // the fact a(1) of the first step is not output again
+    REQUIRE(buf.view() == "e(1).\nd(1,m).\n");
 }
 
 } // namespace CppClingo::Test
