@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -63,6 +64,29 @@ TEST_CASE_METHOD(Fixture, "profile", "[cxx][profile]") {
     REQUIRE(leaf.type == ProfileType::step);
     REQUIRE(leaf.instances == 570);
     REQUIRE(leaf.matches >= 570);
+}
+
+TEST_CASE("profile facts of earlier steps", "[cxx][profile]") {
+    // literals over facts, also facts of earlier steps, are decided before
+    // grounding: the positive one is removed and the rule with the negative
+    // one is dropped
+    auto lib = Library{};
+    auto ctl = Control{lib, {"--profile"}};
+    ctl.parse_string("#program a. p(a). t(X) :- p(X).\n"
+                     "#program b. c(1..2). b(X) :- c(X), t(a). d :- not t(a).");
+    ctl.ground({{"a", {}}});
+    ctl.ground({{"b", {}}});
+    auto keys = std::vector<std::string>{};
+    for (auto const &node : ctl.profile()) {
+        if (auto const *stm = std::get_if<ProfileNodeInternal>(&node);
+            stm != nullptr && (stm->key.starts_with("b(") || stm->key.starts_with("d "))) {
+            keys.emplace_back(stm->key);
+            if (auto const *rew = std::get_if<ProfileNodeInternal>(&stm->children.front()); rew != nullptr) {
+                keys.emplace_back(rew->key);
+            }
+        }
+    }
+    REQUIRE(keys == std::vector<std::string>{"b(X) :- c(X); t(a).", "b(X) :- c(X)."});
 }
 
 TEST_CASE("profile assignment order", "[cxx][profile]") {

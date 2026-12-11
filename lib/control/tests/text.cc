@@ -134,7 +134,8 @@ TEST_CASE("grounder_text") {
         SECTION("shared_full_index") {
             // both occurrences of q/2 share an index; new atoms extend the
             // interval of the first one
-            grd.parse("#show. q(1,1). q(1,2) :- s. q(2,2) :- s. s :- q(1,1)."
+            // NOTE: s must not be decided before grounding
+            grd.parse("#show. q(1,1). q(1,2) :- s. q(2,2) :- s. s :- q(1,Y), Y<2."
                       "r(X,Y,A,B) :- q(X,Y), q(A,B). q(A,B) :- r(A,B,_,_), s.");
             REQUIRE(grd.ground(params) == GroundResult::ok);
             REQUIRE(buf.view() == "q(1,1).\n"
@@ -338,9 +339,12 @@ TEST_CASE("grounder_text") {
                                   "#show.\n");
         }
         SECTION("condlit_bug") {
+            // NOTE: a must not be decided before grounding, so that a, b, c,
+            // and d form one recursive component
             grd.parse(R"(
                 #show.
-                a.
+                e(1).
+                a :- e(X).
                 a :- d.
 
                 b :- a.
@@ -348,7 +352,8 @@ TEST_CASE("grounder_text") {
 
                 d :- ID=1; c: X=ID+0.)");
             REQUIRE(grd.ground(params) == GroundResult::ok);
-            REQUIRE(buf.view() == "a.\n"
+            REQUIRE(buf.view() == "e(1).\n"
+                                  "a.\n"
                                   "b.\n"
                                   "{ c }.\n"
                                   "d :- c: .\n"

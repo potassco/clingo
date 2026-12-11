@@ -290,6 +290,64 @@ auto Program::theory_directives() const -> TheorySigVec {
     return res;
 }
 
+namespace {
+
+//! Simplify statement bodies with facts.
+//!
+//! Positive literals over facts are removed and statements with negative
+//! literals over facts are dropped, which removes their dependencies before
+//! the dependency analysis. Rules that become facts are added as facts and
+//! simplify the statements after them.
+void prune_facts(SymbolStore &store, DependencyBuilder &bld, StmVec &stms, std::vector<Stm const *> *srcs) {
+    auto body = std::vector<BdLit>{};
+    auto j = size_t{0};
+    for (size_t i = 0; i < stms.size(); ++i) {
+        auto keep = std::visit(
+            [&]<class T>(T const &stm) -> bool {
+                if constexpr (requires(T const &x) { x.body(); }) {
+                    body.clear();
+                    auto changed = false;
+                    for (auto const &lit : stm.body()) {
+                        if (auto atom = ground_atom(store, lit); atom && bld.is_fact(atom->second)) {
+                            if (atom->first == Sign::once) {
+                                return false;
+                            }
+                            changed = true;
+                            continue;
+                        }
+                        body.emplace_back(lit);
+                    }
+                    if (changed) {
+                        stms[i] = stm.update(a_body = BdLitArray{body});
+                    }
+                }
+                return true;
+            },
+            stms[i]);
+        if (keep) {
+            if (auto fact = is_fact(store, stms[i]); fact) {
+                bld.fact(SymbolVec{*fact});
+                keep = false;
+            }
+        }
+        if (keep) {
+            if (i != j) {
+                stms[j] = std::move(stms[i]);
+                if (srcs != nullptr) {
+                    (*srcs)[j] = (*srcs)[i];
+                }
+            }
+            ++j;
+        }
+    }
+    stms.erase(stms.begin() + static_cast<std::ptrdiff_t>(j), stms.end());
+    if (srcs != nullptr) {
+        srcs->resize(j);
+    }
+}
+
+} // namespace
+
 auto Program::analyze(SymbolStore &store, ProgramParamVec const &params, DependencyBuilder &bld) -> GroundResult {
     bld.meta(meta_stms_);
     auto stms = StmVec{};
@@ -356,8 +414,9 @@ auto Program::analyze(SymbolStore &store, ProgramParamVec const &params, Depende
             }
         }
     }
-    return bld.components(
-        CppClingo::Input::analyze(store, stms, opts_->profile != ProfileFlags::off ? &srcs : nullptr));
+    auto *srcs_ptr = opts_->profile != ProfileFlags::off ? &srcs : nullptr;
+    prune_facts(store, bld, stms, srcs_ptr);
+    return bld.components(CppClingo::Input::analyze(store, stms, srcs_ptr));
 }
 
 void Program::mark(SymbolCollector &gc) const {

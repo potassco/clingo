@@ -539,6 +539,17 @@ auto is_fact(SymbolStore &store, Stm const &stm) -> std::optional<Symbol> {
     return std::nullopt;
 }
 
+auto ground_atom(SymbolStore &store, BdLit const &lit) -> std::optional<std::pair<Sign, Symbol>> {
+    if (auto const *simple = std::get_if<BdLitSimple>(&lit); simple != nullptr) {
+        if (auto const *sym = std::get_if<LitSymbolic>(&simple->lit()); sym != nullptr) {
+            if (auto atom = IsFact{store}(sym->term()); atom && atom->type() == SymbolType::function) {
+                return std::pair{sym->sign(), *atom};
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 auto check_global(Logger &log, VariableSet const &global, Stm const &stm) -> bool {
     VariableSet new_global = select_variables(stm, VariableContext::global, global.size());
     std::vector<String> unsafe;

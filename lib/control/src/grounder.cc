@@ -67,6 +67,12 @@ class Builder : public Input::DependencyBuilder {
         }
     }
 
+    //! Check whether the given atom is a fact.
+    [[nodiscard]] auto do_is_fact(Symbol atom) const -> bool override {
+        auto const *base = bases_->get_base(std::make_tuple(atom.name(), atom.args().size(), atom.has_sign()));
+        return base != nullptr && base->is_fact(atom);
+    }
+
     //! Translate components.
     auto do_components(Input::Components const &comps) -> GroundResult override {
         auto lin = Ground::Linearizer{*mbr_, opts_->fun, opts_->sel, opts_->assign};

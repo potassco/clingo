@@ -116,6 +116,10 @@ class DependencyBuilder {
     void meta(std::vector<Stm> const &stms) { do_meta(stms); }
     //! Add facts.
     void fact(std::vector<Symbol> const &facts) { do_fact(facts); }
+    //! Check whether the given atom is a fact.
+    //!
+    //! This includes the facts added so far and the facts of earlier steps.
+    [[nodiscard]] auto is_fact(Symbol atom) const -> bool { return do_is_fact(atom); }
     //! Add components.
     [[nodiscard]] auto components(Components const &comps) -> GroundResult { return do_components(comps); }
 
@@ -123,6 +127,7 @@ class DependencyBuilder {
     virtual void do_param(ProgramParam const &param) = 0;
     virtual void do_meta(std::vector<Stm> const &stms) = 0;
     virtual void do_fact(SymbolVec const &facts) = 0;
+    [[nodiscard]] virtual auto do_is_fact(Symbol atom) const -> bool = 0;
     [[nodiscard]] virtual auto do_components(Components const &comps) -> GroundResult = 0;
 };
 

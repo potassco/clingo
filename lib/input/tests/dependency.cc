@@ -5,6 +5,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+
 namespace CppClingo::Input::Test {
 
 namespace {
@@ -19,6 +21,63 @@ auto unify_terms(std::string_view a, std::string_view b) -> bool {
     };
     return unify(ph.store(), simplify_term(a), simplify_term(b));
 }
+
+//! A builder printing what it gets.
+struct Builder : DependencyBuilder {
+    void flush() {
+        res.emplace_back(oss.str());
+        oss.str("");
+    }
+    void do_param(ProgramParam const &param) override {
+        oss << "#program_" << *param.first << "(";
+        bool comma = false;
+        for (auto const &sym : param.second) {
+            if (comma) {
+                oss << ", ";
+            } else {
+                comma = true;
+            }
+            oss << *sym;
+        }
+        oss << ").";
+        flush();
+    }
+    void do_meta(std::vector<Stm> const &stms) override {
+        for (auto const &stm : stms) {
+            oss << stm;
+            flush();
+        }
+    }
+    [[nodiscard]] auto do_is_fact(Symbol atom) const -> bool override {
+        return std::ranges::find(facts, atom) != facts.end();
+    }
+    void do_fact(std::vector<Symbol> const &facts) override {
+        for (auto const &fact : facts) {
+            this->facts.emplace_back(fact);
+            oss << fact << ".";
+            flush();
+        }
+    }
+    auto do_components(Components const &comps) -> GroundResult override {
+        for (auto const &ref_comps : comps) {
+            oss << "% component";
+            flush();
+            for (auto const &ref_comp : ref_comps) {
+                oss << "% refined component";
+                flush();
+                for (auto const &stm : ref_comp.stms) {
+                    oss << *stm;
+                    flush();
+                }
+            }
+        }
+        return GroundResult::ok;
+    }
+    std::ostringstream oss;
+    std::vector<std::string> res;
+    //! The facts so far including facts of earlier steps.
+    std::vector<Symbol> facts;
+};
 
 } // namespace
 
@@ -194,55 +253,6 @@ TEST_CASE("dependency") {
         REQUIRE(analyze(ph.store(), stms, nullptr).size() == 1);
     }
     SECTION("analyze_program") {
-        struct Builder : DependencyBuilder {
-            void flush() {
-                res.emplace_back(oss.str());
-                oss.str("");
-            }
-            void do_param(ProgramParam const &param) override {
-                oss << "#program_" << *param.first << "(";
-                bool comma = false;
-                for (auto const &sym : param.second) {
-                    if (comma) {
-                        oss << ", ";
-                    } else {
-                        comma = true;
-                    }
-                    oss << *sym;
-                }
-                oss << ").";
-                flush();
-            }
-            void do_meta(std::vector<Stm> const &stms) override {
-                for (auto const &stm : stms) {
-                    oss << stm;
-                    flush();
-                }
-            }
-            void do_fact(std::vector<Symbol> const &facts) override {
-                for (auto const &fact : facts) {
-                    oss << fact << ".";
-                    flush();
-                }
-            }
-            auto do_components(Components const &comps) -> GroundResult override {
-                for (auto const &ref_comps : comps) {
-                    oss << "% component";
-                    flush();
-                    for (auto const &ref_comp : ref_comps) {
-                        oss << "% refined component";
-                        flush();
-                        for (auto const &stm : ref_comp.stms) {
-                            oss << *stm;
-                            flush();
-                        }
-                    }
-                }
-                return GroundResult::ok;
-            }
-            std::ostringstream oss;
-            std::vector<std::string> res;
-        };
         auto bld = Builder{};
         auto ph = ParseHelper();
         auto uprg = UnprocessedProgram{};
@@ -257,6 +267,33 @@ TEST_CASE("dependency") {
         REQUIRE(bld.res == std::vector<std::string>{"#show p/2.", "p(b).", "#program_p(1).", "% component",
                                                     "% refined component", "p($0) :- #program_p($0).", "% component",
                                                     "% refined component", "p(X,$0) :- #program_p($0); f(X)."});
+    }
+    SECTION("prune_facts") {
+        // literals over facts, including facts of earlier steps (r) and rules
+        // that become facts (e), are decided before the dependency analysis,
+        // so that b and p do not form a recursive component
+        auto bld = Builder{};
+        auto ph = ParseHelper();
+        bld.facts.emplace_back(ph.store().fun_ref(ph.store().string_ref("r"), {}, false));
+        auto uprg = UnprocessedProgram{};
+        for (auto const *stm : {
+                 "p(a).",
+                 "e :- p(a), r.",
+                 "b(X) :- c(X), p(a), not not e.",
+                 "d(X) :- c(X), not p(a).",
+                 "p(X) :- b(X).",
+                 "f :- not r.",
+                 "#show g : p(a), c(1).",
+             }) {
+            uprg.add(ph.store(), opt_value(ph.statement(stm)));
+        }
+        auto prg = Program{ph.ctx().options()};
+        prg.join(ph.logger(), ph.store(), uprg);
+        std::ignore = prg.analyze(ph.store(), {ProgramParam{ph.store().string("base"), {}}}, bld);
+        REQUIRE(bld.res == std::vector<std::string>{"p(a).", "e.", "% component", "% refined component",
+                                                    "b(X) :- c(X).", "% component", "% refined component",
+                                                    "p(X) :- b(X).", "% component", "% refined component",
+                                                    "#show g: c(1)."});
     }
 }
 
