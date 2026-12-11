@@ -978,6 +978,26 @@ TEST_CASE("grounder_text") {
                                   "{ z(0) }.\n"
                                   "#show.\n");
         }
+        SECTION("hd_aggr_unguarded_undefined_head") {
+            // heads that cannot be evaluated drop their element only
+            grd.parse(R"(
+                #show.
+                q(0;1;a).
+                #count { 0 : p(1/X); 1 : r(X) } :- q(X).
+                #count { 0 : s(X+1) : q(X) }.
+                )");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "q(0).\n"
+                                  "q(1).\n"
+                                  "q(a).\n"
+                                  "{ r(0) }.\n"
+                                  "{ r(1) }.\n"
+                                  "{ r(a) }.\n"
+                                  "{ p(1) }.\n"
+                                  "{ s(1) }.\n"
+                                  "{ s(2) }.\n"
+                                  "#show.\n");
+        }
         SECTION("bd_theory_elems") {
             grd.parse(R"(
                 #show.

@@ -179,10 +179,16 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::P
                    !elem.tuple().empty() && !std::holds_alternative<Input::TermSymbol>(elem.tuple().front());
         };
         // get terms that can fail
+        //
+        // NOTE: the head atom is part of the tuple of `{ ... }` elements but
+        // not necessarily of explicit aggregates like `#count { 0: p(1/X) }`
         auto get_can_fail = [](Input::HdLitAggregateElement const &elem) {
             auto can_fail = std::vector<Input::Term>{};
             for (auto const &term : elem.tuple()) {
                 Input::extract_can_fail(term, can_fail);
+            }
+            if (auto const *lit = std::get_if<Input::LitSymbolic>(&elem.lit()); lit != nullptr) {
+                Input::extract_can_fail(lit->term(), can_fail);
             }
             return can_fail;
         };
