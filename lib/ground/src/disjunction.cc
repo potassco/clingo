@@ -4,60 +4,10 @@
 
 namespace CppClingo::Ground {
 
-// definition of AtomAggr
-
-auto AtomDisjunction::is_fact() const -> bool {
-    return fact_ == 1;
-}
-
-void AtomDisjunction::mark_fact() {
-    fact_ = 1;
-}
-
-auto AtomDisjunction::enqueue() -> bool {
-    if (enqueued_ == 0 && propagated_ < elems_.size()) {
-        enqueued_ = 1;
-        return true;
-    }
-    return false;
-}
-
-void AtomDisjunction::dequeue() {
-    assert(enqueued_);
-    propagated_ = elems_.size();
-    enqueued_ = 0;
-}
-
-void AtomDisjunction::add_elem(size_t idx) {
-    elems_.emplace_back(idx);
-}
-
-auto AtomDisjunction::elems() const -> std::span<size_t const> {
-    return std::span{elems_.begin(), elems_.end()};
-}
-
-auto AtomDisjunction::todo() -> std::span<size_t const> {
-    return std::span{std::next(elems_.begin(), static_cast<std::ptrdiff_t>(propagated_)), elems_.end()};
-}
-
-auto AtomDisjunction::uid() const -> std::optional<size_t> {
-    return uid_ != invalid_offset ? std::make_optional(uid_) : std::nullopt;
-}
-
-void AtomDisjunction::uid(size_t uid) {
-    assert(uid_ == invalid_offset || uid_ == uid);
-    uid_ = uid;
-}
-
-// definition of StateAggr
+// definition of StateDisjunction
 
 auto StateDisjunction::global() const -> VariableVec const & {
     return global_;
-}
-
-auto StateDisjunction::symbols() -> SymbolVec & {
-    symbols_.resize(global_.size());
-    return symbols_;
 }
 
 auto StateDisjunction::single_pass_body() const -> bool {
@@ -69,116 +19,64 @@ auto StateDisjunction::index() const -> size_t {
 }
 
 auto StateDisjunction::indices() const -> std::vector<size_t> {
-    std::vector<size_t> res;
-    for (auto const &[sig, base, indices] : bases_) {
-        res.insert(res.end(), indices.begin(), indices.end());
-    }
-    std::ranges::sort(res);
-    res.erase(std::ranges::unique(res).begin(), res.end());
-    return res;
+    return base_indices(bases_);
 }
 
 auto StateDisjunction::base() -> BaseDisjunction & {
     return base_;
 }
 
-void StateDisjunction::enqueue(Queue &queue) {
-    if (index_ != stratified_index && base_.has_update()) {
-        queue.propagate(index_);
-    }
-}
-
 void StateDisjunction::propagate(OutputStm &out, Queue &queue) {
     // process enqueued atoms
     for (auto atom_idx : queue_) {
-        auto it = base_.nth(atom_idx);
-        auto &state = it.value();
-        // accumulate the elements
-        if (!it.value().is_fact()) {
-            for (auto elem_idx : state.todo()) {
-                auto elem = elems_.nth(elem_idx);
-                if (elem.value().second.empty()) {
-                    auto sym = elem.key().first;
-                    auto sig = std::make_tuple(sym.name(), sym.args().size(), sym.has_classical_sign());
-                    auto jt = std::ranges::lower_bound(bases_, sig, std::less<>{},
-                                                       [](auto const &a) -> decltype(auto) { return std::get<0>(a); });
-                    if (std::get<1>(*jt)->is_fact(sym)) {
-                        state.mark_fact();
-                    }
-                }
-            }
-        }
-        // propagate the elements
-        if (!it.value().is_fact()) {
-            for (auto elem_idx : state.todo()) {
+        auto &atom = base_.nth(atom_idx).value();
+        if (!atom.is_fact()) {
+            for (auto elem_idx : atom.todo()) {
                 auto elem = elems_.nth(elem_idx);
                 auto sym = elem.key().first;
-                auto sig = std::make_tuple(sym.name(), sym.args().size(), sym.has_classical_sign());
-                auto jt = std::ranges::lower_bound(bases_, sig, std::less<>{},
-                                                   [](auto const &a) -> decltype(auto) { return std::get<0>(a); });
-                assert(jt != bases_.end());
                 elem.value().first =
-                    std::get<1>(*jt)->add(sym, StateAtom::derived, [&out] { return out.uid(); }).first.value().id;
+                    find_base(bases_, sym).add(sym, StateAtom::derived, [&out] { return out.uid(); }).first.value().id;
             }
         }
-        state.dequeue();
+        atom.dequeue();
     }
     queue_.clear();
-    // propagate modified bases
-    for (auto const &[sig, base, indices] : bases_) {
-        if (!indices.empty() && base->has_update()) {
-            for (auto const &index : indices) {
-                queue.propagate(index);
-            }
-        }
-    }
+    propagate_bases(bases_, queue);
 }
 
 void StateDisjunction::enqueue_(AtomMap::iterator it) {
-    if (auto &state = it.value(); state.enqueue()) {
+    if (auto &atom = it.value(); atom.enqueue()) {
         queue_.emplace_back(atom_index_(it));
     }
 }
 
-auto StateDisjunction::insert_atom(Assignment &ass) -> std::pair<AtomMap::iterator, bool> {
-    auto n = global_.size() * sizeof(Symbol);
-    if (atom_key_ == nullptr) {
-        atom_key_ = static_cast<Symbol *>(mbr_->allocate(n, alignof(Symbol)));
-    } else {
-        std::destroy_n(atom_key_, n);
-    }
-    auto *it = atom_key_;
-    for (auto const &var : global_) {
-        // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-        std::construct_at(it, ass[var].value());
-        it = std::next(it);
-    }
-    auto res = base_.add(atom_key_);
-    if (res.second) {
+auto StateDisjunction::insert_atom(EvalContext const &ctx) -> AtomMap::iterator {
+    // NOTE: without guards, the key can always be constructed
+    [[maybe_unused]] auto res = AtomKeyAggr::construct(mbr_, ctx, global_, {}, atom_key_);
+    assert(res);
+    auto [it, ins] = base_.add(atom_key_->syms());
+    if (ins) {
         atom_key_ = nullptr;
-        enqueue_(res.first);
     }
-    return res;
+    return it;
 }
 
-void StateDisjunction::insert_elem(EvalContext const &ctx, AtomMap::iterator it, UTerm const &head,
-                                   auto const &get_cond) {
-    if (auto opt = head->eval(ctx); opt) {
-        auto [jt, jns] = elems_.try_emplace(ElementKey{*opt, atom_index_(it)});
-        if (jns) {
-            it.value().add_elem(jt - elems_.begin());
-            enqueue_(it);
-        }
-        auto [cond_id, fact] = get_cond();
-        auto &conds = jt.value().second;
-        if (fact) {
-            conds.clear();
-        } else if (jns || !jt.value().second.empty()) {
-            auto kt = std::ranges::lower_bound(conds, cond_id);
-            if (kt == conds.end() || *kt != cond_id) {
-                conds.emplace(kt, cond_id);
-            }
-        }
+void StateDisjunction::insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmDisjunctionElem &elem) {
+    auto sym = elem.head_->eval(ctx);
+    if (!sym) {
+        return;
+    }
+    auto [jt, jns] = elems_.try_emplace(ElementKey{*sym, atom_index_(it)});
+    auto &atom = it.value();
+    if (jns) {
+        atom.add_elem(jt - elems_.begin());
+        enqueue_(it);
+    }
+    // NOTE: an element with a fact condition and a fact head makes the
+    // disjunction a fact; heads of elements added before stay derived
+    if (update_conds(jt.value().second, jns, [&] { return output_cond(ctx, elem.body_); }) &&
+        find_base(bases_, *sym).is_fact(*sym)) {
+        atom.mark_fact();
     }
 }
 
@@ -186,7 +84,7 @@ auto StateDisjunction::atom_index_(AtomMap::iterator it) -> size_t {
     return it - base_.atoms().begin();
 }
 
-void StateDisjunction::print(std::ostream &out, bool print_index) {
+void StateDisjunction::print(std::ostream &out, bool print_index) const {
     out << "#disjunction(" << Util::p_range(global_, [](std::ostream &out, auto var) { out << "X_" << var; }) << ")";
     if (print_index && index_ != stratified_index) {
         out << "[" << index_ << "]";
@@ -194,19 +92,18 @@ void StateDisjunction::print(std::ostream &out, bool print_index) {
 }
 
 void StateDisjunction::output([[maybe_unused]] Logger &log, [[maybe_unused]] SymbolStore &store, OutputStm &out) {
-    std::vector<OutputStm::DisjElem> elems;
-    for (auto const &[tuple, atom] : base_.atoms()) {
+    auto elems = std::vector<OutputStm::DisjElem>{};
+    for (auto const &[key, atom] : base_.atoms()) {
         if (auto uid = atom.uid(); uid) {
             elems.clear();
             if (atom.is_fact()) {
-                elems.emplace_back(SymbolStore::sup(), 0, std::span<size_t const>{});
+                elems.emplace_back(SymbolStore::sup(), 0, IndexSpan{});
             } else {
                 for (auto const &elem_idx : atom.elems()) {
                     auto const &[head, cond] = *elems_.nth(elem_idx);
                     elems.emplace_back(head.first, cond.first, IndexSpan{cond.second});
                 }
             }
-            // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
             out.disjunction(*uid, elems);
         }
     }
@@ -229,17 +126,19 @@ void StmDisjunction::do_init([[maybe_unused]] size_t gen) {
 }
 
 auto StmDisjunction::do_report(EvalContext const &ctx) -> bool {
-    auto &lit = state_->insert_atom(ctx.ass()).first.value();
+    auto &atom = state_->insert_atom(ctx).value();
     output_lits(ctx, body_, ctx.out().body());
-    lit.uid(ctx.out().disjunctive_rule(lit.uid()));
+    atom.uid(ctx.out().disjunctive_rule(atom.uid()));
     // Note: in principle, it would be possible to detect false disjunctions
     // in the stratified case.
     return true;
 }
 
 void StmDisjunction::do_propagate([[maybe_unused]] SymbolStore &store, [[maybe_unused]] OutputStm &out, Queue &queue) {
-    // enqueue the aggregate element statements for propagation
-    state_->enqueue(queue);
+    // enqueue the element statements for propagation
+    if (state_->index() != stratified_index && state_->base().has_update()) {
+        queue.propagate(state_->index());
+    }
 }
 
 auto StmDisjunction::do_priority() const -> size_t {
@@ -270,30 +169,22 @@ auto StmDisjunctionElem::do_important() const -> VariableSet {
 }
 
 void StmDisjunctionElem::do_init(size_t gen) {
-    if (base_ != nullptr) {
-        base_->update(gen);
-    }
+    base_->update(gen);
 }
 
 auto StmDisjunctionElem::do_report(EvalContext const &ctx) -> bool {
-    auto &ass = ctx.ass();
-    // insert aggregate atom
-    if (auto it = state_->insert_atom(ass).first; !it.value().is_fact()) {
-        auto get_cond = [this, &ctx] {
-            // output the condition
-            auto fact = output_lits(ctx, body_, ctx.out().cond());
-            return std::make_pair(ctx.out().cond_id(), fact);
-        };
-        // insert the element
-        state_->insert_elem(ctx, it, head_, get_cond);
+    // NOTE: the body matched the disjunction atom, so it is not looked up again
+    assert(lit_->offset() != invalid_offset);
+    if (auto it = state_->base().nth(lit_->offset()); !it.value().is_fact()) {
+        state_->insert_elem(ctx, it, *this);
     }
     return true;
 }
 
 void StmDisjunctionElem::do_propagate([[maybe_unused]] SymbolStore &store, OutputStm &out, Queue &queue) {
     // This is called after all statements on the current priority have been
-    // processed. Thus, all element aggregation rules have been processed.
-    // Here, literals are derived by the disjunction are propagated.
+    // processed. Thus, all element statements have been processed. Here, the
+    // heads derived by the disjunction are propagated.
     state_->propagate(out, queue);
 }
 
@@ -303,13 +194,7 @@ auto StmDisjunctionElem::do_priority() const -> size_t {
 
 void StmDisjunctionElem::do_print_head(std::ostream &out) const {
     auto p_var = [](std::ostream &out, auto const &x) { out << "X_" << x; };
-    out << "#elem(g(" << Util::p_range(state_->global(), p_var) << "),";
-    if (head_ != nullptr) {
-        out << *head_;
-    } else {
-        out << "#true";
-    }
-    out << ",h(" << *head_ << "))";
+    out << "#elem(g(" << Util::p_range(state_->global(), p_var) << ")," << *head_ << ")";
 }
 
 void StmDisjunctionElem::do_print(std::ostream &out) const {
@@ -319,50 +204,6 @@ void StmDisjunctionElem::do_print(std::ostream &out) const {
         out << "[" << Util::p_range(indices, ",") << "]";
     }
     out << " <- " << Util::p_range(body_, ", ", [](std::ostream &out, auto const &lit) { out << *lit; }) << ".";
-}
-
-// definition of MatchDisjunction
-
-auto MatchDisjunction::vars() const -> VariableSet {
-    return VariableSet{state_->global().begin(), state_->global().end()};
-}
-
-auto MatchDisjunction::signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind) const
-    -> VariableVec {
-    static_cast<void>(this);
-    return {bound.begin(), bound.end()};
-}
-
-auto MatchDisjunction::match(EvalContext const &ctx, Symbol const *sym) const -> bool {
-    for (auto var : state_->global()) {
-        if (auto &opt = ctx.ass()[var]; opt) {
-            if (*opt != *sym) {
-                return false;
-            }
-        } else {
-            ctx.ass()[var] = *sym;
-        }
-        sym = std::next(sym);
-    }
-    return true;
-}
-
-auto MatchDisjunction::eval(EvalContext const &ctx) const -> std::optional<Symbol const *> {
-    eval_.clear();
-    for (auto var : state_->global()) {
-        // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-        eval_.emplace_back(ctx.ass()[var].value());
-    }
-    return eval_.data();
-}
-
-auto MatchDisjunction::state() const -> StateDisjunction & {
-    return *state_;
-}
-
-auto operator<<(std::ostream &out, MatchDisjunction const &m) -> std::ostream & {
-    m.state_->print(out, false);
-    return out;
 }
 
 // definition of LitDisjunction
@@ -385,7 +226,7 @@ auto LitDisjunction::do_single_pass() const -> bool {
 auto LitDisjunction::do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type,
                                 std::vector<bool> const &bound) -> std::pair<UMatcher, std::optional<size_t>> {
     offset_ = invalid_offset;
-    auto &match = static_cast<MatchDisjunction &>(*this);
+    auto &match = static_cast<MatchAggr<StateDisjunction> &>(*this);
     auto index = std::optional<size_t>{};
     if (state().index() != stratified_index && type == MatcherType::new_atoms) {
         index = state().index();
@@ -395,8 +236,8 @@ auto LitDisjunction::do_matcher(std::pmr::monotonic_buffer_resource &mbr, Matche
 
 auto LitDisjunction::do_score([[maybe_unused]] std::vector<bool> const &bound, [[maybe_unused]] double estimate) const
     -> double {
-    // Note: at the time of score computation the aggregate is still empty.
-    // Scoring low should be fine here.
+    // Note: the literal binds the global variables and the disjunction atoms
+    // are the domain of the element, so it is matched first.
     return 0;
 }
 
@@ -413,16 +254,19 @@ auto LitDisjunction::do_output([[maybe_unused]] EvalContext const &ctx, [[maybe_
 }
 
 auto LitDisjunction::do_copy() const -> ULit {
+    // NOTE: element statements reference their literal to get the matched
+    // atom, so copies must not end up in their bodies
     return std::make_unique<LitDisjunction>(state());
 }
 
 auto LitDisjunction::do_hash() const -> size_t {
-    // NOLINTNEXTLINE
-    return Util::value_hash(reinterpret_cast<uintptr_t>(this));
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    return Util::value_hash(reinterpret_cast<uintptr_t>(&state()));
 }
 
 auto LitDisjunction::do_equal_to(Lit const &other) const -> bool {
-    return this == &other;
+    auto const *x = dynamic_cast<LitDisjunction const *>(&other);
+    return x != nullptr && &state() == &x->state();
 }
 
 } // namespace CppClingo::Ground

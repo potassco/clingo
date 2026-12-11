@@ -48,6 +48,36 @@ auto output_lits(EvalContext const &ctx, std::span<ULit const> lits, OutputLit &
     return fact;
 }
 
+auto find_base(BaseVec const &bases, Symbol sym) -> AtomBase & {
+    auto sig = sym.signature();
+    assert(sig.has_value());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+    auto it = std::ranges::lower_bound(bases, *sig, std::less<>{},
+                                       [](auto const &x) -> decltype(auto) { return std::get<0>(x); });
+    assert(it != bases.end() && std::get<0>(*it) == *sig);
+    return *std::get<1>(*it);
+}
+
+void propagate_bases(BaseVec const &bases, Queue &queue) {
+    for (auto const &[sig, base, indices] : bases) {
+        if (!indices.empty() && base->has_update()) {
+            for (auto index : indices) {
+                queue.propagate(index);
+            }
+        }
+    }
+}
+
+auto base_indices(BaseVec const &bases) -> std::vector<size_t> {
+    auto res = std::vector<size_t>{};
+    for (auto const &[sig, base, indices] : bases) {
+        res.insert(res.end(), indices.begin(), indices.end());
+    }
+    std::ranges::sort(res);
+    res.erase(std::ranges::unique(res).begin(), res.end());
+    return res;
+}
+
 auto output_cond(EvalContext const &ctx, std::span<ULit const> lits) -> std::pair<size_t, bool> {
     auto fact = output_lits(ctx, lits, ctx.out().cond());
     return {ctx.out().cond_id(), fact};

@@ -500,8 +500,8 @@
 //! @{
 //! @}
 
-//! @defgroup ground_hdcondlit Head Conditional Literals
-//! Data structures and functions to ground head conditional literals.
+//! @defgroup ground_disjunction Disjunctions
+//! Data structures and functions to ground disjunctions.
 //! @{
 //! @}
 

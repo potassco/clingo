@@ -225,8 +225,6 @@ class StateHdAggr : public State {
     auto atom_index_(AtomMap::iterator it) -> size_t;
     //! Check if the guards of the given atom can be satisfied.
     [[nodiscard]] auto satisfiable_(AtomMap::const_iterator it) const -> bool;
-    //! Get the base of the given head atom.
-    auto head_base_(Symbol sym) -> AtomBase &;
     //! Check if the given head atom is a fact.
     auto head_is_fact_(Symbol sym) -> bool;
 

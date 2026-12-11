@@ -1,5 +1,6 @@
 #pragma once
 
+#include <clingo/ground/aggregate.hh>
 #include <clingo/ground/base.hh>
 #include <clingo/ground/instantiator.hh>
 #include <clingo/ground/literal.hh>
@@ -13,7 +14,6 @@
 #include <clingo/core/output.hh>
 #include <clingo/core/symbol.hh>
 
-#include <clingo/util/hash.hh>
 #include <clingo/util/ordered_map.hh>
 #include <clingo/util/small_vector.hh>
 
@@ -22,77 +22,99 @@
 
 namespace CppClingo::Ground {
 
-//! @addtogroup ground_hdcondlit
+//! @addtogroup ground_disjunction
+//!
+//! A disjunction `H_1 : C_1; ...; H_n : C_n :- B.` derives some of the heads
+//! H_i whose conditions C_i hold. Its variables are global if they also
+//! occur in the body B; the disjunction is grounded once per assignment of
+//! them, and in the code, it is called an atom. Plain elements have empty
+//! conditions. Conditions must not depend positively on the heads of their
+//! disjunction, which is checked before grounding.
+//!
+//! Control::build_hd_lit (lib/control/src/condlit.cc) grounds a disjunction
+//! by the following statements over a StateDisjunction:
+//!
+//! @code{.unparsed}
+//! disj(G)   :- B.            (StmDisjunction)
+//! elem(G,H) :- disj(G), C.   (StmDisjunctionElem, one per element)
+//! @endcode
+//!
+//! where G are the global variables. This is the grounding of head
+//! aggregates (see ground_hdaggr) without tuples and guards: StmDisjunction
+//! has a lower priority than the element statements and outputs the rule of
+//! the atom, each element collects the ids of its conditions, and after the
+//! element statements of a generation, StateDisjunction::propagate derives
+//! the heads of new elements. Elements with the same head are joined, which
+//! is sound because conditions do not depend positively on the heads. An
+//! element with a fact condition and a fact head makes its atom a fact:
+//! then no further heads are derived and the atom is output as `#true`.
+//! The atoms are output by StateDisjunction::output after each refined
+//! component.
+//!
+//! **Example.** In the program
+//!
+//! @code{.unparsed}
+//! p(1..2). q(2).
+//! q(X) ; r(X,Y) : p(Y), Y < X ; s :- p(X).
+//! @endcode
+//!
+//! X is global. For X=1, no element of r has a true condition, so the heads
+//! q(1) and s are derived and the output is `q(1); s.` For X=2, the plain
+//! element q(2) is a fact, so the disjunction is a fact: r(2,1) and s are
+//! not derived for it, and the output is `#true.`
+//!
+//! The translation of the output for the solver is done by the backend
+//! (lib/output/src/backend.cc).
 //! @{
-
-// Outline:
-// - grounding of disjunctions is very similar to the grounding of head aggregates
-// - the differences are small
-//   - grounding can be stopped if one element becomes true
-//   - data structures do not have to store term tuples
 
 //! Extensible ground representation of disjunctions.
 //!
 //! Elements can be added to this representation and it can be enqueued for
-//! later propagation. Propagation derives not yet propagated head atoms as
-//! long as the disjunction is not marked as fact.
-class AtomDisjunction {
+//! later propagation, which derives the heads of its elements as long as the
+//! disjunction is not a fact.
+class AtomDisjunction : public AtomAggrElems {
   public:
     //! Check if the disjunction is a fact.
-    [[nodiscard]] auto is_fact() const -> bool;
+    [[nodiscard]] auto is_fact() const -> bool { return extra_(); }
     //! Mark the disjunction as fact.
-    void mark_fact();
+    void mark_fact() { set_extra_(); }
     //! Enqueue the atom for propagation.
-    auto enqueue() -> bool;
+    auto enqueue() -> bool { return enqueue_(!todo().empty()); }
     //! Dequeue the atom after propagation.
     //!
     //! Also marks elements as propagated.
-    void dequeue();
-    //! Add a new element.
-    void add_elem(size_t idx);
-    //! Get the disjunction elements.
-    [[nodiscard]] auto elems() const -> std::span<size_t const>;
-    //! Get the disjunction elements to propagate.
-    [[nodiscard]] auto todo() -> std::span<size_t const>;
-
-    //! Get the unique id of the disjunction atom.
-    [[nodiscard]] auto uid() const -> std::optional<size_t>;
-    //! Set the unique id of the disjunction atom.
-    void uid(size_t uid);
-
-  private:
-    Util::small_vector<size_t> elems_;
-    size_t uid_ = invalid_offset;
-    uint64_t propagated_ : 62 = 0;
-    uint64_t enqueued_ : 1 = 0;
-    uint64_t fact_ : 1 = 0;
+    void dequeue() { dequeue_(); }
 };
 
 //! The base capturing derived disjunction atoms.
 using BaseDisjunction = BaseAtomMap<AtomDisjunction>;
 
+class StmDisjunctionElem;
+class LitDisjunction;
+
 //! State storing all necessary information to ground disjunctions.
 class StateDisjunction : public State {
   public:
-    //! A map from global variables (including the guards) to the disjunction representation.
+    //! A map from global variables to the disjunction representation.
     using AtomMap = BaseDisjunction::AtomMap;
     //! A key consisting of a head atom and a disjunction atom index.
     using ElementKey = std::pair<Symbol, size_t>;
-    //! A map from disjunction atoms and their heads to conditions.
+    //! A map from heads of disjunction atoms to the unique id of the head
+    //! and the sorted condition ids.
+    //!
+    //! An empty vector of condition ids indicates a fact condition.
     using ElementMap = Util::ordered_map<ElementKey, std::pair<size_t, Util::small_vector<size_t>>>;
 
     //! Initialize a disjunction state.
-    StateDisjunction(std::pmr::monotonic_buffer_resource &mbr, BaseVec bases, VariableVec global, size_t index,
-                     bool single_pass_body)
-        : base_{global.size()}, global_{std::move(global)}, bases_{std::move(bases)}, mbr_{&mbr}, index_{index},
+    StateDisjunction(BaseVec bases, VariableVec global, size_t index, bool single_pass_body)
+        : base_{global.size()}, global_{std::move(global)}, bases_{std::move(bases)}, index_{index},
           single_pass_body_{single_pass_body} {}
 
     //! Get the global variables in the disjunction.
     [[nodiscard]] auto global() const -> VariableVec const &;
-    //! Get a buffer to store values for global variables.
-    [[nodiscard]] auto symbols() -> SymbolVec &;
-    //! Indicates that all necessary elements can be grounded in a single
-    //! pass.
+    //! Indicates that the rule body is single-pass.
+    //!
+    //! Then the disjunction atoms are matched without an update index.
     [[nodiscard]] auto single_pass_body() const -> bool;
     //! Get the update index for the disjunction.
     [[nodiscard]] auto index() const -> size_t;
@@ -101,22 +123,19 @@ class StateDisjunction : public State {
     //! Unoptimized and intended for debug printing.
     [[nodiscard]] auto indices() const -> std::vector<size_t>;
 
-    //! Enqueue disjunction element rules.
-    void enqueue(Queue &queue);
-
     //! Propagate enqueued disjunction atoms.
     void propagate(OutputStm &out, Queue &queue);
 
     //! Insert a disjunction atom.
-    auto insert_atom(Assignment &ass) -> std::pair<AtomMap::iterator, bool>;
+    auto insert_atom(EvalContext const &ctx) -> AtomMap::iterator;
 
-    //! Insert an disjunction element.
-    void insert_elem(EvalContext const &ctx, AtomMap::iterator it, UTerm const &head, auto const &get_cond);
+    //! Insert a disjunction element.
+    void insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmDisjunctionElem &elem);
 
     //! Print a non-ground representation of the disjunction.
-    void print(std::ostream &out, bool print_index);
+    void print(std::ostream &out, bool print_index) const;
 
-    //! Output all previously output disjunction atoms.
+    //! Output the disjunctions referenced by rules.
     void output(Logger &log, SymbolStore &store, OutputStm &out) override;
 
     //! Return the base of the disjunction.
@@ -127,18 +146,15 @@ class StateDisjunction : public State {
     void enqueue_(AtomMap::iterator it);
 
     //! Get the index of a disjunction atom.
-    //!
-    //! This index also captures not yet derived atoms.
     auto atom_index_(AtomMap::iterator it) -> size_t;
 
     BaseDisjunction base_;
     ElementMap elems_;
     VariableVec global_;
-    SymbolVec symbols_;
     BaseVec bases_;
     std::vector<size_t> queue_;
-    std::pmr::monotonic_buffer_resource *mbr_;
-    Symbol *atom_key_ = nullptr;
+    std::pmr::monotonic_buffer_resource mbr_;
+    AtomKeyAggr *atom_key_ = nullptr;
     size_t index_;
     bool single_pass_body_;
 };
@@ -148,7 +164,7 @@ class StmDisjunction : public Stm {
   public:
     //! Construct the statement.
     StmDisjunction(StateDisjunction &state, Ground::ULitVec body, size_t priority, ProfileNodeInternal *node)
-        : state_{&state}, body_{std::move(body)}, node_{node}, priority_{priority} {}
+        : state_{&state}, body_{std::move(body)}, priority_{priority}, node_{node} {}
 
   private:
     // Stm interface
@@ -167,18 +183,25 @@ class StmDisjunction : public Stm {
 
     StateDisjunction *state_;
     ULitVec body_;
-    ProfileNodeInternal *node_;
     size_t priority_;
+    ProfileNodeInternal *node_;
 };
 
 //! Gather disjunction elements.
 class StmDisjunctionElem : public Stm {
   public:
     //! Construct the statement.
-    StmDisjunctionElem(StateDisjunction &state, UTerm head, AtomBase &base, ULitVec body, ProfileNodeInternal *node)
-        : state_{&state}, head_{std::move(head)}, base_{&base}, body_{std::move(body)}, node_{node} {}
+    //!
+    //! The body must contain the given literal matching the disjunction
+    //! atoms. It is referenced to get the matched atom, so the body must not
+    //! be copied.
+    StmDisjunctionElem(StateDisjunction &state, UTerm head, AtomBase &base, ULitVec body, LitDisjunction const &lit,
+                       ProfileNodeInternal *node)
+        : state_{&state}, head_{std::move(head)}, base_{&base}, body_{std::move(body)}, lit_{&lit}, node_{node} {}
 
   private:
+    friend class StateDisjunction;
+
     [[nodiscard]] auto do_body() const -> ULitVec const & override;
     [[nodiscard]] auto do_important() const -> VariableSet override;
     void do_init(size_t gen) override;
@@ -193,53 +216,25 @@ class StmDisjunctionElem : public Stm {
     UTerm head_;
     AtomBase *base_;
     ULitVec body_;
+    LitDisjunction const *lit_;
     ProfileNodeInternal *node_;
 };
 
-//! A term like object used to match disjunction atoms.
-class MatchDisjunction {
-  public:
-    //! The key to match against.
-    using Key = Symbol const *;
-
-    //! Construct the matcher.
-    explicit MatchDisjunction(StateDisjunction &state) : state_{&state} { eval_.reserve(state_->global().size()); }
-
-    //! Get the variables of the matcher.
-    [[nodiscard]] auto vars() const -> VariableSet;
-
-    //! Get the signature of the matcher.
-    [[nodiscard]] auto signature(VariableSet const &bound, VariableSet const &bind) const -> VariableVec;
-
-    //! Match a span of symbols representing an atom or element with the assignment.
-    [[nodiscard]] auto match(EvalContext const &ctx, Symbol const *sym) const -> bool;
-
-    //! Evaluate w.r.t. the given assignment and return a span representing an atom or element.
-    [[nodiscard]] auto eval(EvalContext const &ctx) const -> std::optional<Symbol const *>;
-
-    //! Print a string representation of the matcher.
-    friend auto operator<<(std::ostream &out, MatchDisjunction const &m) -> std::ostream &;
-
-    //! Get the associated state.
-    [[nodiscard]] auto state() const -> StateDisjunction &;
-
-  private:
-    std::vector<Symbol> mutable eval_;
-    StateDisjunction *state_;
-};
-
-//! Literal representing a disjunction.
-class LitDisjunction : public Lit, private MatchDisjunction {
+//! Literal matching the disjunction atoms in the bodies of element statements.
+class LitDisjunction : public Lit, private MatchAggr<StateDisjunction> {
   public:
     //! Construct the disjunction literal.
-    explicit LitDisjunction(StateDisjunction &state) : MatchDisjunction{state} {}
+    explicit LitDisjunction(StateDisjunction &state) : MatchAggr{state} {}
+
+    //! Get the index of the last matched atom.
+    [[nodiscard]] auto offset() const -> size_t { return offset_; }
 
   private:
     void do_vars(VariableSet &vars, VarSelectMode mode) const override;
 
     [[nodiscard]] auto do_domain() const -> bool override;
 
-    //! Returns true if the disjunction needs only one grounding pass.
+    //! Returns true if the rule body is single-pass.
     [[nodiscard]] auto do_single_pass() const -> bool override;
 
     [[nodiscard]] auto do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type,

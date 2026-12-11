@@ -13,6 +13,7 @@
 #include <clingo/util/small_vector.hh>
 
 #include <cassert>
+#include <cstdint>
 #include <iterator>
 #include <memory_resource>
 #include <optional>
@@ -99,11 +100,19 @@ class AtomAggrElems {
     //! Dequeue the atom and mark all elements as propagated.
     void dequeue_();
 
+    //! Get a flag that derived classes can use.
+    //!
+    //! It is stored in a spare bit to keep atoms compact.
+    [[nodiscard]] auto extra_() const -> bool { return extra_bit_ != 0; }
+    //! Set the flag that derived classes can use.
+    void set_extra_() { extra_bit_ = 1; }
+
   private:
     std::vector<size_t> elems_;
-    size_t propagated_ = 0;
     size_t uid_ = invalid_offset;
-    bool enqueued_ = false;
+    uint64_t propagated_ : 62 = 0;
+    uint64_t enqueued_ : 1 = 0;
+    uint64_t extra_bit_ : 1 = 0;
 };
 
 //! Add a condition id to the sorted and unique ids of a tuple.
@@ -257,7 +266,8 @@ void output_aggr(AtomMap const &atoms, ElementMap const &tuples, size_t num_glob
 //! A term like object used to match body and head aggregate atoms.
 //!
 //! The atoms are identified by the values of the global variables followed
-//! by the values of the guards.
+//! by the values of the guards. States without guards, like disjunctions,
+//! identify their atoms by the values of the global variables only.
 template <class State> class MatchAggr {
   public:
     //! The key to match against.
@@ -265,7 +275,11 @@ template <class State> class MatchAggr {
 
     //! Construct the matcher.
     explicit MatchAggr(State &state) : state_{&state} {
-        eval_.reserve(state_->global().size() + state_->guards().size());
+        auto n = state_->global().size();
+        if constexpr (has_guards) {
+            n += state_->guards().size();
+        }
+        eval_.reserve(n);
     }
 
     //! Get the variables of the matcher.
@@ -299,11 +313,13 @@ template <class State> class MatchAggr {
             // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
             eval_.emplace_back(ctx.ass()[var].value());
         }
-        for (auto const &guard : state_->guards()) {
-            if (auto sym = guard.second->eval(ctx); sym) {
-                eval_.emplace_back(*sym);
-            } else {
-                return std::nullopt;
+        if constexpr (has_guards) {
+            for (auto const &guard : state_->guards()) {
+                if (auto sym = guard.second->eval(ctx); sym) {
+                    eval_.emplace_back(*sym);
+                } else {
+                    return std::nullopt;
+                }
             }
         }
         return eval_.data();
@@ -319,6 +335,8 @@ template <class State> class MatchAggr {
     [[nodiscard]] auto state() const -> State & { return *state_; }
 
   private:
+    static constexpr bool has_guards = requires(State const &state) { state.guards(); };
+
     std::vector<Symbol> mutable eval_;
     State *state_;
 };

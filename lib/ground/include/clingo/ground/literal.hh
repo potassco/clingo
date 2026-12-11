@@ -440,6 +440,17 @@ inline void merge_bases(BaseVec &bases) {
     }
 }
 
+//! Get the base of the given head atom from merged bases.
+auto find_base(BaseVec const &bases, Symbol sym) -> AtomBase &;
+
+//! Enqueue the indices of all bases that have updates.
+void propagate_bases(BaseVec const &bases, Queue &queue);
+
+//! Get the sorted and unique indices of all bases.
+//!
+//! Unoptimized and intended for debug printing.
+auto base_indices(BaseVec const &bases) -> std::vector<size_t>;
+
 //! An aggregate literal without conditions.
 class LitSimpleAggr : public Lit {
   public:

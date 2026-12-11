@@ -103,8 +103,7 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitDisjunction const &lit, Ground:
     // initialize state
     // NOTE: elements with the same signature have to update all their indices
     Ground::merge_bases(bases);
-    auto &state =
-        ctx.state<Ground::StateDisjunction>(ctx.mbr(), std::move(bases), vars_global.release(), index, sp_body);
+    auto &state = ctx.state<Ground::StateDisjunction>(std::move(bases), vars_global.release(), index, sp_body);
 
     Ground::ProfileNodeInternal *sub_node = nullptr;
     auto get_node = [&] {
@@ -117,9 +116,11 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitDisjunction const &lit, Ground:
     // add accumulation rules for tuples
     auto add_elem = [&](auto &state) {
         for (auto &[head, base, cond] : elems) {
-            cond.emplace_back(std::make_unique<Ground::LitDisjunction>(state));
+            auto lit = std::make_unique<Ground::LitDisjunction>(state);
+            auto const &ref = *lit;
+            cond.emplace_back(std::move(lit));
             ctx.gcomp().add(std::make_unique<Ground::StmDisjunctionElem>(state, std::move(head), *base, std::move(cond),
-                                                                         get_node()));
+                                                                         ref, get_node()));
         }
     };
 

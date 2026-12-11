@@ -161,7 +161,7 @@ auto AtomAggrElems::elems() const -> std::span<size_t const> {
 }
 
 auto AtomAggrElems::todo() const -> std::span<size_t const> {
-    return std::span{elems_}.subspan(propagated_);
+    return std::span{elems_}.subspan(static_cast<size_t>(propagated_));
 }
 
 auto AtomAggrElems::uid() const -> std::optional<size_t> {
@@ -174,17 +174,17 @@ void AtomAggrElems::uid(size_t uid) {
 }
 
 auto AtomAggrElems::enqueue_(bool pending) -> bool {
-    if (!enqueued_ && pending) {
-        enqueued_ = true;
+    if (enqueued_ == 0 && pending) {
+        enqueued_ = 1;
         return true;
     }
     return false;
 }
 
 void AtomAggrElems::dequeue_() {
-    assert(enqueued_);
+    assert(enqueued_ != 0);
     propagated_ = elems_.size();
-    enqueued_ = false;
+    enqueued_ = 0;
 }
 
 // definition of AtomKeyAggr and ElementKeyAggr

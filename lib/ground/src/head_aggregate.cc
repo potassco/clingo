@@ -114,13 +114,7 @@ auto StateHdAggr::index() const -> size_t {
 }
 
 auto StateHdAggr::indices() const -> std::vector<size_t> {
-    std::vector<size_t> res;
-    for (auto const &[sig, base, indices] : bases_) {
-        res.insert(res.end(), indices.begin(), indices.end());
-    }
-    std::ranges::sort(res);
-    res.erase(std::ranges::unique(res).begin(), res.end());
-    return res;
+    return base_indices(bases_);
 }
 
 auto StateHdAggr::base() -> BaseHdAggr & {
@@ -136,8 +130,10 @@ void StateHdAggr::propagate(OutputStm &out, Queue &queue) {
             auto add_heads = [&](size_t elem_idx) {
                 for (auto &[sym, head, cond] : tuples_.nth(elem_idx).value()) {
                     if (sym.signature() && head == 0) {
-                        head =
-                            head_base_(sym).add(sym, StateAtom::derived, [&out] { return out.uid(); }).first.value().id;
+                        head = find_base(bases_, sym)
+                                   .add(sym, StateAtom::derived, [&out] { return out.uid(); })
+                                   .first.value()
+                                   .id;
                     }
                 }
             };
@@ -148,14 +144,7 @@ void StateHdAggr::propagate(OutputStm &out, Queue &queue) {
         atom.dequeue();
     }
     queue_.clear();
-    // propagate modified bases
-    for (auto const &[sig, base, indices] : bases_) {
-        if (!indices.empty() && base->has_update()) {
-            for (auto const &index : indices) {
-                queue.propagate(index);
-            }
-        }
-    }
+    propagate_bases(bases_, queue);
 }
 
 auto StateHdAggr::satisfiable_(AtomMap::const_iterator it) const -> bool {
@@ -174,18 +163,8 @@ auto StateHdAggr::satisfiable_(AtomMap::const_iterator it) const -> bool {
     return bound.propagate(guards_, it->first + global_.size()).first;
 }
 
-auto StateHdAggr::head_base_(Symbol sym) -> AtomBase & {
-    auto sig = sym.signature();
-    assert(sig.has_value());
-    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-    auto it = std::ranges::lower_bound(bases_, *sig, std::less<>{},
-                                       [](auto const &a) -> decltype(auto) { return std::get<0>(a); });
-    assert(it != bases_.end());
-    return *std::get<1>(*it);
-}
-
 auto StateHdAggr::head_is_fact_(Symbol sym) -> bool {
-    return sym.signature() && head_base_(sym).is_fact(sym);
+    return sym.signature() && find_base(bases_, sym).is_fact(sym);
 }
 
 void StateHdAggr::enqueue_(AtomMap::iterator it) {
@@ -391,8 +370,8 @@ auto LitHdAggr::do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType
 
 auto LitHdAggr::do_score([[maybe_unused]] std::vector<bool> const &bound, [[maybe_unused]] double estimate) const
     -> double {
-    // Note: at the time of score computation the aggregate is still empty.
-    // Scoring low should be fine here.
+    // Note: the literal binds the global variables and the aggregate atoms
+    // are the domain of the element, so it is matched first.
     return 0;
 }
 
