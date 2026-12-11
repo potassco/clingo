@@ -199,9 +199,9 @@ void build_hd_lit(BuildContext &ctx, Input::HdLitAggregate const &lit, Ground::P
                 continue;
             }
             if (is_plain(elem)) {
-                if (auto head = ctx.simple_lit(elem.lit())) {
-                    plain.emplace_back(*std::move(head));
-                }
+                auto head = ctx.simple_lit(elem.lit());
+                assert(head.has_value());
+                plain.emplace_back(*std::move(head));
             } else {
                 ++n;
             }

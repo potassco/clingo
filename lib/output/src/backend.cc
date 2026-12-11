@@ -1625,19 +1625,18 @@ class OutputBackend : public OutputStm, OutputTheory {
             rule_.add(bld_, {}, body_.literals(), false);
             return;
         }
-        // NOTE: a fact satisfies a disjunctive head and is irrelevant in a
-        // choice head
+        // NOTE: a fact satisfies a disjunctive head; choice rules never have
+        // facts in their heads
         head_.clear();
         for (auto const &[atom, uid] : head) {
-            if (auto lit = uid_to_lit(uid); lit != fact_) {
-                head_.emplace_back(lit);
-            } else if (!choice) {
+            auto lit = uid_to_lit(uid);
+            if (lit == fact_) {
+                assert(!choice);
                 return;
             }
+            head_.emplace_back(lit);
         }
-        if (!head_.empty()) {
-            rule_.add(bld_, head_, body_.literals(), body_.dependencies(), choice);
-        }
+        rule_.add(bld_, head_, body_.literals(), body_.dependencies(), choice);
     }
 
     void do_show_atom(Symbol atom, size_t uid) override { bld_.backend().show_atom(atom, uid_to_atom(uid)); }

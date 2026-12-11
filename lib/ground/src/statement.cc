@@ -582,10 +582,13 @@ void StmChoiceRule::do_init(size_t gen) {
 }
 
 auto StmChoiceRule::do_report(EvalContext const &ctx) -> bool {
-    // drop heads that are facts or cannot be evaluated
+    // drop heads that are facts
+    // NOTE: the heads of plain elements can always be evaluated
     out_.clear();
     for (auto &head : heads_) {
-        if (auto atom = head.term->eval(ctx); atom && !head.base->is_fact(*atom) && !contains_head(out_, *atom)) {
+        auto atom = head.term->eval(ctx);
+        assert(atom.has_value());
+        if (!head.base->is_fact(*atom) && !contains_head(out_, *atom)) {
             head.atom = *atom;
             out_.emplace_back(*atom, 0);
         } else {
