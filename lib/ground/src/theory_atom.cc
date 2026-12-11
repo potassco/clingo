@@ -1,4 +1,3 @@
-#include <clingo/ground/aggregate.hh>
 #include <clingo/ground/theory_atom.hh>
 
 #include <limits>
@@ -26,51 +25,7 @@ void AtomTheory::uid(size_t uid) {
 
 // definition of StateTheory
 
-StateTheory::ElementKey::ElementKey([[maybe_unused]] priv_tag tag, EvalContext const &ctx, OutputTheory &out,
-                                    size_t atom_idx, UTheoryTermVec const &terms)
-    : n_{terms.size()}, atom_idx_{atom_idx} {
-    // NOLINTBEGIN
-    auto *it = syms_;
-    for (auto const &term : terms) {
-        *it++ = term->output(ctx, out);
-    }
-    // NOLINTEND
-}
-
-void StateTheory::ElementKey::construct(std::pmr::monotonic_buffer_resource &mbr, EvalContext const &ctx,
-                                        OutputTheory &out, size_t atom_idx, UTheoryTermVec const &terms,
-                                        ElementKey *&target) {
-    auto n = sizeof(ElementKey) + (terms.size() * sizeof(Symbol));
-    if (target == nullptr) {
-        target = static_cast<ElementKey *>(mbr.allocate(n, alignof(ElementKey)));
-    } else {
-        std::destroy_at(target);
-    }
-    std::construct_at(target, priv_tag{}, ctx, out, atom_idx, terms);
-}
-
-auto StateTheory::ElementKey::size() const -> size_t {
-    return n_;
-}
-
-auto StateTheory::ElementKey::span() const -> std::span<size_t const> {
-    // NOLINTBEGIN
-    return {syms_, size()};
-    // NOLINTEND
-}
-
-auto StateTheory::ElementKey::hash() const -> size_t {
-    // NOLINTBEGIN
-    return Util::value_hash_combine(atom_idx_, size(), span());
-    // NOLINTEND
-}
-
-auto operator==(StateTheory::ElementKey const &a, StateTheory::ElementKey const &b) -> bool {
-    return a.atom_idx_ == b.atom_idx_ && a.size() == b.size() &&
-           std::equal(a.span().begin(), a.span().end(), b.span().begin());
-}
-
-void StateTheory::print(std::ostream &out) {
+void StateTheory::print(std::ostream &out, [[maybe_unused]] bool print_index) const {
     out << "&" << *name_ << "(" << Util::p_range(global_, [](std::ostream &out, auto var) { out << "X_" << var; })
         << ")";
     if (guard_) {
@@ -98,28 +53,23 @@ void StateTheory::elems(UStmVec elems) {
     elems_ = std::move(elems);
 }
 
-auto StateTheory::insert_atom(Symbol name, std::optional<size_t> rhs, Assignment &ass)
-    -> std::pair<AtomMap::iterator, bool> {
-    // NOTE: symbols are trivially destructible, so the key can be overwritten
-    if (atom_key_ == nullptr) {
-        atom_key_ = static_cast<Symbol *>(mbr_.allocate(global_.size() * sizeof(Symbol), alignof(Symbol)));
-    }
-    auto *it = atom_key_;
-    for (auto const &var : global_) {
-        // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-        std::construct_at(it, ass[var].value());
-        it = std::next(it);
-    }
-    auto res = base_.add(atom_key_, name, rhs);
-    if (res.second) {
+auto StateTheory::insert_atom(EvalContext const &ctx, Symbol name, std::optional<size_t> rhs) -> AtomMap::iterator {
+    [[maybe_unused]] auto res = AtomKeyAggr::construct(mbr_, ctx, global_, {}, atom_key_);
+    assert(res);
+    auto [it, ins] = base_.add(atom_key_->syms(), name, rhs);
+    if (ins) {
         atom_key_ = nullptr;
     }
-    return res;
+    return it;
 }
 
 void StateTheory::insert_elem(EvalContext const &ctx, size_t atom_idx, UTheoryTermVec const &tuple,
                               ElementKey *&elem_key, std::span<ULit const> cond) {
-    ElementKey::construct(mbr_, ctx, ctx.out().theory(), atom_idx, tuple, elem_key);
+    ElementKey::construct(mbr_, atom_idx, tuple.size(), elem_key, [&](std::span<size_t> vals) {
+        std::ranges::transform(tuple, vals.begin(),
+                               [&](auto const &term) { return term->output(ctx, ctx.out().theory()); });
+        return true;
+    });
     auto [jt, jns] = tuples_.try_emplace(elem_key);
     if (jns) {
         elem_key = nullptr;
@@ -167,105 +117,6 @@ void StateTheory::output(Logger &log, SymbolStore &store, OutputStm &out) {
 }
 
 // definition of MatchTheory
-
-auto MatchTheory::vars() const -> VariableSet {
-    return VariableSet{state_->global().begin(), state_->global().end()};
-}
-
-auto MatchTheory::signature(VariableSet const &bound, [[maybe_unused]] VariableSet const &bind) const -> VariableVec {
-    static_cast<void>(this);
-    return {bound.begin(), bound.end()};
-}
-
-auto MatchTheory::match(EvalContext const &ctx, Symbol const *sym) const -> bool {
-    for (auto var : state_->global()) {
-        if (auto &opt = ctx.ass()[var]; opt) {
-            if (*opt != *sym) {
-                return false;
-            }
-        } else {
-            ctx.ass()[var] = *sym;
-        }
-        sym = std::next(sym);
-    }
-    return true;
-}
-
-auto MatchTheory::eval(EvalContext const &ctx) const -> std::optional<Symbol const *> {
-    eval_.clear();
-    for (auto var : state_->global()) {
-        // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-        eval_.emplace_back(*ctx.ass()[var]);
-    }
-    return eval_.data();
-}
-
-auto operator<<(std::ostream &out, MatchTheory const &m) -> std::ostream & {
-    m.state_->print(out);
-    return out;
-}
-
-auto MatchTheory::state() const -> StateTheory & {
-    return *state_;
-}
-
-// definition of LitMatchTheory
-
-void LitMatchTheory::do_vars(VariableSet &vars, VarSelectMode mode) const {
-    if (mode != VarSelectMode::depend) {
-        vars.insert(state().global().begin(), state().global().end());
-    }
-}
-
-auto LitMatchTheory::do_domain() const -> bool {
-    // this is an auxiliary literal for binding variables
-    return true;
-}
-
-auto LitMatchTheory::do_single_pass() const -> bool {
-    return true;
-}
-
-auto LitMatchTheory::do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type,
-                                std::vector<bool> const &bound) -> std::pair<UMatcher, std::optional<size_t>> {
-    offset_ = invalid_offset;
-    auto &match = static_cast<MatchTheory &>(*this);
-    auto index = std::optional<size_t>{};
-    return {make_atom_matcher(mbr, bound, state().base(), match, type, offset_), index};
-}
-
-auto LitMatchTheory::do_score([[maybe_unused]] std::vector<bool> const &bound, [[maybe_unused]] double estimate) const
-    -> double {
-    // Note: at the time of score computation the aggregate is still empty.
-    // Scoring low should be fine here.
-    return 0;
-}
-
-auto LitMatchTheory::do_domain_size([[maybe_unused]] EstimateSelector sel) const -> std::optional<double> {
-    return std::nullopt;
-}
-
-void LitMatchTheory::do_print(std::ostream &out) const {
-    state().print(out);
-}
-
-auto LitMatchTheory::do_output([[maybe_unused]] EvalContext const &ctx, [[maybe_unused]] OutputLit &out) const -> bool {
-    return false;
-}
-
-auto LitMatchTheory::do_copy() const -> ULit {
-    return std::make_unique<LitMatchTheory>(state());
-}
-
-auto LitMatchTheory::do_hash() const -> size_t {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-    return Util::value_hash(reinterpret_cast<uintptr_t>(&state()));
-}
-
-auto LitMatchTheory::do_equal_to(Lit const &other) const -> bool {
-    auto const *x = dynamic_cast<LitMatchTheory const *>(&other);
-    return x != nullptr && &state() == &x->state();
-}
 
 // definition of StmTheoryElement
 
@@ -341,7 +192,7 @@ auto LitBdTheory::do_domain_size([[maybe_unused]] EstimateSelector sel) const ->
 
 void LitBdTheory::do_print(std::ostream &out) const {
     out << sign_;
-    state_->print(out);
+    state_->print(out, true);
 }
 
 auto LitBdTheory::do_output(EvalContext const &ctx, OutputLit &out) const -> bool {
@@ -349,8 +200,7 @@ auto LitBdTheory::do_output(EvalContext const &ctx, OutputLit &out) const -> boo
     if (auto const &guard = state_->guard()) {
         rhs.emplace(guard->second->output(ctx, ctx.out().theory()));
     }
-    auto res = state_->insert_atom(name_, rhs, ctx.ass());
-    auto &atm = res.first.value();
+    auto &atm = state_->insert_atom(ctx, name_, rhs).value();
     atm.uid(out.delayed(sign_, atm.uid()));
     return true;
 }
@@ -390,8 +240,7 @@ auto StmHdTheory::do_report(EvalContext const &ctx) -> bool {
         if (auto const &guard = state_->guard()) {
             rhs.emplace(guard->second->output(ctx, ctx.out().theory()));
         }
-        auto res = state_->insert_atom(*name, rhs, ctx.ass());
-        auto &atm = res.first.value();
+        auto &atm = state_->insert_atom(ctx, *name, rhs).value();
         atm.uid(ctx.out().theory_rule(atm.uid()));
     }
     return true;
@@ -402,7 +251,7 @@ auto StmHdTheory::do_priority() const -> size_t {
 }
 
 void StmHdTheory::do_print_head(std::ostream &out) const {
-    state_->print(out);
+    state_->print(out, true);
 }
 
 void StmHdTheory::do_print(std::ostream &out) const {

@@ -158,7 +158,7 @@ auto StateBdAggr::insert_atom(Symbol const *tuple) -> AtomMap::iterator {
 }
 
 void StateBdAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmBdAggrElem &elem) {
-    if (ElementKeyAggr::construct(mbr_, ctx, fun_, atom_index_(it), elem.tuple_, elem.logged_, elem.elem_key_)) {
+    if (construct_elem_key(mbr_, ctx, fun_, atom_index_(it), elem.tuple_, elem.logged_, false, elem.elem_key_)) {
         auto [jt, jns] = tuples_.try_emplace(elem.elem_key_);
         if (jns) {
             elem.elem_key_ = nullptr;
@@ -400,7 +400,7 @@ auto StateBdAggrStrat::add_elem(EvalContext const &ctx, ElemBdAggrStrat &elem) -
     if (elem_key_ == nullptr) {
         elem_key_size_ = elem.tuple_.size();
     }
-    if (!ElementKeyAggr::construct(elem_mbr_, ctx, fun_, 0, elem.tuple_, elem.logged_, elem_key_)) {
+    if (!construct_elem_key(elem_mbr_, ctx, fun_, 0, elem.tuple_, elem.logged_, false, elem_key_)) {
         return true;
     }
     auto [it, ins] = elems_.try_emplace(elem_key_);

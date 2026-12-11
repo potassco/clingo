@@ -187,7 +187,7 @@ void AtomAggrElems::dequeue_() {
     enqueued_ = 0;
 }
 
-// definition of AtomKeyAggr and ElementKeyAggr
+// definition of AtomKeyAggr
 
 // NOLINTBEGIN
 
@@ -238,56 +238,32 @@ auto AtomKeyAggr::syms() const -> Symbol const * {
     return syms_;
 }
 
-ElementKeyAggr::ElementKeyAggr([[maybe_unused]] priv_tag tag, EvalContext const &ctx, AggregateFunction fun,
-                               size_t atom_idx, UTermVec const &tuple, bool &logged, bool &res)
-    : n_{tuple.size()}, atom_idx_{atom_idx} {
+// NOLINTEND
+
+auto construct_elem_key(std::pmr::monotonic_buffer_resource &mbr, EvalContext const &ctx, AggregateFunction fun,
+                        size_t atom_idx, UTermVec const &tuple, bool &logged, bool keep_neutral,
+                        ElementKeyAggr *&target) -> bool {
     // NOTE: the rewrite drops elements with empty tuples and count
     // aggregates have a weight
     assert(fun != AggregateFunction::count && !tuple.empty());
-    auto *it = syms_;
-    auto jt = tuple.begin();
-    if (auto val = eval_weight(ctx, fun, **jt, logged, false); val) {
-        *it = *val;
-    } else {
-        return;
-    }
-    // evaluate the remaining terms
-    for (++jt, ++it; jt != tuple.end(); ++jt, ++it) {
-        if (auto val = (*jt)->eval(ctx); val) {
+    return ElementKeyAggr::construct(mbr, atom_idx, tuple.size(), target, [&](std::span<Symbol> vals) {
+        auto it = vals.begin();
+        auto jt = tuple.begin();
+        if (auto val = eval_weight(ctx, fun, **jt, logged, keep_neutral); val) {
             *it = *val;
         } else {
-            return;
+            return false;
         }
-    }
-    res = true;
+        for (++jt, ++it; jt != tuple.end(); ++jt, ++it) {
+            if (auto val = (*jt)->eval(ctx); val) {
+                *it = *val;
+            } else {
+                return false;
+            }
+        }
+        return true;
+    });
 }
-
-auto ElementKeyAggr::construct(std::pmr::monotonic_buffer_resource &mbr, EvalContext const &ctx, AggregateFunction fun,
-                               size_t atom_idx, UTermVec const &tuple, bool &logged, ElementKeyAggr *&target) -> bool {
-    auto n = sizeof(ElementKeyAggr) + tuple.size() * sizeof(Symbol);
-    if (target == nullptr) {
-        target = static_cast<ElementKeyAggr *>(mbr.allocate(n, alignof(ElementKeyAggr)));
-    } else {
-        std::destroy_at(target);
-    }
-    bool res = false;
-    std::construct_at(target, priv_tag{}, ctx, fun, atom_idx, tuple, logged, res);
-    return res;
-}
-
-auto ElementKeyAggr::span() const -> SymbolSpan {
-    return SymbolSpan{syms_, n_};
-}
-
-auto ElementKeyAggr::hash() const -> size_t {
-    return Util::value_hash_combine(n_, atom_idx_, span());
-}
-
-auto operator==(ElementKeyAggr const &a, ElementKeyAggr const &b) -> bool {
-    return a.atom_idx_ == b.atom_idx_ && a.n_ == b.n_ && std::equal(a.span().begin(), a.span().end(), b.span().begin());
-}
-
-// NOLINTEND
 
 void print_aggr(std::ostream &out, AggregateFunction fun, VariableVec const &global, GuardVec const &guards,
                 size_t index) {

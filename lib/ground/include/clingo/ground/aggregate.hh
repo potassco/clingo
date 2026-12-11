@@ -10,11 +10,14 @@
 #include <clingo/core/symbol.hh>
 
 #include <clingo/util/compiler.hh>
+#include <clingo/util/hash.hh>
 #include <clingo/util/small_vector.hh>
 
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
 #include <iterator>
+#include <memory>
 #include <memory_resource>
 #include <optional>
 #include <ostream>
@@ -30,8 +33,8 @@ namespace CppClingo::Ground {
 //! Parts shared by the aggregate grounders. The atoms of body and head
 //! aggregates are identified by an AtomKeyAggr holding the values of their
 //! global variables and guards, and MatchAggr matches them in helper
-//! literals. An ElementKeyAggr identifies a tuple of an atom, so that the
-//! tuples of all atoms can be stored in one map. Each tuple collects the ids
+//! literals. A TupleKey identifies a tuple of an atom, so that the tuples
+//! of all atoms can be stored in one map; theory atoms use it, too. Each tuple collects the ids
 //! of its conditions (add_cond and update_conds), and BoundAggr bounds the
 //! value an atom can take given its tuples.
 //! @{
@@ -192,45 +195,80 @@ class AtomKeyAggr {
     // NOLINTEND
 };
 
-//! Key for aggregate elements storing their tuple and their aggregate index.
+//! Key for the elements of aggregate-like atoms storing their tuple and the
+//! index of their atom.
 //!
-//! The atom index is used to store all elements in one big hash table.
-class ElementKeyAggr {
+//! The atom index is used to store the elements of all atoms in one map. A
+//! key can be marked as a fact after it has been inserted; the mark is
+//! ignored by hashing and comparison.
+template <class T> class TupleKey {
   private:
     struct priv_tag {};
 
   public:
-    //! Construct the element.
-    ElementKeyAggr(priv_tag tag, EvalContext const &ctx, AggregateFunction fun, size_t atom_idx, UTermVec const &tuple,
-                   bool &logged, bool &res);
+    //! Construct the key with an uninitialized tuple.
+    TupleKey([[maybe_unused]] priv_tag tag, size_t atom_idx, size_t n) : n_{n << 1}, atom_idx_{atom_idx} {}
     //! Prevent copying and moving.
-    ElementKeyAggr(ElementKeyAggr const &other) = delete;
-    //! Construct an element key evaluating the given tuple.
+    TupleKey(TupleKey const &other) = delete;
+
+    //! Construct a key for a tuple of the given size.
     //!
     //! The key is constructed in the given target, which is allocated if it
-    //! is null. Returns false if the tuple cannot be evaluated or its weight
-    //! is irrelevant for the aggregate function.
-    [[nodiscard]] static auto construct(std::pmr::monotonic_buffer_resource &mbr, EvalContext const &ctx,
-                                        AggregateFunction fun, size_t atom_idx, UTermVec const &tuple, bool &logged,
-                                        ElementKeyAggr *&target) -> bool;
+    //! is null; a reused target must have room for n values. The tuple is
+    //! filled by calling fill with a span of n values, and the result of
+    //! fill is returned.
+    template <class F>
+    static auto construct(std::pmr::monotonic_buffer_resource &mbr, size_t atom_idx, size_t n, TupleKey *&target,
+                          F &&fill) -> bool {
+        if (target == nullptr) {
+            target = static_cast<TupleKey *>(mbr.allocate(sizeof(TupleKey) + (n * sizeof(T)), alignof(TupleKey)));
+        } else {
+            std::destroy_at(target);
+        }
+        std::construct_at(target, priv_tag{}, atom_idx, n);
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-array-to-pointer-decay)
+        return std::forward<F>(fill)(std::span<T>{target->vals_, n});
+    }
 
+    //! Mark the tuple as a fact.
+    void mark_fact() const { n_ |= 1; }
+    //! Check whether the tuple is marked as a fact.
+    [[nodiscard]] auto fact() const -> bool { return (n_ & 1) != 0; }
+    //! Get the size of the tuple.
+    [[nodiscard]] auto size() const -> size_t { return n_ >> 1; }
     //! Get the tuple.
-    [[nodiscard]] auto span() const -> SymbolSpan;
+    [[nodiscard]] auto span() const -> std::span<T const> {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-array-to-pointer-decay)
+        return {vals_, size()};
+    }
     //! Compute a hash for the key.
-    [[nodiscard]] auto hash() const -> size_t;
-    //! Compare to element keys.
-    friend auto operator==(ElementKeyAggr const &a, ElementKeyAggr const &b) -> bool;
+    [[nodiscard]] auto hash() const -> size_t { return Util::value_hash_combine(atom_idx_, size(), span()); }
+    //! Compare two keys.
+    friend auto operator==(TupleKey const &a, TupleKey const &b) -> bool {
+        return a.atom_idx_ == b.atom_idx_ && std::ranges::equal(a.span(), b.span());
+    }
 
   private:
-    // Note that these two could be combined to save a little bit of memory.
-    size_t n_;
+    mutable size_t n_;
     size_t atom_idx_;
     // NOLINTBEGIN
     CLINGO_IGNORE_ZERO_SIZED_ARRAY_B
-    Symbol syms_[0];
+    T vals_[0];
     CLINGO_IGNORE_ZERO_SIZED_ARRAY_E
     // NOLINTEND
 };
+
+//! Key for the elements of body and head aggregates.
+using ElementKeyAggr = TupleKey<Symbol>;
+
+//! Construct an element key evaluating the given tuple.
+//!
+//! The key is constructed in the given target, which is allocated if it is
+//! null. Returns false if the tuple cannot be evaluated or, unless
+//! keep_neutral is set, its weight is neutral for the aggregate function.
+[[nodiscard]] auto construct_elem_key(std::pmr::monotonic_buffer_resource &mbr, EvalContext const &ctx,
+                                      AggregateFunction fun, size_t atom_idx, UTermVec const &tuple, bool &logged,
+                                      bool keep_neutral, ElementKeyAggr *&target) -> bool;
 
 //! Get the guard values of an aggregate atom for output.
 //!
@@ -339,6 +377,83 @@ template <class State> class MatchAggr {
 
     std::vector<Symbol> mutable eval_;
     State *state_;
+};
+
+//! Literal binding the global variables of an element to those of an atom.
+//!
+//! It is the last literal of the body of an element statement and provides
+//! the index of the matched atom. The state must provide the recursive index
+//! of its atoms and whether the bodies of its elements are single pass.
+template <class State> class LitMatchAggr : public Lit, private MatchAggr<State> {
+  public:
+    //! Construct the literal.
+    explicit LitMatchAggr(State &state) : MatchAggr<State>{state} {}
+
+    //! Get the index of the last matched atom.
+    [[nodiscard]] auto offset() const -> size_t { return offset_; }
+
+  private:
+    using MatchAggr<State>::state;
+
+    void do_vars(VariableSet &vars, VarSelectMode mode) const override {
+        if (mode != VarSelectMode::depend) {
+            vars.insert(state().global().begin(), state().global().end());
+        }
+    }
+
+    [[nodiscard]] auto do_domain() const -> bool override {
+        // this is an auxiliary literal for binding variables
+        return true;
+    }
+
+    [[nodiscard]] auto do_single_pass() const -> bool override { return state().single_pass_body(); }
+
+    [[nodiscard]] auto do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type,
+                                  std::vector<bool> const &bound)
+        -> std::pair<UMatcher, std::optional<size_t>> override {
+        offset_ = invalid_offset;
+        auto &match = static_cast<MatchAggr<State> &>(*this);
+        auto index = std::optional<size_t>{};
+        if (state().index() != stratified_index && type == MatcherType::new_atoms) {
+            index = state().index();
+        }
+        return {make_atom_matcher(mbr, bound, state().base(), match, type, offset_), index};
+    }
+
+    [[nodiscard]] auto do_score([[maybe_unused]] std::vector<bool> const &bound, [[maybe_unused]] double estimate) const
+        -> double override {
+        // NOTE: the literal binds the global variables and the atoms are the
+        // domain of the element, so it is matched first
+        return 0;
+    }
+
+    [[nodiscard]] auto do_domain_size([[maybe_unused]] EstimateSelector sel) const -> std::optional<double> override {
+        return std::nullopt;
+    }
+
+    void do_print(std::ostream &out) const override { state().print(out, true); }
+
+    auto do_output([[maybe_unused]] EvalContext const &ctx, [[maybe_unused]] OutputLit &out) const -> bool override {
+        return false;
+    }
+
+    [[nodiscard]] auto do_copy() const -> ULit override {
+        // NOTE: element statements reference their literal to get the matched
+        // atom, so copies must not end up in their bodies
+        return std::make_unique<LitMatchAggr>(state());
+    }
+
+    [[nodiscard]] auto do_hash() const -> size_t override {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        return Util::value_hash(reinterpret_cast<uintptr_t>(&state()));
+    }
+
+    [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override {
+        auto const *x = dynamic_cast<LitMatchAggr const *>(&other);
+        return x != nullptr && &state() == &x->state();
+    }
+
+    size_t offset_ = invalid_offset;
 };
 
 //! @}

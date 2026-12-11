@@ -28,75 +28,6 @@ auto AtomHdAggr::updated() const -> std::span<size_t const> {
 
 // definition of StateHdAggr
 
-// NOLINTBEGIN
-
-StateHdAggr::ElementKey::ElementKey([[maybe_unused]] priv_tag tag, EvalContext const &ctx, AggregateFunction fun,
-                                    size_t atom_idx, UTermVec const &tuple, bool &logged, bool &res)
-    : n_{tuple.size() << 1}, atom_idx_{atom_idx} {
-    // NOTE: the rewrite drops elements with empty tuples and count
-    // aggregates have a weight
-    assert(fun != AggregateFunction::count && !tuple.empty());
-    auto *it = syms_;
-    auto jt = tuple.begin();
-    // NOTE: unlike in body aggregates, elements with neutral weights are kept
-    // because their heads can still be chosen
-    if (auto val = eval_weight(ctx, fun, **jt, logged, true); val) {
-        *it = *val;
-    } else {
-        return;
-    }
-    // evaluate the remaining terms
-    for (++jt, ++it; jt != tuple.end(); ++jt, ++it) {
-        if (auto val = (*jt)->eval(ctx); val) {
-            *it = *val;
-        } else {
-            return;
-        }
-    }
-    res = true;
-}
-
-auto StateHdAggr::ElementKey::construct(std::pmr::monotonic_buffer_resource &mbr, EvalContext const &ctx,
-                                        AggregateFunction fun, size_t atom_idx, UTermVec const &tuple, bool &logged,
-                                        ElementKey *&target) -> bool {
-    if (target == nullptr) {
-        auto n = sizeof(ElementKey) + tuple.size() * sizeof(Symbol);
-        target = static_cast<ElementKey *>(mbr.allocate(n, alignof(ElementKey)));
-    } else {
-        std::destroy_at(target);
-    }
-    bool res = false;
-    std::construct_at(target, priv_tag{}, ctx, fun, atom_idx, tuple, logged, res);
-    return res;
-}
-
-void StateHdAggr::ElementKey::mark_fact() const {
-    n_ |= 1;
-}
-
-auto StateHdAggr::ElementKey::fact() const -> bool {
-    return n_ & 1;
-}
-
-auto StateHdAggr::ElementKey::size() const -> size_t {
-    return n_ >> 1;
-}
-
-auto StateHdAggr::ElementKey::span() const -> SymbolSpan {
-    return SymbolSpan{syms_, size()};
-}
-
-auto StateHdAggr::ElementKey::hash() const -> size_t {
-    return Util::value_hash_combine(size(), atom_idx_, span());
-}
-
-auto operator==(StateHdAggr::ElementKey const &a, StateHdAggr::ElementKey const &b) -> bool {
-    return a.atom_idx_ == b.atom_idx_ && a.size() == b.size() &&
-           std::equal(a.span().begin(), a.span().end(), b.span().begin());
-}
-
-// NOLINTEND
-
 auto StateHdAggr::global() const -> VariableVec const & {
     return global_;
 }
@@ -193,7 +124,7 @@ void StateHdAggr::insert_elem(EvalContext const &ctx, AtomMap::iterator it, StmH
             return;
         }
     }
-    if (!ElementKey::construct(mbr_, ctx, fun_, atom_index_(it), elem.tuple_, elem.logged_, elem.elem_key_)) {
+    if (!construct_elem_key(mbr_, ctx, fun_, atom_index_(it), elem.tuple_, elem.logged_, true, elem.elem_key_)) {
         return;
     }
     auto [jt, jns] = tuples_.try_emplace(elem.elem_key_);
@@ -338,69 +269,6 @@ void StmHdAggrElem::do_print(std::ostream &out) const {
         out << "[" << Util::p_range(indices, ",") << "]";
     }
     out << " <- " << Util::p_range(body_, ", ", [](std::ostream &out, auto const &lit) { out << *lit; }) << ".";
-}
-
-// definition of LitHdAggr
-
-void LitHdAggr::do_vars(VariableSet &vars, VarSelectMode mode) const {
-    if (mode != VarSelectMode::depend) {
-        vars.insert(state().global().begin(), state().global().end());
-    }
-}
-
-auto LitHdAggr::do_domain() const -> bool {
-    // this is an auxiliary literal for binding variables
-    return true;
-}
-
-auto LitHdAggr::do_single_pass() const -> bool {
-    return state().single_pass_body();
-}
-
-auto LitHdAggr::do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type, std::vector<bool> const &bound)
-    -> std::pair<UMatcher, std::optional<size_t>> {
-    offset_ = invalid_offset;
-    auto &match = static_cast<MatchAggr<StateHdAggr> &>(*this);
-    auto index = std::optional<size_t>{};
-    if (state().index() != stratified_index && type == MatcherType::new_atoms) {
-        index = state().index();
-    }
-    return {make_atom_matcher(mbr, bound, state().base(), match, type, offset_), index};
-}
-
-auto LitHdAggr::do_score([[maybe_unused]] std::vector<bool> const &bound, [[maybe_unused]] double estimate) const
-    -> double {
-    // Note: the literal binds the global variables and the aggregate atoms
-    // are the domain of the element, so it is matched first.
-    return 0;
-}
-
-auto LitHdAggr::do_domain_size([[maybe_unused]] EstimateSelector sel) const -> std::optional<double> {
-    return std::nullopt;
-}
-
-void LitHdAggr::do_print(std::ostream &out) const {
-    state().print(out, true);
-}
-
-auto LitHdAggr::do_output([[maybe_unused]] EvalContext const &ctx, [[maybe_unused]] OutputLit &out) const -> bool {
-    return false;
-}
-
-auto LitHdAggr::do_copy() const -> ULit {
-    // NOTE: element statements reference their literal to get the matched
-    // atom, so copies must not end up in their bodies
-    return std::make_unique<LitHdAggr>(state());
-}
-
-auto LitHdAggr::do_hash() const -> size_t {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-    return Util::value_hash(reinterpret_cast<uintptr_t>(&state()));
-}
-
-auto LitHdAggr::do_equal_to(Lit const &other) const -> bool {
-    auto const *x = dynamic_cast<LitHdAggr const *>(&other);
-    return x != nullptr && &state() == &x->state();
 }
 
 } // namespace CppClingo::Ground

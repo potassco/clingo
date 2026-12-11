@@ -119,55 +119,18 @@ class AtomHdAggr : public AtomAggrElems {
 using BaseHdAggr = BaseAtomMap<AtomHdAggr>;
 
 class StmHdAggrElem;
-class LitHdAggr;
+class StateHdAggr;
+//! Literal binding the global variables of an element to those of its atom.
+using LitHdAggr = LitMatchAggr<StateHdAggr>;
 
 //! State storing all necessary information to ground head aggregates.
 class StateHdAggr : public State {
   public:
-    //! Keys for aggregate elements storing their tuple and their aggregate index.
+    //! Keys for the tuples of the elements.
     //!
-    //! The atom index is used to store all elements in one big hash table.
-    class ElementKey {
-      private:
-        struct priv_tag {};
-
-      public:
-        //! Private constructor.
-        ElementKey(priv_tag tag, EvalContext const &ctx, AggregateFunction fun, size_t atom_idx, UTermVec const &tuple,
-                   bool &logged, bool &res);
-        //! Prevent copying and moving.
-        ElementKey(ElementKey const &other) = delete;
-        //! Construct an element key evaluating the given tuple.
-        //!
-        //! Like ElementKeyAggr::construct but keeps neutral weights.
-        [[nodiscard]] static auto construct(std::pmr::monotonic_buffer_resource &mbr, EvalContext const &ctx,
-                                            AggregateFunction fun, size_t atom_idx, UTermVec const &tuple, bool &logged,
-                                            ElementKey *&target) -> bool;
-
-        //! Mark as fact.
-        void mark_fact() const;
-        //! Check if is fact.
-        [[nodiscard]] auto fact() const -> bool;
-
-        //! The number of elements in the tuple.
-        [[nodiscard]] auto size() const -> size_t;
-        //! Get the tuple.
-        [[nodiscard]] auto span() const -> SymbolSpan;
-        //! Compute a hash for the key.
-        [[nodiscard]] auto hash() const -> size_t;
-        //! Compare two element keys.
-        friend auto operator==(ElementKey const &a, ElementKey const &b) -> bool;
-
-      private:
-        // Note that these two could be combined to save a little bit of memory.
-        mutable size_t n_;
-        size_t atom_idx_;
-        // NOLINTBEGIN
-        CLINGO_IGNORE_ZERO_SIZED_ARRAY_B
-        Symbol syms_[0];
-        CLINGO_IGNORE_ZERO_SIZED_ARRAY_E
-        // NOLINTEND
-    };
+    //! Unlike in body aggregates, tuples with neutral weights are kept
+    //! because their heads can still be chosen.
+    using ElementKey = ElementKeyAggr;
 
     //! A map from global variables (including the guards) to the aggregate representation.
     using AtomMap = BaseHdAggr::AtomMap;
@@ -307,45 +270,6 @@ class StmHdAggrElem : public Stm {
     LitHdAggr const *lit_;
     ProfileNodeInternal *node_;
     bool logged_ = false;
-};
-
-//! Literal matching the aggregate atoms in the bodies of element statements.
-class LitHdAggr : public Lit, private MatchAggr<StateHdAggr> {
-  public:
-    //! Construct the aggregate literal.
-    explicit LitHdAggr(StateHdAggr &state) : MatchAggr{state} {}
-
-    //! Get the index of the last matched atom.
-    [[nodiscard]] auto offset() const -> size_t { return offset_; }
-
-  private:
-    void do_vars(VariableSet &vars, VarSelectMode mode) const override;
-
-    [[nodiscard]] auto do_domain() const -> bool override;
-
-    //! Returns true if the rule body is single-pass.
-    [[nodiscard]] auto do_single_pass() const -> bool override;
-
-    [[nodiscard]] auto do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type,
-                                  std::vector<bool> const &bound)
-        -> std::pair<UMatcher, std::optional<size_t>> override;
-
-    [[nodiscard]] auto do_score(std::vector<bool> const &bound, [[maybe_unused]] double estimate) const
-        -> double override;
-
-    [[nodiscard]] auto do_domain_size(EstimateSelector sel) const -> std::optional<double> override;
-
-    void do_print(std::ostream &out) const override;
-
-    auto do_output(EvalContext const &ctx, OutputLit &out) const -> bool override;
-
-    [[nodiscard]] auto do_copy() const -> ULit override;
-
-    [[nodiscard]] auto do_hash() const -> size_t override;
-
-    [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
-
-    size_t offset_ = invalid_offset;
 };
 
 //! @}

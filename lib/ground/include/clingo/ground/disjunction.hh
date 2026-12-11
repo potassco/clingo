@@ -92,7 +92,9 @@ class AtomDisjunction : public AtomAggrElems {
 using BaseDisjunction = BaseAtomMap<AtomDisjunction>;
 
 class StmDisjunctionElem;
-class LitDisjunction;
+class StateDisjunction;
+//! Literal binding the global variables of an element to those of its atom.
+using LitDisjunction = LitMatchAggr<StateDisjunction>;
 
 //! State storing all necessary information to ground disjunctions.
 class StateDisjunction : public State {
@@ -220,44 +222,6 @@ class StmDisjunctionElem : public Stm {
     ULitVec body_;
     LitDisjunction const *lit_;
     ProfileNodeInternal *node_;
-};
-
-//! Literal matching the disjunction atoms in the bodies of element statements.
-class LitDisjunction : public Lit, private MatchAggr<StateDisjunction> {
-  public:
-    //! Construct the disjunction literal.
-    explicit LitDisjunction(StateDisjunction &state) : MatchAggr{state} {}
-
-    //! Get the index of the last matched atom.
-    [[nodiscard]] auto offset() const -> size_t { return offset_; }
-
-  private:
-    void do_vars(VariableSet &vars, VarSelectMode mode) const override;
-
-    [[nodiscard]] auto do_domain() const -> bool override;
-
-    //! Returns true if the rule body is single-pass.
-    [[nodiscard]] auto do_single_pass() const -> bool override;
-
-    [[nodiscard]] auto do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type,
-                                  std::vector<bool> const &bound)
-        -> std::pair<UMatcher, std::optional<size_t>> override;
-
-    [[nodiscard]] auto do_score(std::vector<bool> const &bound, [[maybe_unused]] double estimate) const
-        -> double override;
-    [[nodiscard]] auto do_domain_size(EstimateSelector sel) const -> std::optional<double> override;
-
-    void do_print(std::ostream &out) const override;
-
-    auto do_output(EvalContext const &ctx, OutputLit &out) const -> bool override;
-
-    [[nodiscard]] auto do_copy() const -> ULit override;
-
-    [[nodiscard]] auto do_hash() const -> size_t override;
-
-    [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
-
-    size_t offset_ = invalid_offset;
 };
 
 //! @}

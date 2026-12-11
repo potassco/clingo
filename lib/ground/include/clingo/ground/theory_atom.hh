@@ -1,5 +1,6 @@
 #pragma once
 
+#include <clingo/ground/aggregate.hh>
 #include <clingo/ground/base.hh>
 #include <clingo/ground/instantiator.hh>
 #include <clingo/ground/literal.hh>
@@ -112,45 +113,16 @@ class AtomTheory {
 //! The base capturing theory atoms encountered during grounding.
 using BaseTheory = BaseAtomMap<AtomTheory>;
 
+class StateTheory;
+//! Literal binding the global variables of an element to those of its atom.
+using LitMatchTheory = LitMatchAggr<StateTheory>;
+
 //! State storing all necessary information to ground theory atoms.
 class StateTheory : public Ground::State {
   public:
-    //! Keys for theory atom elements storing their output tuple and the index
-    //! of their atom.
-    //!
-    //! The atom index is used to store the elements of all atoms in one map.
-    class ElementKey {
-      private:
-        struct priv_tag {};
-
-      public:
-        //! Constructor.
-        ElementKey(priv_tag tag, EvalContext const &ctx, OutputTheory &out, size_t atom_idx,
-                   UTheoryTermVec const &terms);
-        //! Prevent copying and moving.
-        ElementKey(ElementKey const &other) = delete;
-        //! Construct an element key evaluating the given tuple.
-        static void construct(std::pmr::monotonic_buffer_resource &mbr, EvalContext const &ctx, OutputTheory &out,
-                              size_t atom_idx, UTheoryTermVec const &terms, ElementKey *&target);
-
-        //! Get the size of the tuple.
-        [[nodiscard]] auto size() const -> size_t;
-        //! Get the tuple.
-        [[nodiscard]] auto span() const -> std::span<size_t const>;
-        //! Compute a hash for the key.
-        [[nodiscard]] auto hash() const -> size_t;
-        //! Compare to element keys.
-        friend auto operator==(ElementKey const &a, ElementKey const &b) -> bool;
-
-      private:
-        size_t n_;
-        size_t atom_idx_;
-        // NOLINTBEGIN
-        CLINGO_IGNORE_ZERO_SIZED_ARRAY_B
-        size_t syms_[0];
-        CLINGO_IGNORE_ZERO_SIZED_ARRAY_E
-        // NOLINTEND
-    };
+    //! Keys for the tuples of the elements holding the ids of their output
+    //! theory terms.
+    using ElementKey = TupleKey<size_t>;
 
     //! Map containing the atoms.
     using AtomMap = BaseTheory::AtomMap;
@@ -167,7 +139,7 @@ class StateTheory : public Ground::State {
     //! Insert a theory atom.
     //!
     //! Assumes that the assignment binds the global variables of the atom.
-    auto insert_atom(Symbol name, std::optional<size_t> rhs, Assignment &ass) -> std::pair<AtomMap::iterator, bool>;
+    auto insert_atom(EvalContext const &ctx, Symbol name, std::optional<size_t> rhs) -> AtomMap::iterator;
     //! Insert an element of the atom at the given index.
     //!
     //! Assumes that the assignment binds the global and local variables of
@@ -179,7 +151,9 @@ class StateTheory : public Ground::State {
     void insert_elem(EvalContext const &ctx, size_t atom_idx, UTheoryTermVec const &tuple, ElementKey *&elem_key,
                      std::span<ULit const> cond);
     //! Print a debug representation of the theory atom.
-    void print(std::ostream &out);
+    //!
+    //! Theory atoms have no recursive index, so print_index is ignored.
+    void print(std::ostream &out, bool print_index) const;
     //! Output all previously output theory atoms.
     void output(Logger &log, SymbolStore &store, OutputStm &out) override;
     //! Element conditions are evaluated as if they were stratified, which
@@ -187,6 +161,11 @@ class StateTheory : public Ground::State {
     [[nodiscard]] auto output_last() const -> bool override { return true; }
     //! Get the global variables of the theory atom.
     [[nodiscard]] auto global() const -> VariableVec const &;
+    //! Theory atoms have no recursive index because their elements are
+    //! grounded once the component is complete.
+    [[nodiscard]] static auto index() -> size_t { return stratified_index; }
+    //! The bodies of elements are single pass for the same reason.
+    [[nodiscard]] static auto single_pass_body() -> bool { return true; }
     //! Get the name of the theory atom.
     [[nodiscard]] auto name() const -> UTerm const &;
     //! Get the guard of the theory atom.
@@ -205,69 +184,8 @@ class StateTheory : public Ground::State {
     UTerm name_;
     TheoryRGuard guard_;
     UStmVec elems_;
-    Symbol *atom_key_ = nullptr;
+    AtomKeyAggr *atom_key_ = nullptr;
     OutputTheory::AtomType type_;
-};
-
-//! A term like object used to match theory atoms.
-class MatchTheory {
-  public:
-    //! The key to match against.
-    using Key = Symbol const *;
-
-    //! Construct the matcher.
-    explicit MatchTheory(StateTheory &state) : state_{&state} { eval_.reserve(state_->global().size()); }
-
-    //! Get the variables of the matcher.
-    [[nodiscard]] auto vars() const -> VariableSet;
-
-    //! Get the signature of the matcher.
-    [[nodiscard]] auto signature(VariableSet const &bound, VariableSet const &bind) const -> VariableVec;
-
-    //! Match a span of symbols representing an atom or element with the assignment.
-    [[nodiscard]] auto match(EvalContext const &ctx, Symbol const *sym) const -> bool;
-
-    //! Evaluate w.r.t. the given assignment and return a span representing an atom or element.
-    [[nodiscard]] auto eval(EvalContext const &ctx) const -> std::optional<Symbol const *>;
-
-    //! Print a string representation of the matcher.
-    friend auto operator<<(std::ostream &out, MatchTheory const &m) -> std::ostream &;
-
-    //! Get the associated state.
-    [[nodiscard]] auto state() const -> StateTheory &;
-
-  private:
-    std::vector<Symbol> mutable eval_;
-    StateTheory *state_;
-};
-
-//! Literal binding the global variables of an element to those of a theory
-//! atom.
-class LitMatchTheory : public Lit, private MatchTheory {
-  public:
-    //! Construct the matcher.
-    explicit LitMatchTheory(StateTheory &state) : MatchTheory{state} {}
-
-    //! Get the index of the last matched atom.
-    [[nodiscard]] auto offset() const -> size_t { return offset_; }
-
-  private:
-    void do_vars(VariableSet &vars, VarSelectMode mode) const override;
-    [[nodiscard]] auto do_domain() const -> bool override;
-    [[nodiscard]] auto do_single_pass() const -> bool override;
-    [[nodiscard]] auto do_matcher(std::pmr::monotonic_buffer_resource &mbr, MatcherType type,
-                                  std::vector<bool> const &bound)
-        -> std::pair<UMatcher, std::optional<size_t>> override;
-    [[nodiscard]] auto do_score(std::vector<bool> const &bound, [[maybe_unused]] double estimate) const
-        -> double override;
-    [[nodiscard]] auto do_domain_size(EstimateSelector sel) const -> std::optional<double> override;
-    void do_print(std::ostream &out) const override;
-    auto do_output(EvalContext const &ctx, OutputLit &out) const -> bool override;
-    [[nodiscard]] auto do_copy() const -> ULit override;
-    [[nodiscard]] auto do_hash() const -> size_t override;
-    [[nodiscard]] auto do_equal_to(Lit const &other) const -> bool override;
-
-    size_t offset_ = invalid_offset;
 };
 
 //! Gather theory atom elements.
