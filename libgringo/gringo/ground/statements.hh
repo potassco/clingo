@@ -53,11 +53,10 @@ class HeadDefinition : private HeadOccurrence {
         return *domain_;
     }
     UTerm const &domRepr() const { return repr_; }
-    void init() {
-        if (domain_ != nullptr) {
-            domain_->init();
-        }
-    }
+    // Resets the generations of the domain's atoms and enqueues the domain.
+    // Enqueuing makes the atoms age from the first grounding iteration of the
+    // component on, even if the instantiator defining them runs later.
+    void init(Queue &queue);
     void setActive(bool active) { active_ = active; }
     void analyze(Statement::Dep::Node &node, Statement::Dep &dep) {
         if (repr_) {

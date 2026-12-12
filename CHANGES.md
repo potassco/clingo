@@ -2,6 +2,8 @@
 
 ## clingo 5.8.4
 
+- fix missing rules in recursive components with conditional disjunctions
+
 ## clingo 5.8.3
 
 - fix compilation issues on Windows (#654)

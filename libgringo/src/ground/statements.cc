@@ -290,6 +290,13 @@ void HeadDefinition::defines(IndexUpdater &update, Instantiator *inst) {
     }
 }
 
+void HeadDefinition::init(Queue &queue) {
+    if (domain_ != nullptr) {
+        domain_->init();
+        queue.enqueue(*domain_);
+    }
+}
+
 void HeadDefinition::enqueue(Queue &queue) {
     if (domain_ != nullptr) {
         queue.enqueue(*domain_);
@@ -355,7 +362,7 @@ void AbstractStatement::linearize(Context &context, bool positive, Logger &log) 
 }
 
 void AbstractStatement::enqueue(Queue &q) {
-    def_.init();
+    def_.init(q);
     for (auto &x : insts_) {
         x.enqueue(q);
     }
@@ -448,7 +455,7 @@ void AbstractRule::linearize(Context &context, bool positive, Logger &log) {
 
 void AbstractRule::enqueue(Queue &q) {
     for (auto &def : defs_) {
-        def.init();
+        def.init(q);
     }
     for (auto &x : insts_) {
         x.enqueue(q);
@@ -920,7 +927,7 @@ void BodyAggregateComplete::linearize(Context &context, bool positive, Logger &l
 }
 
 void BodyAggregateComplete::enqueue(Queue &q) {
-    def_.init();
+    def_.init(q);
     q.enqueue(inst_);
 }
 
@@ -1156,7 +1163,7 @@ void AssignmentAggregateComplete::linearize(Context &context, bool positive, Log
 }
 
 void AssignmentAggregateComplete::enqueue(Queue &q) {
-    def_.init();
+    def_.init(q);
     q.enqueue(inst_);
 }
 
@@ -1559,7 +1566,7 @@ void ConjunctionComplete::linearize(Context &context, bool positive, Logger &log
 }
 
 void ConjunctionComplete::enqueue(Queue &q) {
-    def_.init();
+    def_.init(q);
     q.enqueue(inst_);
 }
 
@@ -1673,7 +1680,7 @@ void TheoryComplete::linearize(Context &context, bool positive, Logger &log) {
 }
 
 void TheoryComplete::enqueue(Queue &q) {
-    def_.init();
+    def_.init(q);
     q.enqueue(inst_);
 }
 
@@ -2069,7 +2076,7 @@ void HeadAggregateComplete::linearize(Context &context, bool positive, Logger &l
 void HeadAggregateComplete::enqueue(Queue &q) {
     for (HeadAggregateAccumulate &x : accuDoms_) {
         if (x.predDef()) {
-            x.predDef().init();
+            x.predDef().init(q);
         }
     }
     q.enqueue(inst_);
@@ -2320,7 +2327,7 @@ void DisjunctionComplete::linearize(Context &context, bool positive, Logger &log
 
 void DisjunctionComplete::enqueue(Queue &q) {
     for (DisjunctionAccumulate &x : accu_) {
-        x.predDef().init();
+        x.predDef().init(q);
     }
     q.enqueue(inst_);
 }

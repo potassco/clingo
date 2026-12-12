@@ -455,6 +455,15 @@ TEST_CASE("output-lparse", "[output]") {
                                                                       "p(X) : h(X) :- p(Y), b(Y).")));
     }
 
+    SECTION("disjunctionBug3") {
+        // the conditional disjunction is completed late, its head p must still
+        // age so that q is derived from the new #count atom and the old p
+        REQUIRE("([[p,q]],[-:1:29-30: info: atom does not occur in any rule head:\n  d\n])" ==
+                IO::to_string(solve("p."
+                                    "q :- p, Y = #count{ }."
+                                    "x : d | p :- q.")));
+    }
+
     SECTION("aggregateNotNot") {
         REQUIRE("([[p(2)],[p(2),p(3)],[p(2),p(3),p(4)],[p(2),p(3),p(4),p(5)],[p(2),p(3),p(5)],[p(2),p(4)],[p(2),p(4),p("
                 "5)],[p(2),p(5)],[p(4)],[p(4),p(5)]],[])" ==
