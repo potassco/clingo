@@ -131,7 +131,8 @@ bool defined(SymVec const &tuple, AggregateFunction fun, Location const &loc, Lo
         }
         case AggregateFunction::SUM:
         case AggregateFunction::SUMP: {
-            if (tuple.front().type() == SymbolType::Num) {
+            if (tuple.front().type() == SymbolType::Num &&
+                (fun == AggregateFunction::SUM || tuple.front().num() >= 0)) {
                 return true;
             }
             std::ostringstream s;

@@ -483,6 +483,16 @@ TEST_CASE("output-lparse", "[output]") {
                                                             "{ h(X) : d(X) } :- #count { X : q(X) } < 1.")));
     }
 
+    SECTION("headAggregateIgnoredElement") {
+        // elements with invalid weights or empty tuples are dropped
+        REQUIRE("([[],[b]],[-:1:8-9: info: tuple ignored:\n  a\n])" == IO::to_string(solve("#sum { a : a; 1 : b }.")));
+        REQUIRE("([[],[b]],[-:1:9-11: info: tuple ignored:\n  -1\n])" ==
+                IO::to_string(solve("#sum+ { -1 : a; 1 : b }.")));
+        REQUIRE("([[]],[-:1:9-11: info: tuple ignored:\n  -1\n])" ==
+                IO::to_string(solve("#sum+ { -1 : a; 1 : b } < 1.")));
+        REQUIRE("([[]],[-:1:1-13: info: empty tuple ignored\n])" == IO::to_string(solve("#max { : a }.")));
+    }
+
     SECTION("aggregateNotNot") {
         REQUIRE("([[p(2)],[p(2),p(3)],[p(2),p(3),p(4)],[p(2),p(3),p(4),p(5)],[p(2),p(3),p(5)],[p(2),p(4)],[p(2),p(4),p("
                 "5)],[p(2),p(5)],[p(4)],[p(4),p(5)]],[])" ==

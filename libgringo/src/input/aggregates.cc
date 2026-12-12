@@ -1276,7 +1276,11 @@ template <class T> void HeadAggrElem::zeroLevel_(VarTermBoundVec &bound, LocalMa
     }
 }
 
-void HeadAggrElem::shiftCondition(UBodyAggrVec &aggr, bool weight) {
+void HeadAggrElem::shiftCondition(UBodyAggrVec &aggr, AggregateFunction fun) {
+    if (tuple_.empty() && fun != AggregateFunction::COUNT) {
+        // the element has to be dropped during grounding
+        return;
+    }
     // Local variables of the element become global when shifted into the
     // body. If their names also occur in the body, where they can only be
     // local to body aggregates, they get fresh names so that they do not bind
@@ -1301,6 +1305,7 @@ void HeadAggrElem::shiftCondition(UBodyAggrVec &aggr, bool weight) {
     }
     // Note: to handle undefinedness in tuples
     Location l = tuple_.empty() ? lit_->loc() : tuple_.front()->loc();
+    bool weight = fun == AggregateFunction::SUM || fun == AggregateFunction::SUMP;
     for (auto &term : tuple_) {
         // NOTE: there could be special predicates for is_integer and is_defined
         zeroLevel_(bound, locals, term);
@@ -1309,6 +1314,11 @@ void HeadAggrElem::shiftCondition(UBodyAggrVec &aggr, bool weight) {
             first = make_locatable<BinOpTerm>(l, BinOp::ADD, std::move(first),
                                               make_locatable<ValTerm>(l, Symbol::createNum(0)));
             weight = false;
+            if (fun == AggregateFunction::SUMP) {
+                // weights of #sum+ must furthermore be non-negative
+                term = std::move(first);
+                first = make_locatable<ValTerm>(l, Symbol::createNum(0));
+            }
         }
         aggr.emplace_back(gringo_make_unique<SimpleBodyLiteral>(
             make_locatable<RelationLiteral>(l, Relation::LEQ, std::move(first), std::move(term))));
@@ -1384,7 +1394,30 @@ void HeadAggrElem::replace(Defines &defs) {
     }
 }
 
-bool HeadAggrElem::isSimple() const { return condition_.empty(); }
+bool HeadAggrElem::isSimple(AggregateFunction fun) const {
+    if (!condition_.empty()) {
+        return false;
+    }
+    // elements with invalid weights have to be dropped during grounding
+    switch (fun) {
+        case AggregateFunction::COUNT: {
+            return true;
+        }
+        case AggregateFunction::MIN:
+        case AggregateFunction::MAX: {
+            return !tuple_.empty();
+        }
+        case AggregateFunction::SUM:
+        case AggregateFunction::SUMP: {
+            if (tuple_.empty()) {
+                return false;
+            }
+            auto weight = tuple_.front()->isEDB();
+            return weight.type() == SymbolType::Num && (fun == AggregateFunction::SUM || weight.num() >= 0);
+        }
+    }
+    return false;
+}
 
 UTerm HeadAggrElem::headRepr() const { return lit_->headRepr(); }
 
@@ -1494,7 +1527,7 @@ UHeadAggr TupleHeadAggregate::rewriteAggregates(UBodyAggrVec &aggr) {
     // NOTE: if it were possible to add further rules here,
     // then also aggregates with more than one element could be supported
     if (elems_.size() == 1 && bounds_.empty()) {
-        elems_.front().shiftCondition(aggr, fun_ == AggregateFunction::SUM || fun_ == AggregateFunction::SUMP);
+        elems_.front().shiftCondition(aggr, fun_);
     }
     return nullptr;
 }
@@ -1570,8 +1603,8 @@ void TupleHeadAggregate::replace(Defines &x) {
 }
 
 CreateHead TupleHeadAggregate::toGround(ToGroundArg &x, Ground::UStmVec &stms) const {
-    bool isSimple =
-        bounds_.empty() && std::all_of(elems_.begin(), elems_.end(), [](auto const &elem) { return elem.isSimple(); });
+    bool isSimple = bounds_.empty() &&
+                    std::all_of(elems_.begin(), elems_.end(), [this](auto const &elem) { return elem.isSimple(fun_); });
     if (isSimple) {
         DomainData &data = x.domains;
         return [&](Ground::ULitVec &&lits) {

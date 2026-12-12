@@ -253,12 +253,12 @@ class HeadAggrElem : public IEContext {
     void unpoolComparison(HeadAggrElemVec &elems) const;
     void collect(VarTermBoundVec &vars, bool tupleOnly = false) const;
     void shiftLit();
-    void shiftCondition(UBodyAggrVec &aggr, bool weight);
+    void shiftCondition(UBodyAggrVec &aggr, AggregateFunction fun);
     bool simplify(Projections &project, SimplifyState &state, Logger &log);
     void rewriteArithmetics(Term::ArithmeticsMap &arith, Literal::RelationVec &assign, AuxGen &auxGen);
     void check(ChkLvlVec &levels) const;
     void replace(Defines &defs);
-    bool isSimple() const;
+    bool isSimple(AggregateFunction fun) const;
     UTerm headRepr() const;
     template <class T, class C> std::unique_ptr<T> toGround(ToGroundArg &x, C &completeRef) const;
 
