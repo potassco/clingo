@@ -1263,21 +1263,47 @@ void HeadAggrElem::collect(VarTermBoundVec &vars, bool tupleOnly) const {
     }
 }
 
-template <class T> void HeadAggrElem::zeroLevel_(VarTermBoundVec &bound, T const &x) {
+template <class T> void HeadAggrElem::zeroLevel_(VarTermBoundVec &bound, LocalMap &locals, T const &x) {
     bound.clear();
     x->collect(bound, false);
     for (auto &var : bound) {
+        auto it = locals.find(var.first->name);
+        if (it != locals.end()) {
+            var.first->name = it->second.first;
+            var.first->ref = it->second.second;
+        }
         var.first->level = 0;
     }
 }
 
 void HeadAggrElem::shiftCondition(UBodyAggrVec &aggr, bool weight) {
+    // Local variables of the element become global when shifted into the
+    // body. If their names also occur in the body, where they can only be
+    // local to body aggregates, they get fresh names so that they do not bind
+    // the variables of the body aggregates.
     VarTermBoundVec bound;
+    for (auto const &lit : aggr) {
+        lit->collect(bound);
+    }
+    Term::VarSet body;
+    for (auto &var : bound) {
+        body.emplace(var.first->name);
+    }
+    bound.clear();
+    collect(bound);
+    LocalMap locals;
+    for (auto &var : bound) {
+        if (var.first->level > 0 && body.find(var.first->name) != body.end() &&
+            locals.find(var.first->name) == locals.end()) {
+            String name{("#Local" + std::to_string(locals.size())).c_str()};
+            locals.emplace(var.first->name, std::make_pair(name, std::make_shared<Symbol>()));
+        }
+    }
     // Note: to handle undefinedness in tuples
     Location l = tuple_.empty() ? lit_->loc() : tuple_.front()->loc();
     for (auto &term : tuple_) {
         // NOTE: there could be special predicates for is_integer and is_defined
-        zeroLevel_(bound, term);
+        zeroLevel_(bound, locals, term);
         UTerm first = get_clone(term);
         if (weight) {
             first = make_locatable<BinOpTerm>(l, BinOp::ADD, std::move(first),
@@ -1290,11 +1316,11 @@ void HeadAggrElem::shiftCondition(UBodyAggrVec &aggr, bool weight) {
     tuple_.clear();
     tuple_.emplace_back(make_locatable<ValTerm>(l, Symbol::createNum(0)));
     for (auto &lit : condition_) {
-        zeroLevel_(bound, lit);
+        zeroLevel_(bound, locals, lit);
         aggr.emplace_back(gringo_make_unique<SimpleBodyLiteral>(std::move(lit)));
     }
     condition_.clear();
-    zeroLevel_(bound, lit_);
+    zeroLevel_(bound, locals, lit_);
 }
 
 void HeadAggrElem::gatherIEs(IESolver &solver) const {

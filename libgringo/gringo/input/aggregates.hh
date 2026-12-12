@@ -28,6 +28,7 @@
 #include <gringo/input/aggregate.hh>
 #include <gringo/terms.hh>
 #include <ostream>
+#include <unordered_map>
 
 namespace Gringo {
 namespace Input {
@@ -270,7 +271,8 @@ class HeadAggrElem : public IEContext {
     friend HeadAggrElem get_clone(HeadAggrElem const &elem);
 
   private:
-    template <class T> void zeroLevel_(VarTermBoundVec &bound, T const &x);
+    using LocalMap = std::unordered_map<String, std::pair<String, Term::SVal>>;
+    template <class T> void zeroLevel_(VarTermBoundVec &bound, LocalMap &locals, T const &x);
 
     UTermVec tuple_;
     ULit lit_;

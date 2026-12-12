@@ -4,6 +4,8 @@
 
 - fix missing rules in recursive components with conditional disjunctions
 - fix head aggregates whose element conditions depend on their own heads
+- fix variable capture when shifting the condition of a single element
+  head aggregate into the body
 
 ## clingo 5.8.3
 

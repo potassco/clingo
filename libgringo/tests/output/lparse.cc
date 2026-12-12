@@ -475,6 +475,14 @@ TEST_CASE("output-lparse", "[output]") {
                                                  "p(X+1) :- p(X), q.")));
     }
 
+    SECTION("choiceShiftBug") {
+        // the condition d(X) is shifted into the body, its local variable X
+        // must not bind the local variable X of the #count
+        REQUIRE("([[d(1),q(2)]],[])" == IO::to_string(solve("d(1)."
+                                                            "q(2)."
+                                                            "{ h(X) : d(X) } :- #count { X : q(X) } < 1.")));
+    }
+
     SECTION("aggregateNotNot") {
         REQUIRE("([[p(2)],[p(2),p(3)],[p(2),p(3),p(4)],[p(2),p(3),p(4),p(5)],[p(2),p(3),p(5)],[p(2),p(4)],[p(2),p(4),p("
                 "5)],[p(2),p(5)],[p(4)],[p(4),p(5)]],[])" ==
