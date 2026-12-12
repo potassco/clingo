@@ -3,6 +3,7 @@
 ## clingo 5.8.4
 
 - fix missing rules in recursive components with conditional disjunctions
+- fix head aggregates whose element conditions depend on their own heads
 
 ## clingo 5.8.3
 

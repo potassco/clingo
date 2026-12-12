@@ -464,6 +464,17 @@ TEST_CASE("output-lparse", "[output]") {
                                     "x : d | p :- q.")));
     }
 
+    SECTION("headAggregateRecursiveCondition") {
+        // the head b has to be defined before the aggregate is satisfiable
+        // because the condition of the first element depends on it
+        REQUIRE("([[a,b]],[])" == IO::to_string(solve("#count { 1 : a : b; 2 : b } >= 2.")));
+        // the heads must not be defined if no further element can make the
+        // aggregate satisfiable, otherwise grounding does not terminate
+        REQUIRE("([],[])" == IO::to_string(solve("p(1)."
+                                                 "{ p(X); q } 0 :- p(X)."
+                                                 "p(X+1) :- p(X), q.")));
+    }
+
     SECTION("aggregateNotNot") {
         REQUIRE("([[p(2)],[p(2),p(3)],[p(2),p(3),p(4)],[p(2),p(3),p(4),p(5)],[p(2),p(3),p(5)],[p(2),p(4)],[p(2),p(4),p("
                 "5)],[p(2),p(5)],[p(4)],[p(4),p(5)]],[])" ==

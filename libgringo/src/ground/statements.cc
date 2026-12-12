@@ -2123,11 +2123,41 @@ void HeadAggregateComplete::print(std::ostream &out) const {
     out << ":-" << repr_ << occType_ << ".";
 }
 
+namespace {
+
+// In the recursive case, elements might still be added once the heads of an
+// aggregate are defined. So the heads have to be defined as long as further
+// elements can make the aggregate satisfiable. Further elements can only
+// extend the range of the aggregate in the direction its function allows.
+bool satisfiableLater(Output::HeadAggregateAtom const &atm) {
+    auto rng = atm.range();
+    switch (atm.fun()) {
+        case AggregateFunction::MIN: {
+            rng.left.bound = Symbol::createInf();
+            break;
+        }
+        case AggregateFunction::MAX:
+        case AggregateFunction::COUNT:
+        case AggregateFunction::SUMP: {
+            rng.right.bound = Symbol::createSup();
+            break;
+        }
+        case AggregateFunction::SUM: {
+            rng.left.bound = Symbol::createInf();
+            rng.right.bound = Symbol::createSup();
+            break;
+        }
+    }
+    return atm.bounds().intersects(rng);
+}
+
+} // namespace
+
 void HeadAggregateComplete::report(Output::OutputBase &out, Logger &log) {
     static_cast<void>(log);
     for (auto &x : todo_) {
         auto &atm = dom()[x];
-        if (atm.satisfiable()) {
+        if (atm.satisfiable() || (occType_ == OccurrenceType::UNSTRATIFIED && satisfiableLater(atm))) {
             // Note: this is not as lazy at is could be
             //       in the recursive case this would define atoms more that once ...
             for (auto const &elem : atm.elems()) {
