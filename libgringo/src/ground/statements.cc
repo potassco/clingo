@@ -2483,6 +2483,9 @@ void DisjunctionAccumulate::linearize(Context &context, bool positive, Logger &l
 }
 
 void DisjunctionAccumulate::collectImportant(Term::VarSet &vars) {
+    // the variables of the element identify it; elements without head atoms
+    // like in X = 2 : d(X) are otherwise not enumerated
+    elemRepr_->collect(vars);
     predDef_.collectImportant(vars);
     AbstractStatement::collectImportant(vars);
     for (auto &x : headCond_) {

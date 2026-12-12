@@ -464,6 +464,13 @@ TEST_CASE("output-lparse", "[output]") {
                                     "x : d | p :- q.")));
     }
 
+    SECTION("disjunctionComparison") {
+        // all instances of the condition have to be enumerated even though
+        // the element has no head atom
+        REQUIRE("([[d(1),d(2)]],[])" == IO::to_string(solve("d(1..2)."
+                                                            "X = 2 : d(X) | p.")));
+    }
+
     SECTION("headAggregateRecursiveCondition") {
         // the head b has to be defined before the aggregate is satisfiable
         // because the condition of the first element depends on it

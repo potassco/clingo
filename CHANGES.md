@@ -4,6 +4,7 @@
 
 - fix missing rules in recursive components with conditional disjunctions
 - fix head aggregates whose element conditions depend on their own heads
+- fix disjunction elements with comparisons as heads
 - fix variable capture when shifting the condition of a single element
   head aggregate into the body
 - fix head aggregate elements with invalid weights or empty tuples
