@@ -292,6 +292,9 @@ class Control:
 
         Args:
             program: The non-ground program to add.
+
+        Raises:
+            RuntimeError: If an earlier grounding was interrupted or failed.
         """
 
     def main(self) -> None:
@@ -329,6 +332,9 @@ class Control:
 
         Args:
             files: The paths of the files to parse.
+
+        Raises:
+            RuntimeError: If an earlier grounding was interrupted or failed.
         """
 
     def parse_string(self, program: str) -> None:
@@ -337,6 +343,9 @@ class Control:
 
         Args:
             program: The logic program as a string.
+
+        Raises:
+            RuntimeError: If an earlier grounding was interrupted or failed.
         """
 
     def register_propagator(self, propagator: Propagator) -> None:

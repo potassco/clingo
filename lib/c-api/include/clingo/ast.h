@@ -701,7 +701,8 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_program_add(clingo_program_t *program, cli
 //!
 //! @param[in] control the target
 //! @param[in] program the program to add
-//! @return whether the call was successful
+//! @return whether the call was successful; might set one of the following error codes:
+//! - ::clingo_result_logic if an earlier grounding was interrupted or failed
 CLINGO_VISIBILITY_DEFAULT bool clingo_control_join(clingo_control_t *control, clingo_program_t const *program);
 
 //! @}

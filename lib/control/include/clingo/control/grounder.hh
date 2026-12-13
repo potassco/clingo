@@ -47,6 +47,15 @@ class Grounder {
              OutputStm &out);
     //! Destroy grounder.
     ~Grounder() noexcept;
+    //! Program input.
+    //!
+    //! The following functions throw if the grounder cannot be used anymore
+    //! (see check_usable()). Once the program is unsatisfiable, further input
+    //! is ignored without being parsed because the program stays
+    //! unsatisfiable.
+    //!
+    //! @{
+
     //! Join with the given program.
     void join(Input::UnprocessedProgram const &prg);
     //! Parse a program from the given string.
@@ -57,6 +66,9 @@ class Grounder {
                ProgramBackend *prg = nullptr, TheoryBackend *thy = nullptr) -> BuiltinIncludes;
     //! Define a constant.
     void add_const(String name, Symbol value);
+
+    //! @}
+
     //! Get the const map.
     auto const_map() -> Input::ConstMap const &;
     //! Mark the current program as unsatisfiable.
@@ -83,6 +95,8 @@ class Grounder {
     //! Output the current program.
     void output_program(std::ostream &out);
     //! Show the given signature.
+    //!
+    //! Throws if the grounder cannot be used anymore (see check_usable()).
     void show(Input::SharedSig const &sig);
     //! Mark the given signature as defined.
     void mark_sig(Input::Sig const &sig);

@@ -152,7 +152,8 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_control_mode(clingo_control_t *control, cl
 //! @param[in] control the target
 //! @param[in] files the files to parse
 //! @param[in] size the number of files to parse
-//! @return whether the call was successful
+//! @return whether the call was successful; might set one of the following error codes:
+//! - ::clingo_result_logic if an earlier grounding was interrupted or failed
 CLINGO_VISIBILITY_DEFAULT bool clingo_control_parse_files(clingo_control_t *control, clingo_string_t const *files,
                                                           size_t size);
 
@@ -164,7 +165,8 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_control_parse_files(clingo_control_t *cont
 //! @param[in] control the target
 //! @param[in] program string representation of the program
 //! @param[in] size the size of the program
-//! @return whether the call was successful
+//! @return whether the call was successful; might set one of the following error codes:
+//! - ::clingo_result_logic if an earlier grounding was interrupted or failed
 CLINGO_VISIBILITY_DEFAULT bool clingo_control_parse_string(clingo_control_t *control, char const *program, size_t size);
 
 //! Ground the selected parts of the current (non-ground) logic program.

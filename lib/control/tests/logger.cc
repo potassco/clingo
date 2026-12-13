@@ -242,6 +242,29 @@ TEST_CASE("grounder_interrupt") {
     REQUIRE(grd.ground(params, nullptr, &stop) == GroundResult::interrupted);
     REQUIRE_THROWS_AS(grd.ground(params), std::logic_error);
     REQUIRE_THROWS_AS(grd.check_usable(), std::logic_error);
+    // further input is rejected, too
+    REQUIRE_THROWS_AS(grd.parse("q."), std::logic_error);
+    REQUIRE_THROWS_AS(grd.join(Input::UnprocessedProgram{}), std::logic_error);
+    REQUIRE_THROWS_AS(grd.add_const(store->string_ref("c"), SymbolStore::num_ref(1)), std::logic_error);
+    REQUIRE_THROWS_AS(grd.show(Input::SharedSig{store->string("p"), 1, false}), std::logic_error);
+}
+
+TEST_CASE("grounder_unsat_input") {
+    // input after the program became unsatisfiable is ignored without parsing
+    auto store = make_symbol_store(true, false);
+    auto opts = Input::RewriteOptions{};
+    auto gopts = Control::GroundOptions{};
+    auto msgs = std::vector<std::string>{};
+    auto log = Logger{[&msgs]([[maybe_unused]] MessageCode code, std::string_view msg) { msgs.emplace_back(msg); }};
+    auto buf = Util::OutputBuffer{};
+    auto out = Output::make_text_output(buf);
+    auto grd = Control::Grounder{log, *store, opts, gopts, *out};
+    auto params = Input::ProgramParamVec{{store->string("base"), {}}};
+    grd.parse("p.");
+    grd.mark_unsat();
+    grd.parse("q(.");
+    REQUIRE(msgs.empty());
+    REQUIRE(grd.ground(params) == GroundResult::unsatisfiable);
 }
 
 } // namespace CppClingo::Test

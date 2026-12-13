@@ -292,6 +292,9 @@ struct Grounder::Impl : CppClingo::SymbolOwner {
     template <class F>
     auto parse(Ground::ScriptExec *code, ProgramBackend *prg_backend, TheoryBackend *thy_backend, F &&fun)
         -> BuiltinIncludes {
+        // NOTE: an unsatisfiable program stays unsatisfiable, so further
+        // input is dropped without parsing it; parsing would already add
+        // aspif statements to the backend and execute scripts
         if (status != GroundResult::ok) {
             return BuiltinIncludes::empty;
         }
@@ -354,6 +357,7 @@ Grounder::Grounder(Logger &log, SymbolStore &store, Input::RewriteOptions const 
 Grounder::~Grounder() noexcept = default;
 
 void Grounder::add_const(String name, Symbol value) {
+    check_usable();
     if (impl_->status == GroundResult::ok) {
         auto lock = GCLock{*impl_->store};
         auto str = impl_->store->static_string("<cli>");
@@ -365,6 +369,7 @@ void Grounder::add_const(String name, Symbol value) {
 }
 
 void Grounder::join(Input::UnprocessedProgram const &prg) {
+    check_usable();
     if (impl_->status == GroundResult::ok) {
         GCLock lock{*impl_->store};
         impl_->unprocessed_prg.join(prg);
@@ -373,6 +378,7 @@ void Grounder::join(Input::UnprocessedProgram const &prg) {
 
 auto Grounder::parse(std::string_view str, Ground::ScriptExec *code, ProgramBackend *prg, TheoryBackend *thy)
     -> BuiltinIncludes {
+    check_usable();
     CLINGO_REPORT(*impl_->log, debug) << "parsing...";
 #ifdef CLINGO_PROFILE
     auto prof = Profiler{"clingo-parse.prof"};
@@ -382,6 +388,7 @@ auto Grounder::parse(std::string_view str, Ground::ScriptExec *code, ProgramBack
 
 auto Grounder::parse(std::span<std::string_view const> const &files, Ground::ScriptExec *code, ProgramBackend *prg,
                      TheoryBackend *thy) -> BuiltinIncludes {
+    check_usable();
     CLINGO_REPORT(*impl_->log, debug) << "parsing...";
 #ifdef CLINGO_PROFILE
     auto prof = Profiler{"clingo-parse.prof"};
@@ -390,16 +397,14 @@ auto Grounder::parse(std::span<std::string_view const> const &files, Ground::Scr
 }
 
 void Grounder::prepare_() {
-    if (!impl_->unprocessed_prg.empty()) {
+    if (!impl_->unprocessed_prg.empty() && impl_->status == GroundResult::ok) {
         CLINGO_REPORT(*impl_->log, debug) << "preparing...";
-        if (impl_->status == GroundResult::ok) {
-            GCLock lock{*impl_->store};
-            // NOTE: a failed join leaves the program unchanged, so the
-            // unprocessed program is dropped either way
-            auto prg = std::move(impl_->unprocessed_prg);
-            impl_->unprocessed_prg.clear();
-            impl_->prg.join(*impl_->log, *impl_->store, prg);
-        }
+        GCLock lock{*impl_->store};
+        // NOTE: a failed join leaves the program unchanged, so the
+        // unprocessed program is dropped either way
+        auto prg = std::move(impl_->unprocessed_prg);
+        impl_->unprocessed_prg.clear();
+        impl_->prg.join(*impl_->log, *impl_->store, prg);
     }
 }
 
@@ -501,6 +506,7 @@ void Grounder::output_program(std::ostream &out) {
 }
 
 void Grounder::show(Input::SharedSig const &sig) {
+    check_usable();
     prepare_();
     GCLock lock{*impl_->store};
     auto prg = Input::UnprocessedProgram{};
