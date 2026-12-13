@@ -39,10 +39,10 @@ class ClingoConfig {
     //! The available value types of configuration entries.
     enum class ValueFlags : uint8_t {
         none = 0, //!< The entry cannot have a value.
-        get = 1,  //<! The entry can be read.
+        get = 1,  //!< The entry can be read.
         set = 2,  //!< The entry can be set.
     };
-    //! Enabes bitset operations for ValueFlags.
+    //! Enables bitset operations for ValueFlags.
     CLINGO_ENABLE_BITSET_ENUM(ValueFlags, friend);
 
     //! A configuration entry interface to interact with configuration entries.
@@ -51,7 +51,7 @@ class ClingoConfig {
     //! and retrieve the size of array entries.
     //!
     //! Array handling is special. Configuration entries are arranged in a tree
-    //! structure, where each path to a leave can have at most one array entry.
+    //! structure, where each path to a leaf can have at most one array entry.
     //! If an entry has a parent that is an array, the index is passed to
     //! methods that require it.
     class Entry {
@@ -125,7 +125,8 @@ class ClingoConfig {
     //!
     //! Returns the key corresponding to the element at the given index in the
     //! array configuration entry specified by `key`. Throws if the entry is
-    //! not an array or the index is invalid.
+    //! not an array or the index is invalid. Indices beyond the size of the
+    //! array are allowed because setting values can extend arrays.
     //!
     //! @param key key of the array entry
     //! @param index index of the array element
@@ -176,7 +177,8 @@ class ClingoConfig {
     //!  Adds a new clingo configuration entry to the configuration tree.
     //!
     //!  Validates the key name format and inserts the key as a child of the
-    //!  given parent key. The key name may include an optional index in the form
+    //!  given parent key. Throws if an entry with the same name exists, also
+    //!  if it is a clasp entry at the root. The key name may include an optional index in the form
     //!  "key[index]" to add an array key. The index of such a key is used as
     //!  default index when the key is accessed without an index.
     //!
@@ -250,8 +252,8 @@ class ClingoConfig {
     //! Clingo Bit:
     //! - A clingo key is invalid if this bit is not set.
     //! Key Bits:
-    //! - The key id can use all available key id bits.
-    //! - A key is invalid if all key bits are set.
+    //! - The key id can use all but the largest value of the key id bits.
+    //! - A key is invalid if all array bits are set.
     //! Array Bits:
     //! - 0: Key is not on a path with an array key
     //! - 1: Key is on a path with an array key that has no index (index_invalid())
@@ -304,7 +306,7 @@ class ClingoConfig {
 
         //! The description of this node.
         [[nodiscard]] auto description() const -> std::string_view;
-        //! Get the number of entries of tihs node.
+        //! Get the number of entries of this node.
         [[nodiscard]] auto entries() const -> int;
 
         //! Get the key for a subkey with the given name.
@@ -362,7 +364,7 @@ class ClingoConfig {
 
     // Checks if this key is a clingo key.
     //
-    // Returns the key if the upper bit is set and thows an exception for the
+    // Returns the key if the upper bit is set and throws an exception for the
     // invalid key.
     [[nodiscard]] static auto is_clingo(KeyType key) -> std::optional<Key>;
 

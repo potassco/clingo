@@ -5,6 +5,7 @@ Unit tests for the clingo.config module.
 import re
 from textwrap import dedent
 
+import pytest
 from clingo.control import Control
 from clingo.core import Library
 from util import MCB
@@ -193,3 +194,25 @@ class TestConfig:
             group: "test"
                    val: "new value"
             """.rstrip())
+
+    def test_extend_errors(self):
+        """
+        Test that invalid custom entries and paths are rejected.
+        """
+        ctl = Control(Library())
+        cfg = ctl.config
+        cfg.add_entry("p", "a group")
+        cfg.add_entry("p.arr[]", "an array", size=lambda: 3)
+        cfg.add_entry("p.arr.val", "a value", lambda i: str(i), lambda i, v: None)
+        assert getattr(cfg, "p.arr[2].val").value == "2"
+        for path in [
+            "p.arr[1x].val",
+            "p.arr[99999999999].val",
+            "p.arr.",
+        ]:
+            with pytest.raises(RuntimeError):
+                getattr(cfg, path)
+        with pytest.raises(RuntimeError):
+            cfg.add_entry("p.arr", "a duplicate")
+        with pytest.raises(RuntimeError):
+            cfg.add_entry("solve", "a clasp entry")

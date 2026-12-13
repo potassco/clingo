@@ -3,6 +3,9 @@
 #include <clasp/cli/clasp_options.h>
 
 #include <algorithm>
+#include <cassert>
+#include <cctype>
+#include <charconv>
 #include <type_traits>
 #include <utility>
 
@@ -152,6 +155,10 @@ void ClingoConfig::add_entry(KeyType key, std::string_view name, std::string_vie
     if (index && !entry) {
         error_("array key without entry");
     }
+    // NOTE: entries at the root would hide clasp entries with the same name
+    if (clingo_key == Key{0} && config_->getKey(key_root(), name) != key_invalid()) {
+        error_("entry already exists: ", name);
+    }
     node.add_subkey(name, clingo_key, Key{static_cast<KeyType>(nodes_.size()), index});
     nodes_.emplace_back(description, std::move(entry));
 }
@@ -236,6 +243,8 @@ auto ClingoConfig::Key::encode_key_id(KeyType key_id) -> KeyType {
 }
 
 [[nodiscard]] auto ClingoConfig::Node::array_at(Key key, KeyType index) const -> Key {
+    // NOTE: indices beyond the size are allowed; setting values of such
+    // elements can extend arrays
     if (entry_ == nullptr || !entry_->size_array()) {
         error_("not an array");
     }
@@ -292,7 +301,9 @@ void ClingoConfig::Node::add_subkey(std::string_view name, Key parent, Key child
     if (child.index()) {
         child = Key{child.key_id(), index_invalid()};
     }
-    subkeys_.emplace(name, child);
+    if (!subkeys_.emplace(name, child).second) {
+        error_("entry already exists: ", name);
+    }
 }
 
 auto ClingoConfig::parse_name_(std::string_view &name) -> std::optional<IndexType> {
@@ -310,7 +321,7 @@ auto ClingoConfig::parse_name_(std::string_view &name) -> std::optional<IndexTyp
             // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
             auto [ptr, code] = std::from_chars(index_str.data(), index_str.data() + index_str.size(), *res);
             // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-            if (code != std::errc{} && ptr != index_str.data() + index_str.size()) {
+            if (code != std::errc{} || ptr != index_str.data() + index_str.size()) {
                 error_("invalid index");
             }
             if (res.value() + 2 >= MaskIndex) {
@@ -333,6 +344,9 @@ auto ClingoConfig::parse_name_(std::string_view &name) -> std::optional<IndexTyp
 }
 
 auto ClingoConfig::parse_path_(Key key, std::string_view path) const -> std::optional<Key> {
+    if (path.ends_with('.')) {
+        error_("empty key");
+    }
     for (size_t start = 0; start < path.size();) {
         auto const &cur = nodes_.at(key.key_id());
 
@@ -400,13 +414,12 @@ void ClingoConfig::str_(Util::OutputBuffer &out, KeyType key, size_t first_inden
         }
     }
     if (arr_len >= 0) {
-        if (int e = arr_len; e > 0) {
-            for (int i = 0, e = arr_len; i != e; ++i) {
+        if (arr_len > 0) {
+            for (int i = 0; i != arr_len; ++i) {
                 out << fi() << "- ";
                 auto sub_key = array_at(key, i);
                 str_(out, sub_key, 0, indent + 2);
             }
-
         } else {
             out << fi() << "[]\n";
         }
