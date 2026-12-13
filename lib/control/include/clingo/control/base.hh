@@ -29,28 +29,29 @@ class TermBaseMap {
     //! Add a new symbol to the map.
     //!
     //! The given function is used to generate an id if the symbol is not
-    //! contained in the map yet.
+    //! contained in the map yet. If it throws, the map is unchanged.
     //!
     //! @param sym the symbol
     //! @param fun the id generator
     //! @return the existing or new id
     template <class F> auto add(Symbol sym, F &&fun) -> prg_id_t {
-        auto [it, ins] = map_.emplace(sym, 0);
-        if (ins) {
-            it.value() = std::invoke(std::forward<F>(fun));
+        if (auto it = map_.find(sym); it != map_.end()) {
+            return it.value();
         }
-        return it.value();
+        auto id = std::invoke(std::forward<F>(fun));
+        map_.emplace(sym, id);
+        return id;
     }
 
     //! Add a symbol with the given id.
     //!
-    //! Throws a runtime error if such an id already exists.
+    //! Throws a runtime error if the symbol already has an id.
     //!
     //! @param sym the symbol
     //! @param id the id
     void add(Symbol sym, prg_id_t id) {
         if (!map_.emplace(sym, id).second) {
-            throw std::runtime_error("collision of term ids");
+            throw std::runtime_error("term already has an id");
         }
     }
 
@@ -79,7 +80,8 @@ class TermBaseMap {
     //! Get the index of the symbol.
     //!
     //! This resulting index can be used to obtain the symbol and its id. The
-    //! index itself is not the id of the symbol.
+    //! index itself is not the id of the symbol. If the symbol is not
+    //! contained, the size of the map is returned.
     //!
     //! @param sym the symbol
     //! @return the index
@@ -103,7 +105,7 @@ class TermBaseMap {
     [[nodiscard]] auto end() const -> Map::const_iterator { return map_.cend(); }
 
   private:
-    Util::ordered_map<SharedSymbol, prg_id_t> map_;
+    Map map_;
 };
 
 //! Interface providing the necessary data to inspect atom, term, and theory bases.
@@ -115,9 +117,9 @@ class BaseView {
     [[nodiscard]] auto bases() const -> Ground::Bases const & { return do_bases(); }
     //! Get a reference to the underlying term bases.
     [[nodiscard]] auto term_base() const -> TermBaseMap const & { return do_term_base(); }
-    //! Get a reference to the underlying facade.
+    //! Get a reference to the underlying clasp program.
     [[nodiscard]] auto clasp_program() const -> Clasp::Asp::LogicProgram const & { return do_clasp_program(); }
-    //! Get a reference to the underlying facade.
+    //! Get a reference to the theory data of the underlying clasp program.
     [[nodiscard]] auto clasp_theory() const -> Potassco::TheoryData const &;
 
   private:

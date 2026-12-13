@@ -116,6 +116,23 @@ class TestConvert:
             0
             """)
 
+    @param("aspif")
+    def test_aspif_term_ids(self, ctl: Control) -> None:
+        """
+        Test that fresh term ids do not collide with term ids read from aspif.
+        """
+        ctl.parse_string(dedent("""\
+                asp 2 0 0
+                1 1 1 1 0 0
+                4 1 0 4 f(1)
+                4 2 0 1 1
+                0
+                """))
+        ctl.parse_string("{b}. #show g(2) : b.")
+        ctl.ground()
+        ctl.solve()
+        assert "4 1 1 4 g(2)\n4 2 1 1 2\n" in ctl.buffer
+
     def test_aspif_single_shot(self, lib: Library) -> None:
         """
         Test that single-shot aspif conversion omits the incremental tag.

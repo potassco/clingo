@@ -314,8 +314,8 @@ class PotasscoBackend : public AbstractProgramBackendImpl {
 
     auto do_term_id(Symbol sym) -> prg_id_t override {
         return terms_->add(sym, [&] {
-            if (max_term_id_ < std::numeric_limits<prg_id_t>::max()) {
-                auto ret = max_term_id_++;
+            if (next_term_id_ < std::numeric_limits<prg_id_t>::max()) {
+                auto ret = static_cast<prg_id_t>(next_term_id_++);
                 program().outputTerm(ret, as_str(sym));
                 return ret;
             }
@@ -325,11 +325,13 @@ class PotasscoBackend : public AbstractProgramBackendImpl {
 
     void do_term_id(Symbol sym, prg_id_t id) override {
         terms_->add(sym, id);
-        max_term_id_ = std::max(max_term_id_, id);
+        // NOTE: fresh ids must not collide with the given ones
+        next_term_id_ = std::max(next_term_id_, uint64_t{id} + 1);
     }
 
     prg_id_t fact_{0};
-    prg_id_t max_term_id_{0};
+    //! The next fresh term id (wider than ids to represent exhaustion).
+    uint64_t next_term_id_{0};
     TermBaseMap *terms_;
 };
 
