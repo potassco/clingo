@@ -20,6 +20,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <utility>
 
 namespace CppClingo::Control {
@@ -86,7 +87,7 @@ class ParseHelper {
     //!
     //! Returns false if the file was not found or raises an error if it was
     //! required.
-    auto process_path(std::string_view path) -> bool { return process_path_(path, true); }
+    auto process_path(std::string_view path) -> bool { return process_path_(path, true, nullptr); }
 
     //! Process includes encountered while parsing.
     [[nodiscard]] auto process_includes() -> BuiltinIncludes {
@@ -95,11 +96,11 @@ class ParseHelper {
             auto const &[parent, include] = includes_.front();
             if (include.type() == Input::IncludeType::system) {
                 auto path = std::filesystem::path(include.value().c_str());
-                if ((path.is_relative() && parent != root_) && process_path_(parent / path, false)) {
+                if ((path.is_relative() && parent != root_) && process_path_(parent / path, false, &include.loc())) {
                     continue;
                 }
 
-                process_path_(path, true);
+                process_path_(path, true, &include.loc());
             } else {
                 if (include.value().view() == "incmode") {
                     includes |= BuiltinIncludes::incmode;
@@ -126,14 +127,19 @@ class ParseHelper {
     //! Parse a program from the given path.
     //!
     //! Returns false if the file was not found or raises an error if it was
-    //! required.
-    auto process_path_(std::filesystem::path path, bool required) -> bool {
+    //! required. Errors are reported at the location of the include
+    //! directive if given.
+    auto process_path_(std::filesystem::path path, bool required, Location const *loc) -> bool {
         if (std::filesystem::exists(path)) {
             path = std::filesystem::canonical(path);
             auto rel = path.root_name() == root_.root_name() ? path.lexically_relative(root_) : path;
             if (!std::filesystem::is_directory(path)) {
                 if (seen_.emplace(path).second) {
                     fin_.open(rel);
+                    if (!fin_.is_open()) {
+                        error_(loc, [&](std::ostream &out) { out << "cannot open file: " << rel; });
+                        return true;
+                    }
                     parser_.init(fin_, *store_->string(rel.string()));
                     process_(path.parent_path());
                 } else {
@@ -142,16 +148,28 @@ class ParseHelper {
                 return true;
             }
             if (required) {
-                CLINGO_REPORT(*log_, error) << "cannot include directory: " << rel;
-                parse_error_ = true;
+                error_(loc, [&](std::ostream &out) { out << "cannot include directory: " << rel; });
             }
             return false;
         }
         if (required) {
-            CLINGO_REPORT(*log_, error) << "file not found: " << path;
-            parse_error_ = true;
+            error_(loc, [&](std::ostream &out) { out << "file not found: " << path; });
         }
         return false;
+    }
+
+    //! Report an error at the given location if there is one.
+    template <class F> void error_(Location const *loc, F const &msg) {
+        parse_error_ = true;
+        if (log_->check(MessageCode::error)) {
+            auto rep = std::optional<Report>{};
+            if (loc != nullptr) {
+                rep.emplace(*log_, MessageCode::error, *loc);
+            } else {
+                rep.emplace(*log_, MessageCode::error);
+            }
+            msg(rep->out());
+        }
     }
 
     // NOLINTBEGIN(cppcoreguidelines-missing-std-forward,bugprone-unchecked-optional-access)

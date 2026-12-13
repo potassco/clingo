@@ -272,6 +272,23 @@ class TestControl:
             """)
         assert msgs == ["<string>:1:15-22: info: function not found `@hun/1`"]
 
+    def test_include_errors(self, tmp_path):
+        """
+        Test that include errors are reported at the include directive.
+        """
+        msgs = []
+        lib = Library(logger=lambda code, msg: msgs.append(msg))
+        ctl = Control(lib)
+        (tmp_path / "dir").mkdir()
+        missing = tmp_path / "missing.lp"
+        with pytest.raises(RuntimeError):
+            ctl.parse_string(f'#include "{missing}".\n#include "{tmp_path / "dir"}".')
+        assert len(msgs) == 2
+        assert msgs[0].startswith("<string>:1:1-")
+        assert "error: file not found:" in msgs[0]
+        assert msgs[1].startswith("<string>:2:1-")
+        assert "error: cannot include directory:" in msgs[1]
+
     def test_join(self):
         """
         Test adding a single parsed statement to a program.
