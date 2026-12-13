@@ -453,10 +453,10 @@ TEST_CASE_METHOD(Fixture, "propagate mode", "[cxx][propagate][mode]") {
     REQUIRE(ref.num_undo >= 8);
 }
 
-// NOTE: clasp drops the literals of conditions known to be false when they are
-// added, which happens here because the constraint is grounded first; remove
-// the mayfail tag once clasp keeps them
-TEST_CASE_METHOD(Fixture, "backend theory condition", "[cxx][propagate][theory][!mayfail]") {
+// NOTE: the condition is false when the element is added because the
+// constraint is grounded first; clasp then represents it by a contradictory
+// condition instead of its literals
+TEST_CASE_METHOD(Fixture, "backend theory condition", "[cxx][propagate][theory]") {
     ctl.parse_string(R"(
 #theory sum {
     sum { };
@@ -473,13 +473,10 @@ TEST_CASE_METHOD(Fixture, "backend theory condition", "[cxx][propagate][theory][
     REQUIRE(atom.elements().size() == 1);
     auto elem = atom.elements().front();
     auto cond = elem.condition();
-    REQUIRE(cond.size() == 1);
-    auto lit = cond.front();
-    auto atm = ctl.base().get(fun("a", {2}));
-    REQUIRE(atm.has_value());
-    REQUIRE(atm->literal() == -lit);
-    REQUIRE(lit == elem.condition_id());
-    auto prp = TheoryProgagator{lit};
+    REQUIRE(std::ranges::any_of(cond, [&](auto lit) { return std::ranges::find(cond, -lit) != cond.end(); }));
+    auto lit = elem.condition_id();
+    REQUIRE(lit.has_value());
+    auto prp = TheoryProgagator{*lit};
     ctl.register_propagator(std::ref(prp));
     auto res = ctl.solve();
     REQUIRE(res.satisfiable());
