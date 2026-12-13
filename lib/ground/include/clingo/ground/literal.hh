@@ -201,7 +201,7 @@ class LitExternal : public Lit {
 
     ScriptCallback *ctx_;
     Location loc_;
-    String name_;
+    SharedString name_;
     UTerm lhs_;
     UTermVec args_;
     std::optional<bool> callable_cache_;

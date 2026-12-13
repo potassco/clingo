@@ -191,7 +191,7 @@ TEST_CASE("logger_test") {
         REQUIRE(ground("d(1..3). p(X) : d(X) | q.").empty());
     }
     // test fast cleanup here
-    auto res = store->gc(true);
+    auto res = store->gc(true).value();
     REQUIRE(std::get<0>(res) == 0); // no owners
     REQUIRE(std::get<1>(res) == 0); // no symbols
 }
@@ -240,6 +240,8 @@ TEST_CASE("grounder_interrupt") {
     auto stop = Util::StopFlag{};
     stop.request_stop();
     REQUIRE(grd.ground(params, nullptr, &stop) == GroundResult::interrupted);
+    // the symbols of the stopped step can still be collected
+    REQUIRE(store->gc(false).has_value());
     REQUIRE_THROWS_AS(grd.ground(params), std::logic_error);
     REQUIRE_THROWS_AS(grd.check_usable(), std::logic_error);
     // further input is rejected, too

@@ -3,12 +3,15 @@
 
 #include <clingo/util/compiler.hh>
 #include <clingo/util/print.hh>
+#include <clingo/util/small_vector.hh>
 #include <clingo/util/unordered_set.hh>
 
 #include <atomic>
-#include <condition_variable>
+#include <cmath>
 #include <cstddef>
+#include <limits>
 #include <mutex>
+#include <stdexcept>
 
 // #define DEBUG_GC
 
@@ -23,6 +26,13 @@ auto bigint_refcount(uint64_t repr) -> std::atomic_size_t &;
 namespace {
 
 using namespace SymbolRep;
+
+//! Whether to collect garbage whenever it is safe to stress test marking.
+#ifdef CLINGO_GC_STRESS
+constexpr bool stress = true;
+#else
+constexpr bool stress = false;
+#endif
 
 struct Sized {
     uint64_t size : 63;
@@ -499,9 +509,17 @@ template <class Allocator> class DefaultSymbolStore : public SymbolStore {
     DefaultSymbolStore(DefaultSymbolStore &&) noexcept = delete;
     ~DefaultSymbolStore() noexcept override { clear(); }
 
-    [[nodiscard]] auto do_num(Number num) -> Symbol override {
-        auto jt = numbers_.insert(std::move(num)).first;
-        return Symbol::from_rep(Number::to_repr(*jt));
+    [[nodiscard]] auto do_num(Number num, bool referenced) -> Symbol override {
+        auto [jt, ins] = numbers_.insert(std::move(num));
+        if (ins) {
+            created_();
+        }
+        auto ret = Symbol::from_rep(Number::to_repr(*jt));
+        // NOTE: the reference must be acquired while the store is locked
+        if (referenced) {
+            ret.acquire();
+        }
+        return ret;
     }
 
     [[nodiscard]] auto do_fun(String name, SymbolSpan args, bool sign, bool referenced) -> Symbol override {
@@ -572,7 +590,53 @@ template <class Allocator> class DefaultSymbolStore : public SymbolStore {
         }
     }
 
-    void do_gc_block([[maybe_unused]] bool block) noexcept override {}
+    void do_gc_block() override { ++blocked_; }
+
+    void do_gc_unblock() noexcept override {
+        assert(blocked_ > 0);
+        if (--blocked_ == 0 && requested_) {
+            serve();
+        }
+    }
+
+    void do_gc_yield() override {
+        // NOTE: in the single-threaded case, all blocks belong to the caller
+        if ((stress || requested_) && blocked_ == 1) {
+            serve();
+        }
+    }
+
+    auto do_gc(bool shutdown, bool request) -> std::optional<GCStats> override {
+        if (blocked_ > 0) {
+            requested_ = requested_ || request;
+            return std::nullopt;
+        }
+        return collect(shutdown);
+    }
+
+    //! Serve a collection request at a point where it is safe.
+    //!
+    //! Requests are advisory: if the collection fails, the exception is
+    //! dropped and so is the request. The failed collection keeps all
+    //! symbols.
+    void serve() noexcept {
+        try {
+            std::ignore = collect(false);
+        } catch (...) { // NOLINT(bugprone-empty-catch)
+        }
+    }
+
+    void do_gc_configure(double factor, size_t minimum) override {
+        if (!(factor >= 0) || std::isinf(factor)) {
+            throw std::invalid_argument{"garbage collection factor must be finite and non-negative"};
+        }
+        factor_ = factor;
+        minimum_ = minimum;
+        rearm_();
+    }
+
+    //! Check whether a collection has been requested.
+    [[nodiscard]] auto requested() const -> bool { return requested_; }
 
     void do_gc_add_owner(SymbolOwner const &owner) override { owners_.emplace(&owner); }
 
@@ -605,18 +669,40 @@ template <class Allocator> class DefaultSymbolStore : public SymbolStore {
         return check(tuples_, tuple_ref) || check(strings_, string_ref) || check(numbers_, number_ref);
     }
 
-    auto do_gc(bool shutdown) -> std::tuple<size_t, size_t, size_t> override {
+    //! Run a collection independent of any blocks.
+    //!
+    //! If the collection fails, all symbols are kept and no marks are left
+    //! behind.
+    auto collect(bool shutdown) -> GCStats {
 #ifdef DEBUG_GC
         printf("performing gc\n");
 #endif
+        requested_ = false;
         // clear decremented bits
         clear_dec_();
         // try to avoid mark and sweep on shutdown
         if (shutdown && owners_.empty() && !held_()) {
-            auto collected = tuples_.size() + strings_.size() + numbers_.size();
+            auto collected = size_();
             clear();
+            rearm_();
             return {0, 0, collected};
         }
+        try {
+            mark_();
+        } catch (...) {
+            // NOTE: marks left behind would make the next collection skip the
+            // children of marked tuples; rearming avoids requesting further
+            // collections that are likely to fail again
+            unmark_();
+            rearm_();
+            throw;
+        }
+        return sweep_();
+    }
+
+  private:
+    //! Mark all symbols that have to be kept.
+    void mark_() {
         SymbolCollector collector;
         // mark referenced tuples
         for (auto const &key : tuples_) {
@@ -639,6 +725,23 @@ template <class Allocator> class DefaultSymbolStore : public SymbolStore {
         for (auto const *owner : owners_) {
             owner->mark(collector);
         }
+    }
+
+    //! Remove all marks.
+    void unmark_() noexcept {
+        for (auto const &key : tuples_) {
+            unmark_ref(tuple_ref(key));
+        }
+        for (auto const &key : strings_) {
+            unmark_ref(string_ref(key));
+        }
+        for (auto const &key : numbers_) {
+            unmark_ref(number_ref(key));
+        }
+    }
+
+    //! Delete all unmarked symbols and remove the marks.
+    auto sweep_() noexcept -> GCStats {
         // mark static strings, which are kept until the store is cleared but
         // only count as kept if they are referenced
         auto pinned = size_t{0};
@@ -659,7 +762,7 @@ template <class Allocator> class DefaultSymbolStore : public SymbolStore {
                 ++it;
             } else {
                 ++collected;
-                auto const &x = it.key();
+                auto x = it.key();
                 // NOTE: erase won't throw
                 it = tuples_.erase(it);
                 x.destroy(alloc_);
@@ -678,7 +781,7 @@ template <class Allocator> class DefaultSymbolStore : public SymbolStore {
                 printf("  delete string: %s\n", CharArray::from_repr(KeyCharArray::to_repr(*it)).data());
 #endif
                 ++collected;
-                auto const &x = it.key();
+                auto x = it.key();
                 // NOTE: erase won't throw
                 it = strings_.erase(it);
                 x.destroy(alloc_);
@@ -702,10 +805,35 @@ template <class Allocator> class DefaultSymbolStore : public SymbolStore {
         printf("  kept:      %zu\n", kept);
         printf("  collected: %zu\n", collected);
 #endif
+        rearm_();
         return {owners_.size(), kept - pinned, collected};
     }
 
-  private:
+    //! The number of symbols in the store.
+    [[nodiscard]] auto size_() const -> size_t { return tuples_.size() + strings_.size() + numbers_.size(); }
+
+    //! Count a newly created symbol and request a collection once the
+    //! threshold for automatic collection is reached.
+    void created_() noexcept {
+        if (++created_count_ >= threshold_) {
+            requested_ = true;
+        }
+    }
+
+    //! Reset the threshold for automatic collection relative to the symbols
+    //! in the store.
+    void rearm_() noexcept {
+        created_count_ = 0;
+        threshold_ = std::numeric_limits<size_t>::max();
+        if (factor_ > 0) {
+            auto scaled = factor_ * static_cast<double>(size_());
+            // NOTE: conversion of too large doubles is undefined
+            if (scaled < static_cast<double>(threshold_)) {
+                threshold_ = std::max(minimum_, static_cast<size_t>(scaled));
+            }
+        }
+    }
+
     //! Hash owners by address.
     struct OwnerHash {
         auto operator()(SymbolOwner const *owner) const -> size_t {
@@ -732,6 +860,7 @@ template <class Allocator> class DefaultSymbolStore : public SymbolStore {
             auto [jt, ins] = table.emplace(arr);
             if (ins) {
                 jt.key().unmark();
+                created_();
             } else {
                 arr.destroy(alloc_);
             }
@@ -760,26 +889,43 @@ template <class Allocator> class DefaultSymbolStore : public SymbolStore {
     TupleSet tuples_;
     OwnerSet owners_;
     StaticStringSet static_strings_;
+    size_t blocked_ = 0;
+    //! Whether a collection has been requested while blocks were held.
+    bool requested_ = false;
+    //! The factor for automatic collection (zero if disabled).
+    double factor_ = 0;
+    //! The minimum number of symbols created before an automatic collection.
+    size_t minimum_ = 0;
+    //! The number of symbols created since the last collection.
+    size_t created_count_ = 0;
+    //! The number of created symbols triggering an automatic collection.
+    size_t threshold_ = std::numeric_limits<size_t>::max();
 };
 
 //! Simple thread-safe symbol store.
 //!
+//! No thread ever waits for another one except for the mutex, which is never
+//! held while waiting or calling back into user code. Garbage collections
+//! requested while blocks are held are run by the first thread that reaches a
+//! point where this is safe: when the last block is released or when the only
+//! blocking thread yields.
+//!
 //! More fine-grained locking is possible and also a shared lock is interesting.
 template <class Alloc> class SharedSymbolStore : public SymbolStore {
   public:
-    [[nodiscard]] auto do_num(Number num) -> Symbol override {
+    [[nodiscard]] auto do_num(Number num, bool referenced) -> Symbol override {
         std::unique_lock ulock{mutex_};
-        return store_.do_num(std::move(num));
+        return forward_(store_.do_num(std::move(num), referenced));
     }
 
     [[nodiscard]] auto do_fun(String name, SymbolSpan args, bool sign, bool referenced) -> Symbol override {
         std::unique_lock ulock{mutex_};
-        return store_.do_fun(name, args, sign, referenced);
+        return forward_(store_.do_fun(name, args, sign, referenced));
     }
 
     [[nodiscard]] auto do_tup(SymbolSpan args, bool referenced) -> Symbol override {
         std::unique_lock ulock{mutex_};
-        return store_.do_tup(args, referenced);
+        return forward_(store_.do_tup(args, referenced));
     }
 
     [[nodiscard]] auto do_fun_find(String name, SymbolSpan args, bool sign) -> std::optional<Symbol> override {
@@ -795,25 +941,56 @@ template <class Alloc> class SharedSymbolStore : public SymbolStore {
     [[nodiscard]] auto do_string(std::string_view str, bool referenced) -> String override {
         assert(!str.empty());
         std::unique_lock ulock{mutex_};
-        return store_.do_string(str, referenced);
+        return forward_(store_.do_string(str, referenced));
     }
 
     [[nodiscard]] auto do_static_string(std::string_view str) -> String override {
         std::unique_lock ulock{mutex_};
-        return store_.do_static_string(str);
+        return forward_(store_.do_static_string(str));
     }
 
-    void do_gc_block(bool block) noexcept override {
+    void do_gc_block() override {
         std::unique_lock ulock{mutex_};
-        if (block) {
-            ++blocked_;
-        } else {
-            assert(blocked_ > 0);
-            if (--blocked_ == 0) {
-                ulock.unlock();
-                cv_.notify_one();
-            }
+        auto &depth = depth_entry_();
+        depth.first = this;
+        ++depth.second;
+        ++blocked_;
+    }
+
+    void do_gc_unblock() noexcept override {
+        std::unique_lock ulock{mutex_};
+        auto &depths = depths_();
+        auto it = std::ranges::find(depths, this, &Depths::value_type::first);
+        assert(blocked_ > 0 && it != depths.end() && it->second > 0);
+        // NOTE: an entry with zero blocks is free to be reused; the check
+        // only guards against unbalanced calls from the wrong thread
+        if (it != depths.end() && --it->second == 0) {
+            it->first = nullptr;
         }
+        if (--blocked_ == 0 && requested_.load(std::memory_order_relaxed)) {
+            serve_();
+        }
+    }
+
+    void do_gc_yield() override {
+        if (!stress && !requested_.load(std::memory_order_relaxed)) {
+            return;
+        }
+        // NOTE: the depth is thread local and can be checked without locking;
+        // a thread holding further blocks might still use floating symbols
+        if (depth_() != 1) {
+            return;
+        }
+        std::unique_lock ulock{mutex_};
+        // NOTE: if other threads block, the request is left to them
+        if (blocked_ == 1 && (stress || requested_.load(std::memory_order_relaxed))) {
+            serve_();
+        }
+    }
+
+    void do_gc_configure(double factor, size_t minimum) override {
+        std::unique_lock ulock{mutex_};
+        store_.gc_configure(factor, minimum);
     }
 
     void do_gc_add_owner(SymbolOwner const &owner) override {
@@ -826,11 +1003,17 @@ template <class Alloc> class SharedSymbolStore : public SymbolStore {
         store_.gc_del_owner(owner);
     }
 
-    auto do_gc(bool shutdown) -> std::tuple<size_t, size_t, size_t> override {
+    auto do_gc(bool shutdown, bool request) -> std::optional<GCStats> override {
         std::unique_lock ulock{mutex_};
-        cv_.wait(ulock, [this] { return blocked_ == 0; });
+        if (blocked_ > 0) {
+            if (request) {
+                requested_.store(true, std::memory_order_relaxed);
+            }
+            return std::nullopt;
+        }
+        requested_.store(false, std::memory_order_relaxed);
         std::atomic_thread_fence(std::memory_order::seq_cst);
-        return store_.gc(shutdown);
+        return store_.collect(shutdown);
     }
 
     ~SharedSymbolStore() noexcept override {
@@ -839,10 +1022,67 @@ template <class Alloc> class SharedSymbolStore : public SymbolStore {
     }
 
   private:
+    //! The blocks held by a thread per store.
+    //!
+    //! A thread typically blocks a single store, so a few entries are kept
+    //! inline to avoid allocating; entries are reused but never removed.
+    using Depths = Util::small_vector<std::pair<SharedSymbolStore const *, size_t>, 4>;
+
+    //! Get the blocks held by the calling thread on all stores.
+    //!
+    //! Only entries of stores with blocks are associated with their stores;
+    //! the others hold null pointers and can be reused.
+    static auto depths_() -> Depths & {
+        thread_local Depths depths;
+        return depths;
+    }
+
+    //! Forward a collection request of the wrapped store, which requests
+    //! automatic collections, with the mutex locked.
+    template <class T> auto forward_(T &&res) -> T {
+        if (store_.requested()) {
+            requested_.store(true, std::memory_order_relaxed);
+        }
+        return std::forward<T>(res);
+    }
+
+    //! Serve a collection request with the mutex locked.
+    void serve_() noexcept {
+        requested_.store(false, std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order::seq_cst);
+        store_.serve();
+    }
+
+    //! Get the number of blocks the calling thread holds on this store.
+    [[nodiscard]] auto depth_() const -> size_t {
+        auto &depths = depths_();
+        auto it = std::ranges::find(depths, this, &Depths::value_type::first);
+        return it != depths.end() ? it->second : 0;
+    }
+
+    //! Get the entry of this store, which is free if the calling thread holds
+    //! no blocks.
+    auto depth_entry_() -> Depths::value_type & {
+        auto &depths = depths_();
+        if (auto it = std::ranges::find(depths, this, &Depths::value_type::first); it != depths.end()) {
+            return *it;
+        }
+        if (auto it = std::ranges::find(depths, nullptr, &Depths::value_type::first); it != depths.end()) {
+            return *it;
+        }
+        depths.emplace_back(nullptr, 0);
+        return depths.back();
+    }
+
     std::mutex mutex_;
-    std::condition_variable cv_;
     DefaultSymbolStore<Alloc> store_;
+    //! The number of blocks held by all threads.
     size_t blocked_ = 0;
+    //! Whether a collection has been requested while blocks were held.
+    //!
+    //! The flag is only modified with the mutex locked but read without
+    //! locking when yielding.
+    std::atomic_bool requested_ = false;
 };
 
 auto default_symbol_store_() -> USymbolStore & {
@@ -1218,7 +1458,7 @@ auto SymbolStore::num(Number num) noexcept -> SharedSymbol {
     if (auto res = num.as_int(); res) {
         return SharedSymbol{Symbol::from_rep(Number::to_repr(num)), false};
     }
-    return SharedSymbol{do_num(std::move(num)), true};
+    return SharedSymbol{do_num(std::move(num), true), false};
 }
 
 auto SymbolStore::num(int32_t num) noexcept -> SharedSymbol {
@@ -1259,7 +1499,7 @@ auto SymbolStore::num_ref(Number num) noexcept -> Symbol {
     if (auto res = num.as_int(); res) {
         return Symbol::from_rep(Number::to_repr(num));
     }
-    return do_num(std::move(num));
+    return do_num(std::move(num), false);
 }
 
 auto SymbolStore::tup_ref(SymbolSpan args) -> Symbol {
@@ -1315,6 +1555,11 @@ auto default_symbol_store() -> SymbolStore & {
 }
 
 auto make_symbol_store(bool slotted, bool shared) -> USymbolStore {
+#ifdef CLINGO_GC_STRESS
+    // NOTE: freed symbols must not be reused right away so that sanitizers
+    // detect accesses to collected symbols
+    slotted = false;
+#endif
     if (shared) {
         if (slotted) {
             return std::make_unique<SharedSymbolStore<SlottedAlloc>>();

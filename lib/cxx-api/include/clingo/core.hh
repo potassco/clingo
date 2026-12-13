@@ -620,6 +620,31 @@ class Library {
     //! @param acquire whether to acquire the library object
     explicit Library(clingo_lib_t *rep, bool acquire) : rep_{rep, acquire} {}
 
+    //! Configure automatic garbage collection of the library's symbols.
+    //!
+    //! A collection is run once the number of symbols created since the last
+    //! collection (or configuration) reaches the given factor times the number
+    //! of symbols in the library after it, but at least the given minimum. A factor of zero disables
+    //! automatic collection, which is the default.
+    //!
+    //! @param factor the factor (finite and non-negative)
+    //! @param minimum the minimum number of symbols created before a collection
+    void configure_collection(double factor, size_t minimum = 65536) {
+        Detail::handle_error(clingo_lib_configure_collection(rep_.get(), factor, minimum));
+    }
+
+    //! Schedule a garbage collection of the library's symbols.
+    //!
+    //! The collection runs right away if no thread is using the library's
+    //! symbols and otherwise at the next point where this is safe.
+    //!
+    //! @return whether the collection ran right away
+    auto collect_symbols() -> bool { // NOLINT(readability-make-member-function-const)
+        auto collected = false;
+        Detail::handle_error(clingo_lib_collect_symbols(rep_.get(), &collected));
+        return collected;
+    }
+
     //! Report a message via the library's logger.
     //!
     //! The message is dropped if the log level of the logger excludes it.

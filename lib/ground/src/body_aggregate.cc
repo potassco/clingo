@@ -636,4 +636,28 @@ auto LitBdAggrStrat::do_equal_to(Lit const &other) const -> bool {
     return x != nullptr && state_ == x->state_;
 }
 
+void StateBdAggr::mark(SymbolCollector &gc) const {
+    // NOTE: the keys hold the values of the global variables followed by the
+    // values of the guards
+    auto n = global_.size() + guards_.size();
+    for (auto const &[key, atom] : base_.atoms()) {
+        mark_symbols(gc, {key, n});
+        atom.bound().mark(gc);
+    }
+    for (auto const &[key, conds] : tuples_) {
+        mark_symbols(gc, key->span());
+    }
+    base_.mark_context(gc);
+}
+
+void StateBdAggrStrat::mark(SymbolCollector &gc) const {
+    // NOTE: the elements of the current aggregate are only used during a
+    // nested instantiation, which does not yield to garbage collection
+    auto n = global_.size() + guards_.size();
+    for (auto const &[key, atom] : atoms_) {
+        mark_symbols(gc, {key, n});
+        atom.mark(gc);
+    }
+}
+
 } // namespace CppClingo::Ground

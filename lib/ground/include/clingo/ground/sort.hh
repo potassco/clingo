@@ -117,6 +117,13 @@ class AtomSortAggr {
     //! Get the elements that have to be propagated.
     [[nodiscard]] auto todo_elems() -> std::span<size_t const>;
 
+    //! Mark the accumulated values.
+    void mark(SymbolCollector &gc) const {
+        for (auto const &[sym, state] : values_) {
+            gc.mark(sym);
+        }
+    }
+
   private:
     Elems elems_;
     Values values_;
@@ -160,8 +167,12 @@ class BaseSortAggr : public BaseImpl<std::pair<size_t, Symbol>, BaseSortAggr> {
 
     //! Get the underlying atoms.
     [[nodiscard]] auto atoms() -> AtomMap &;
+    //! Get the underlying atom map.
+    [[nodiscard]] auto atoms() const -> AtomMap const & { return atoms_; }
     //! Get the derived atoms.
     [[nodiscard]] auto derived() -> AtomSet &;
+    //! Get the derived atoms.
+    [[nodiscard]] auto derived() const -> AtomSet const & { return derived_; }
 
   private:
     AtomMap atoms_;
@@ -227,6 +238,8 @@ class StateSortAggr : public State {
 
     //! Output all previously grounded aggregates.
     void output(Logger &log, SymbolStore &store, OutputStm &out) override;
+    //! Mark the symbols held by the state.
+    void mark(SymbolCollector &gc) const override;
 
   private:
     //! Enqueue the given atom for propagation.
@@ -388,6 +401,16 @@ class AtomSortAggrStrat {
     //! defined.
     void define(size_t index, size_t uid);
 
+    //! Mark the symbols of the pairs and elements.
+    void mark(SymbolCollector &gc) const {
+        for (auto const &pair : pairs_) {
+            gc.mark(pair.sym);
+        }
+        for (auto const &[sym, conds] : elems_) {
+            gc.mark(sym);
+        }
+    }
+
   private:
     std::vector<Pair> pairs_;
     std::vector<Elem> elems_;
@@ -437,6 +460,8 @@ class StateSortAggrStrat : public State {
 
     //! Nothing to output because aggregates are defined when they are output.
     void output(Logger &log, SymbolStore &store, OutputStm &out) override;
+    //! Mark the symbols held by the state.
+    void mark(SymbolCollector &gc) const override;
 
   private:
     using AtomMap = Util::ordered_map<Symbol const *, AtomSortAggrStrat, Util::array_hash, Util::array_equal_to>;

@@ -783,4 +783,25 @@ auto StmCondLit::do_priority() const -> size_t {
     return prio_;
 }
 
+void StateCondLit::mark(SymbolCollector &gc) const {
+    for (auto const &[key, atom] : atoms_) {
+        mark_symbols(gc, {key, global_.size()});
+    }
+    // NOTE: the keys of elements start with the index of their atom
+    for (auto const &[key, elem] : elems_) {
+        mark_symbols(gc, {std::next(key), local_.size()});
+    }
+    base_empty_.mark_context(gc);
+    base_premise_.mark_context(gc);
+    base_lit_.mark_context(gc);
+}
+
+void StateCondLitStrat::mark(SymbolCollector &gc) const {
+    // NOTE: the elements of the current literal are only used during a
+    // nested instantiation, which does not yield to garbage collection
+    for (auto const &[key, atom] : atoms_) {
+        mark_symbols(gc, {key, global_.size()});
+    }
+}
+
 } // namespace CppClingo::Ground

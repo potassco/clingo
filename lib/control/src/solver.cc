@@ -365,8 +365,19 @@ class ProgramBackendImpl : public AbstractProgramBackendImpl {
     TermBaseMap *terms_;
 };
 
+//! The symbols added to a model by the user.
+//!
+//! NOTE: the symbols are referenced because callers like the Python API do
+//! not keep them alive while the model is printed.
 class ModelExtend : public Clasp::OutputTable::Theory {
   public:
+    ModelExtend() = default;
+    ModelExtend(ModelExtend const &other) = delete;
+    ModelExtend(ModelExtend &&other) = delete;
+    auto operator=(ModelExtend const &other) -> ModelExtend & = delete;
+    auto operator=(ModelExtend &&other) -> ModelExtend & = delete;
+    ~ModelExtend() override { clear(); }
+
     auto first([[maybe_unused]] const Clasp::Model &m) -> char const * override {
         if (!std::exchange(sorted_, true)) {
             std::ranges::sort(syms_);
@@ -383,10 +394,18 @@ class ModelExtend : public Clasp::OutputTable::Theory {
         return nullptr;
     }
     void clear() {
+        for (auto const &sym : syms_) {
+            sym.release();
+        }
         syms_.clear();
         sorted_ = true;
     }
     void add(SymbolSpan symbols) {
+        // NOTE: references are only taken once the symbols are stored
+        syms_.reserve(syms_.size() + symbols.size());
+        for (auto const &sym : symbols) {
+            sym.acquire();
+        }
         syms_.insert(syms_.end(), symbols.begin(), symbols.end());
         sorted_ = sorted_ && std::ranges::is_sorted(syms_);
     }
@@ -994,6 +1013,9 @@ class Solver::Impl::AspifBackend : public ProgramBackend, public TheoryBackend {
         if (!sig) {
             throw std::runtime_error{"unexpected symbol for atom in aspif file"};
         }
+        // NOTE: the grounder marks the bases, which must not change during a
+        // collection
+        auto lock = GCLock{solver_->impl_->grd_.store()};
         auto &base = solver_->impl_->grd_.base().add_base(*sig);
         auto it = base.add(sym, Ground::StateAtom::derived, [lit] { return lit; }).first;
         if (std::cmp_not_equal(it->second.id, lit)) {
@@ -1487,6 +1509,16 @@ auto Solver::ground(Input::ProgramParamVec const &params, Ground::ScriptCallback
         impl_->grd_.check_usable();
         impl_->prepare_();
         res = impl_->grd_.ground(params, ctx != nullptr ? ctx : impl_->scripts_, stop);
+#ifdef CLINGO_GC_STRESS
+        // NOTE: stress test garbage collection between ground calls to find
+        // symbols that are kept without being referenced; like a yield, this
+        // only collects if the caller holds no further blocks, which is not
+        // the case when grounding from a script callback of another ground
+        {
+            auto lock = GCLock{impl_->grd_.store()};
+            impl_->grd_.store().gc_yield();
+        }
+#endif
         impl_->clasp_->ctx.report(Grounded{params});
         buf().flush();
     }
@@ -1541,6 +1573,9 @@ void Solver::Impl::simplify_() {
         return val == trueValue(slit) ? TruthValue::top : TruthValue::bot;
     };
     CLINGO_REPORT(grd_.log(), debug) << "simplify...";
+    // NOTE: the grounder marks the bases, which must not change during a
+    // collection
+    auto lock = GCLock{grd_.store()};
     size_t rem = 0;
     size_t fact = 0;
     for (auto const &base : grd_.base().atoms()) {

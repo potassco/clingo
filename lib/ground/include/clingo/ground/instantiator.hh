@@ -96,6 +96,15 @@ class Matcher {
     void print(std::ostream &out) const { do_print(out); }
     //! Get the type of the matcher.
     [[nodiscard]] auto type() const -> MatcherType { return do_type(); }
+    //! Check whether garbage can be collected between matches.
+    //!
+    //! This is the case if the matcher's state only refers to symbols marked
+    //! by the bases. Used for the first matcher of an instantiation: after
+    //! backjumping to it, the following matchers start over and it rebinds
+    //! its variables with the next match, so nothing bound before a
+    //! collection is read after it. Since top-level instantiations bind no
+    //! variables in advance, only full matchers yield in practice.
+    [[nodiscard]] auto yieldable() const -> bool { return do_yieldable(); }
 
   private:
     virtual void do_init(InstantiationContext const &ctx, size_t gen) = 0;
@@ -103,6 +112,7 @@ class Matcher {
     [[nodiscard]] virtual auto do_next(EvalContext const &ctx) -> bool = 0;
     virtual void do_print(std::ostream &out) const = 0;
     [[nodiscard]] virtual auto do_type() const -> MatcherType { return MatcherType::all_atoms; }
+    [[nodiscard]] virtual auto do_yieldable() const -> bool { return false; }
 };
 //! A unique pointer to a matcher.
 using UMatcher = std::unique_ptr<Matcher>;
@@ -186,8 +196,13 @@ class Instantiator {
     //! Find all assignments for the added matchers.
     //!
     //! Assignments are reported via the InstanceCallback.
-    [[nodiscard]] auto instantiate(Logger &log, SymbolStore &store, OutputStm &out, Util::StopFlag *stop)
-        -> GroundResult;
+    //!
+    //! If yield is set, garbage may be collected between the matches of the
+    //! first matcher (see Matcher::yieldable). Nested instantiations must not
+    //! yield because the enclosing instantiation might use symbols that are
+    //! neither referenced nor marked.
+    [[nodiscard]] auto instantiate(Logger &log, SymbolStore &store, OutputStm &out, Util::StopFlag *stop,
+                                   bool yield = false) -> GroundResult;
     //! Add instantiators that need grounding to queue.
     void propagate(SymbolStore &store, OutputStm &out, Queue &queue);
     //! Print the instantiator.
@@ -217,6 +232,7 @@ class Instantiator {
         void print(std::ostream &out, size_t index) const;
         [[nodiscard]] auto depend() const -> DependVec const &;
         [[nodiscard]] auto backjumpable() const -> bool;
+        [[nodiscard]] auto yieldable() const -> bool;
         void block();
 
       private:
@@ -244,6 +260,11 @@ class Queue {
     //! Propagate instantiators with the given index.
     void propagate(size_t index);
     //! Process previously enqueued instantiators.
+    //!
+    //! Garbage collection may run before each instantiation and between the
+    //! matches of the first matcher of an instantiation if it is yieldable
+    //! (see SymbolStore::gc_yield and Matcher::yieldable), so the symbols held
+    //! across these points must be referenced or marked by symbol owners.
     [[nodiscard]] auto process(Logger &log, SymbolStore &store, OutputStm &out) -> GroundResult;
     //! Release the contained instantiators.
     auto release() -> std::vector<Instantiator> { return std::move(insts_); }

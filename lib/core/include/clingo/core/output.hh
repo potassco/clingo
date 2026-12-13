@@ -233,9 +233,6 @@ class OutputStm {
     //! End the current (incremental) grounding step.
     void end_ground() { do_end_ground(); }
 
-    //! Mark owned symbols.
-    void mark(SymbolCollector &gc) { do_mark(gc); }
-
     //! Simplify stored state in the output.
     void simplify(std::function<TruthValue(prg_lit_t)> const &pred) { do_simplify(pred); }
 
@@ -277,7 +274,6 @@ class OutputStm {
     virtual void do_record_dependencies(bool value) = 0;
     virtual void do_end_ground() = 0;
 
-    virtual void do_mark(SymbolCollector &gc) = 0;
     virtual void do_simplify(std::function<TruthValue(prg_lit_t)> const &pred) = 0;
 
     size_t next_uid_ = 1;

@@ -153,6 +153,40 @@ class Library:
             message: The message.
         """
 
+    def collect_symbols(self) -> bool:
+        """
+        Schedule a garbage collection of the library's symbols.
+
+        The collection runs right away if no thread is using the library's
+        symbols and otherwise at the next point where this is safe, like
+        between instantiations while grounding. Symbol objects always keep
+        their symbols alive.
+
+        Returns:
+            Whether the collection ran right away.
+        """
+
+    def configure_collection(self, factor: float, minimum: int = 65536) -> None:
+        """
+        Configure automatic garbage collection of the library's symbols.
+
+        A collection is run once the number of symbols created since the last
+        collection (or configuration) reaches the given factor times the
+        number of symbols in the library after it, but at least the given
+        minimum. This bounds the time
+        spent collecting to a constant factor of the time spent creating
+        symbols. A factor of zero disables automatic collection, which is the
+        default.
+
+        Collections only run at points where they are safe, like between
+        instantiations while grounding. Symbol objects always keep their
+        symbols alive.
+
+        Args:
+            factor: The factor (finite and non-negative).
+            minimum: The minimum number of symbols created before a collection.
+        """
+
 class Position:
     """
     Represents a position in a source file.

@@ -75,6 +75,10 @@ auto Instantiator::BackjumpMatcher::backjumpable() const -> bool {
     return backjumpable_;
 }
 
+auto Instantiator::BackjumpMatcher::yieldable() const -> bool {
+    return matcher_->yieldable();
+}
+
 void Instantiator::BackjumpMatcher::block() {
     backjumpable_ = false;
 }
@@ -116,7 +120,8 @@ void Instantiator::print(std::ostream &out) const {
     });
 }
 
-auto Instantiator::instantiate(Logger &log, SymbolStore &store, OutputStm &out, Util::StopFlag *stop) -> GroundResult {
+auto Instantiator::instantiate(Logger &log, SymbolStore &store, OutputStm &out, Util::StopFlag *stop, bool yield)
+    -> GroundResult {
     auto timer = ProfileTimer{stats_ != nullptr ? &stats_->time_instantiate : nullptr};
     enqueued_ = false;
     auto ie = matchers_.rend();
@@ -125,9 +130,15 @@ auto Instantiator::instantiate(Logger &log, SymbolStore &store, OutputStm &out, 
     auto ctx = EvalContext{log, store, out, ass_};
     it->match(ctx);
     CLINGO_REPORT(log, trace) << "  instantiate: " << *this;
+    // NOTE: when backjumping to the first matcher, the following matchers
+    // start over, so only the variables bound by the first matcher are in use
+    auto yieldable = yield && it->yieldable();
     do {
         if (stop != nullptr && stop->stop_requested()) {
             return GroundResult::interrupted;
+        }
+        if (yieldable && it == ie - 1) {
+            store.gc_yield();
         }
         CLINGO_REPORT(log, trace) << "    start at " << std::distance(it, ie) - 1;
         if (it->next(ctx)) {
@@ -221,7 +232,10 @@ auto Queue::process(Logger &log, SymbolStore &store, OutputStm &out) -> GroundRe
                 inst->init(InstantiationContext{log, store, out}, gen);
             }
             for (auto *inst : current) {
-                if (auto res = inst->instantiate(log, store, out, stop_); res != GroundResult::ok) {
+                // NOTE: between instantiations, all symbols in use are
+                // referenced or marked by the grounder and its states
+                store.gc_yield();
+                if (auto res = inst->instantiate(log, store, out, stop_, true); res != GroundResult::ok) {
                     return res;
                 }
             }

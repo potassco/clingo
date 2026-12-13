@@ -9,6 +9,9 @@
 #include <potassco/program_opts/program_options.h>
 #include <potassco/program_opts/typed_value.h>
 
+#include <cmath>
+#include <utility>
+
 namespace CppClingo::CAPI {
 
 inline auto split(std::string_view const &source, char const *delimiter = " ") -> std::vector<std::string_view> {
@@ -26,6 +29,10 @@ inline auto split(std::string_view const &source, char const *delimiter = " ") -
     }
     return results;
 }
+
+//! The default minimum number of symbols created before an automatic garbage
+//! collection.
+constexpr size_t default_gc_minimum = 65536;
 
 class ClingoOptions {
   public:
@@ -76,6 +83,18 @@ class ClingoOptions {
             }
             solver_opts_.iquery = value;
             return is_id;
+        };
+        auto parse_collect = [this](std::string_view value) {
+            if (value == "no") {
+                store_->gc_configure(0, 0);
+                return true;
+            }
+            auto cfg = std::pair{0.0, default_gc_minimum};
+            if (Potassco::stringTo(value, cfg) != std::errc{} || !(cfg.first >= 0) || std::isinf(cfg.first)) {
+                return false;
+            }
+            store_->gc_configure(cfg.first, cfg.second);
+            return true;
         };
         auto parse_level = [this](std::string_view value) {
             if (auto lvl = LogLevel::info; values<LogLevel>({
@@ -307,6 +326,12 @@ class ClingoOptions {
         root.addOptions("Basic Options")                                                                          //
             ("single-shot", flag(solver_opts_.single_shot = false), "Force single shot solving")                  //
             ("@1,log-level", parse(parse_level).arg("<level>"), "Set log level to {error|warn|info|debug|trace}") //
+            ("@2,collect-symbols", parse(parse_collect).arg("<f>[,<m>]"),
+             "Collect unused symbols automatically\n"
+             "      %A: {no|<f>[,<m>]} [no]\n"
+             "        <f>: Collect once the symbols created since the last collection\n"
+             "             reach <f> times the symbols in the store after it\n"
+             "        <m>: Create at least <m> symbols before collecting [65536]") //
             ("@1-W+,info", parse(parse_info),
              "Enable or disable info messages\n"
              "      %A: {all|none|[no-]<msg>}\n"

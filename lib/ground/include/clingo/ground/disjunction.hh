@@ -141,6 +141,8 @@ class StateDisjunction : public State {
 
     //! Output the disjunctions referenced by rules.
     void output(Logger &log, SymbolStore &store, OutputStm &out) override;
+    //! Mark the symbols held by the state.
+    void mark(SymbolCollector &gc) const override;
 
     //! Return the base of the disjunction.
     [[nodiscard]] auto base() -> BaseDisjunction &;

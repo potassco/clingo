@@ -5,6 +5,7 @@
 #include "util.hh"
 
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <tuple>
 #include <utility>
@@ -223,6 +224,9 @@ struct PyLocationObject {
 };
 
 constexpr size_t default_message_limit = 25;
+//! The default minimum number of symbols created before an automatic garbage
+//! collection.
+constexpr size_t default_gc_minimum = 65536;
 
 // casts and module state
 
@@ -545,6 +549,48 @@ auto py_library_report(PyObject *self, PyObject *const *args, Py_ssize_t nargs, 
     Py_RETURN_NONE;
 }
 
+auto py_library_configure_collection(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
+    -> PyObject * {
+    PyObject *factor_obj = unset_arg();
+    PyObject *minimum_obj = nullptr;
+    if (!parse_args("configure_collection", {"factor"}, {"minimum"}, args, nargs, kwnames,
+                    {&factor_obj, &minimum_obj})) {
+        return nullptr;
+    }
+    auto factor = PyFloat_AsDouble(factor_obj);
+    if (factor == -1 && PyErr_Occurred() != nullptr) {
+        return nullptr;
+    }
+    auto minimum = default_gc_minimum;
+    if (!parse_num(minimum_obj, &minimum, "minimum")) {
+        return nullptr;
+    }
+    if (!(factor >= 0) || std::isinf(factor)) {
+        PyErr_SetString(PyExc_ValueError, "factor must be finite and non-negative");
+        return nullptr;
+    }
+    auto *lib = library_get(self);
+    if (lib == nullptr) {
+        return nullptr;
+    }
+    if (!clingo_lib_configure_collection(lib, factor, minimum)) {
+        return py_handle_error();
+    }
+    Py_RETURN_NONE;
+}
+
+auto py_library_collect_symbols(PyObject *self, [[maybe_unused]] PyObject *args) -> PyObject * {
+    auto *lib = library_get(self);
+    if (lib == nullptr) {
+        return nullptr;
+    }
+    auto collected = false;
+    if (!clingo_lib_collect_symbols(lib, &collected)) {
+        return py_handle_error();
+    }
+    return PyBool_FromLong(collected ? 1 : 0);
+}
+
 auto py_library_methods = std::array{
     PyMethodDef{
         "_capsule",
@@ -557,6 +603,18 @@ auto py_library_methods = std::array{
         method_cast(py_library_report),
         METH_FASTCALL | METH_KEYWORDS,
         PyDoc_STR("Report a message via the logger of the library."),
+    },
+    PyMethodDef{
+        "collect_symbols",
+        py_library_collect_symbols,
+        METH_NOARGS,
+        PyDoc_STR("Schedule a garbage collection of the library's symbols."),
+    },
+    PyMethodDef{
+        "configure_collection",
+        method_cast(py_library_configure_collection),
+        METH_FASTCALL | METH_KEYWORDS,
+        PyDoc_STR("Configure automatic garbage collection of the library's symbols."),
     },
     PyMethodDef{nullptr, nullptr, 0, nullptr},
 };

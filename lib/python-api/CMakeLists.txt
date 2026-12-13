@@ -171,6 +171,6 @@ if(CLINGO_BUILD_TESTS)
             $<TARGET_FILE_DIR:clingo>
         ENVIRONMENT
             PYCLINGO_FAKE_THEORY=$<TARGET_FILE:fake_theory>
-        PROPERTIES TIMEOUT 60
+        PROPERTIES TIMEOUT ${CLINGO_PYTHON_TEST_TIMEOUT}
         DEPENDS pyclingo fake_theory)
 endif()

@@ -74,7 +74,7 @@ namespace CppClingo::Ground {
 //! @{
 
 //! The right-hand-side of a theory atom.
-using TheoryRGuard = std::optional<std::pair<String, UTheoryTerm>>;
+using TheoryRGuard = std::optional<std::pair<SharedString, UTheoryTerm>>;
 
 //! Extensible ground representation for theory atoms.
 class AtomTheory {
@@ -156,6 +156,8 @@ class StateTheory : public Ground::State {
     void print(std::ostream &out, bool print_index) const;
     //! Output all previously output theory atoms.
     void output(Logger &log, SymbolStore &store, OutputStm &out) override;
+    //! Mark the symbols held by the state.
+    void mark(SymbolCollector &gc) const override;
     //! Element conditions are evaluated as if they were stratified, which
     //! requires that the atoms of all refined components are complete.
     [[nodiscard]] auto output_last() const -> bool override { return true; }

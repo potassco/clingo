@@ -3,6 +3,7 @@
 
 #include <clingo/core/location.hh>
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <exception>
@@ -152,6 +153,25 @@ extern "C" auto clingo_lib_add_finalizer(clingo_lib_t *lib, clingo_finalizer_t f
     CLINGO_CATCH;
 }
 
+extern "C" auto clingo_lib_configure_collection(clingo_lib_t *lib, double factor, size_t minimum) -> bool {
+    CLINGO_TRY {
+        require(lib != nullptr && factor >= 0 && std::isfinite(factor));
+        lib->store->gc_configure(factor, minimum);
+    }
+    CLINGO_CATCH;
+}
+
+extern "C" auto clingo_lib_collect_symbols(clingo_lib_t *lib, bool *collected) -> bool {
+    CLINGO_TRY {
+        require(lib != nullptr);
+        auto res = lib->store->gc(false).has_value();
+        if (collected != nullptr) {
+            *collected = res;
+        }
+    }
+    CLINGO_CATCH;
+}
+
 extern "C" auto clingo_lib_get_serial(clingo_lib_t const *lib) -> uint64_t {
     return lib->serial;
 }
@@ -195,15 +215,19 @@ extern "C" void clingo_lib_release(clingo_lib_t *lib) {
 
     auto *survivors = static_cast<clingo_lib_t *>(nullptr);
     auto collect_or_keep = [&](clingo_lib_t *item) {
-        // NOTE: objects like ASTs might refer to symbols without holding
-        // references, so the collector must not run while they exist
+        // NOTE: objects like ASTs hold static strings in their locations,
+        // which the shutdown collection below deletes in bulk, so it must
+        // not run while they exist
         if (item->objects.load(std::memory_order::acquire) > 0) {
             item->next_ = survivors;
             survivors = item;
             return;
         }
-        auto res = item->store->gc(true);
-        if (get<0>(res) > 0 || get<1>(res) > 0) {
+        // NOTE: if the store is still in use, the library is kept and
+        // released again later; requesting a collection would only collect
+        // garbage of a library that is about to be released anyway
+        auto res = item->store->gc_try(true);
+        if (!res.has_value() || get<0>(*res) > 0 || get<1>(*res) > 0) {
             item->next_ = survivors;
             survivors = item;
         } else {
@@ -234,7 +258,7 @@ extern "C" void clingo_lib_release(clingo_lib_t *lib) {
     {
         auto lck = std::unique_lock(gc_mut);
         if (lst != nullptr) {
-            fprintf(stderr, "warning: not all symbols have been freed before the library was deleted\n");
+            fprintf(stderr, "warning: libraries still in use are kept for later cleanup\n");
             fflush(stderr);
         }
     }

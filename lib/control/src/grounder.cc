@@ -37,14 +37,35 @@ class Profiler {
 #endif
 
 //! The builder for the ground representation.
-class Builder : public Input::DependencyBuilder {
+//!
+//! The builder owns the states of the component being grounded and marks
+//! them when garbage is collected between instantiations.
+class Builder : public Input::DependencyBuilder, public SymbolOwner {
   public:
     //! Construct the builder.
     Builder(std::pmr::monotonic_buffer_resource &mbr, Logger &log, SymbolStore &store, TheorySigVec theory_directives,
             Ground::Bases &base, Ground::ScriptCallback *context, OutputStm &out, ProfileProgram &profile,
             GroundOptions const &opts, Util::StopFlag *stop)
         : mbr_{&mbr}, log_{&log}, store_{&store}, theory_directives_{std::move(theory_directives)}, bases_{&base},
-          context_{context}, out_{&out}, opts_{&opts}, profile_{&profile}, stop_{stop} {}
+          context_{context}, out_{&out}, opts_{&opts}, profile_{&profile}, stop_{stop} {
+        store_->gc_add_owner(*this);
+    }
+    //! Prevent copying and moving.
+    Builder(Builder const &) = delete;
+    //! Destroy the builder.
+    ~Builder() override { store_->gc_del_owner(*this); }
+
+    //! Mark the symbols held by the states of the current component.
+    void mark(SymbolCollector &gc) const override {
+        for (auto const *states : {&states_, &last_states_}) {
+            for (auto const &state : *states) {
+                // NOTE: states moved to the last states leave null pointers behind
+                if (state != nullptr) {
+                    state->mark(gc);
+                }
+            }
+        }
+    }
 
   private:
     //! Handle program parameters.
@@ -99,7 +120,7 @@ class Builder : public Input::DependencyBuilder {
         auto head_cycles = false;
         for (auto const &ref_comps : comps) {
             CLINGO_REPORT(*log_, debug) << "  component";
-            auto last_states = Ground::UStateVec{};
+            last_states_.clear();
             for (auto const &ref_comp : ref_comps) {
                 CLINGO_REPORT(*log_, debug) << "    refined component";
                 // A component is classified w.r.t. previously accumulated
@@ -110,7 +131,7 @@ class Builder : public Input::DependencyBuilder {
                               std::ranges::all_of(ref_comp.depend,
                                                   [this](auto const &sig) { return bases_->add_base(sig).domain(); });
                 auto gcomp = Ground::Component{domain};
-                auto states = Ground::UStateVec{};
+                states_.clear();
                 auto src_it = ref_comp.srcs.begin();
                 auto src_ie = ref_comp.srcs.end();
                 auto cycles = false;
@@ -133,7 +154,7 @@ class Builder : public Input::DependencyBuilder {
                     auto body = Ground::ULitVec{};
                     auto ctx =
                         BuildContext{*mbr_,   *log_, *store_, theory_directives_, *bases_,  ref_comp, def_map, gcomp,
-                                     var_map, body,  states,  context_,           *profile_};
+                                     var_map, body,  states_, context_,           *profile_};
                     build_stm(ctx, *stm, src_it != src_ie ? *src_it++ : nullptr);
                     cycles = cycles || ctx.cycles();
                     head_cycles = head_cycles || ctx.head_cycles();
@@ -148,19 +169,21 @@ class Builder : public Input::DependencyBuilder {
                 if (auto res = queue.process(*log_, *store_, *out_); res != GroundResult::ok) {
                     return res;
                 }
-                for (auto &state : states) {
+                for (auto &state : states_) {
                     if (state->output_last()) {
-                        last_states.emplace_back(std::move(state));
+                        last_states_.emplace_back(std::move(state));
                     } else {
                         state->output(*log_, *store_, *out_);
                     }
                 }
             }
-            for (auto &state : last_states) {
+            for (auto &state : last_states_) {
                 state->output(*log_, *store_, *out_);
             }
             out_->flush();
         }
+        states_.clear();
+        last_states_.clear();
         out_->record_dependencies(true);
         return GroundResult::ok;
     }
@@ -176,6 +199,10 @@ class Builder : public Input::DependencyBuilder {
     ProfileProgram *profile_;
     Util::StopFlag *stop_;
     std::ostringstream buf_;
+    //! The states of the refined component being grounded.
+    Ground::UStateVec states_;
+    //! The states to output once the component has been grounded.
+    Ground::UStateVec last_states_;
 };
 
 } // namespace
@@ -194,19 +221,22 @@ struct Grounder::Impl : CppClingo::SymbolOwner {
     ~Impl() override { store->gc_del_owner(*this); }
 
     //! Mark symbols held by the grounder protecting them from garbage collection.
+    //!
+    //! This includes the matcher indices of the bases, which are kept for a
+    //! whole ground call. The output only holds referenced symbols.
+    //!
+    //! NOTE: marking must not log because the logger might call back into
+    //! user code while the store is locked
     void mark(SymbolCollector &gc) const override {
-        CLINGO_REPORT(*log, trace) << "mark owners";
-        for (auto const &[key, base] : bases.atoms()) {
-            CLINGO_REPORT(*log, trace) << "  mark domain: " << (std::get<2>(key) ? "-" : "") << std::get<0>(key) << "/"
-                                       << std::get<1>(key);
-            gc.mark(std::get<0>(key));
-            base->mark(gc);
+        for (auto const *atoms : {&bases.atoms(), &bases.aux()}) {
+            for (auto const &[key, base] : *atoms) {
+                gc.mark(std::get<0>(key));
+                base->mark(gc);
+            }
         }
         for (auto const &[key, state] : bases.projected()) {
-            CLINGO_REPORT(*log, trace) << "  mark projection domain: " << *key;
             state->p_base().mark(gc);
         }
-        out->mark(gc);
     }
 
     //! Handle meta statements after grounding.
@@ -315,8 +345,12 @@ struct Grounder::Impl : CppClingo::SymbolOwner {
     //!
     //! Clears indices associated with domains.
     void clear() {
-        for (auto const &[key, base] : bases.atoms()) {
-            base->clear_context();
+        // NOTE: the indices are allocated in the memory resource released
+        // below and must not be marked anymore
+        for (auto const *atoms : {&bases.atoms(), &bases.aux()}) {
+            for (auto const &[key, base] : *atoms) {
+                base->clear_context();
+            }
         }
         for (auto const &[key, state] : bases.projected()) {
             state->p_base().clear_context();
@@ -460,18 +494,25 @@ auto Grounder::ground(Input::ProgramParamVec const &params, Ground::ScriptCallba
     if (impl_->status == GroundResult::ok) {
         impl_->prg.check(*impl_->log);
         impl_->bases.clear_aux();
-        auto bld = Builder{impl_->mbr,   *impl_->log, *impl_->store, impl_->prg.theory_directives(),
-                           impl_->bases, context,     *impl_->out,   impl_->profile,
-                           *impl_->opts, stop};
         // NOTE: grounding that stops early leaves partially grounded
         // components behind, which cannot be continued
         try {
-            impl_->status = impl_->prg.analyze(*impl_->store, params, bld);
+            {
+                // NOTE: the builder's states point into the memory released
+                // by clear, so it must be destroyed before
+                auto bld = Builder{impl_->mbr,   *impl_->log, *impl_->store, impl_->prg.theory_directives(),
+                                   impl_->bases, context,     *impl_->out,   impl_->profile,
+                                   *impl_->opts, stop};
+                impl_->status = impl_->prg.analyze(*impl_->store, params, bld);
+            }
             impl_->meta();
             impl_->project();
             impl_->clear();
         } catch (...) {
+            // NOTE: the output is not finished because the partially grounded
+            // program can neither be grounded further nor solved
             impl_->status = GroundResult::interrupted;
+            impl_->clear();
             throw;
         }
     }

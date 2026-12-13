@@ -105,6 +105,34 @@ q(3).
     REQUIRE(ctl.buffer() == res);
 }
 
+TEST_CASE("control scheduled collection", "[cxx][control][gc]") {
+    // NOTE: a collection scheduled from a callback while grounding runs at the
+    // next instantiation and leaves the symbols in use intact
+    auto lib = Library{};
+    auto ctl = Control{lib, {"--convert=text"}};
+    auto scheduled = 0;
+    auto ctx = [&](std::string_view name, SymbolSpan args) -> SymbolVector {
+        if (name == "f" && args.size() == 1) {
+            if (!lib.collect_symbols()) {
+                ++scheduled;
+            }
+            return {Function(lib, "g", {Function(lib, "h", {args.front()})})};
+        }
+        return {};
+    };
+    ctl.parse_string(R"(
+        r(0). r(N+1) :- r(N), N < 3.
+        p(@f(N)) :- r(N).
+        #show p/1.)");
+    ctl.ground({{"base", {}}}, ctx);
+    REQUIRE(scheduled == 4);
+    REQUIRE(ctl.buffer() == "r(0).\nr(1).\nr(2).\nr(3).\n"
+                            "p(g(h(0))).\np(g(h(1))).\np(g(h(2))).\np(g(h(3))).\n"
+                            "#show p/1.\n#show.\n");
+    // NOTE: nothing uses the library's symbols anymore
+    REQUIRE(lib.collect_symbols());
+}
+
 class TestGroundEventHandler : public GroundEventHandler {
     auto do_callable(std::string_view name, size_t args) -> bool override { return name == "fun" && args == 1; }
     auto do_call([[maybe_unused]] Location const &loc, [[maybe_unused]] std::string_view name, SymbolSpan args)

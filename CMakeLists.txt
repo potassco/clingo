@@ -34,6 +34,7 @@ cmake_dependent_option(CLINGO_USE_VISIBILITY "enable visibility attributes" ON "
 
 set(PYCLINGO_INSTALL "prefix" CACHE STRING "where to install python module: user, system, prefix")
 set(PYCLINGO_INSTALL_DIR "" CACHE STRING "configure where to install the python module.")
+set(CLINGO_PYTHON_TEST_TIMEOUT 60 CACHE STRING "timeout in seconds of each python test")
 
 if(${CMAKE_VERSION} VERSION_LESS "3.26")
     set_property(GLOBAL PROPERTY USE_FOLDERS ON)

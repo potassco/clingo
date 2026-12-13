@@ -59,7 +59,7 @@ class TheoryTermSymbol : public TheoryTerm {
     void do_print(std::ostream &out) const override;
     auto do_output(EvalContext const &ctx, OutputTheory &out) const -> size_t override;
 
-    Symbol sym_;
+    SharedSymbol sym_;
 };
 
 //! A variable theory term.
@@ -102,7 +102,7 @@ class TheoryTermFunction : public TheoryTerm {
     void do_print(std::ostream &out) const override;
     auto do_output(EvalContext const &ctx, OutputTheory &out) const -> size_t override;
 
-    String name_;
+    SharedString name_;
     UTheoryTermVec args_;
 };
 

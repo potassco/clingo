@@ -243,8 +243,9 @@ CLINGO_VISIBILITY_DEFAULT void clingo_lib_acquire(clingo_lib_t *lib);
 //! Release a library object created with clingo_lib_new().
 //!
 //! If fast release has been disabled, the garbage collector is run to ensure
-//! that all symbols are freed. If there are still referenced symbols, the
-//! library is not deleted but put in a list for later cleanup. Further calls
+//! that all symbols are freed. If there are still referenced symbols or
+//! another thread is still using the library's symbols, the library is not
+//! deleted but put in a list for later cleanup. Further calls
 //! to this function trigger further cleanups (the lib parameter can be set to
 //! NULL to just run the cleanup).
 //!
@@ -254,6 +255,43 @@ CLINGO_VISIBILITY_DEFAULT void clingo_lib_acquire(clingo_lib_t *lib);
 //!
 //! @param[in] lib the target (may be NULL)
 CLINGO_VISIBILITY_DEFAULT void clingo_lib_release(clingo_lib_t *lib);
+
+//! Configure automatic garbage collection of the symbols of a library.
+//!
+//! If the factor is positive, a garbage collection is run once the number of
+//! symbols created since the last collection (or configuration) reaches the
+//! given factor times the number of symbols in the library after it, but at
+//! least the given minimum.
+//! This bounds the time spent collecting to a constant factor of the time
+//! spent creating symbols. A factor of zero disables automatic collection,
+//! which is the default.
+//!
+//! Collections only run at points where they are safe, like between
+//! instantiations while grounding, never while a function creates a symbol.
+//! Symbols kept by the user must be acquired (see clingo_symbol_acquire()) or
+//! be held by an object of the library, like a model or an AST.
+//!
+//! @param[in] lib the target
+//! @param[in] factor the factor (finite and non-negative)
+//! @param[in] minimum the minimum number of symbols created before a collection
+//! @return whether the call was successful; might set one of the following error codes:
+//! - ::clingo_result_invalid
+CLINGO_VISIBILITY_DEFAULT bool clingo_lib_configure_collection(clingo_lib_t *lib, double factor, size_t minimum);
+
+//! Schedule a garbage collection of the symbols of a library.
+//!
+//! The collection runs right away if no thread is using the library's symbols.
+//! Otherwise, it runs at the next point where this is safe, like between
+//! instantiations while grounding or when the last such thread is done. The
+//! function never waits. Symbols kept by the user must be acquired (see
+//! clingo_symbol_acquire()) or be held by an object of the library, like a
+//! model or an AST.
+//!
+//! @param[in] lib the target
+//! @param[out] collected whether the collection ran right away (may be NULL)
+//! @return whether the call was successful; might set one of the following error codes:
+//! - ::clingo_result_bad_alloc
+CLINGO_VISIBILITY_DEFAULT bool clingo_lib_collect_symbols(clingo_lib_t *lib, bool *collected);
 
 //! Set or remove the owner of a library registered under the given tag.
 //!

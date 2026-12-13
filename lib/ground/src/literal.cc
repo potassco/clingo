@@ -286,13 +286,13 @@ auto LitComparison::do_equal_to(Lit const &other) const -> bool {
 
 auto LitExternal::callable_(EvalContext const &ctx) -> bool {
     if (!callable_cache_) {
-        callable_cache_ = ctx_->callable(name_.view(), args_.size());
+        callable_cache_ = ctx_->callable(name_->view(), args_.size());
     }
-    return *callable_cache_ || expect(ctx, loc_, logged_, "function not found `@", name_, "/", args_.size(), "`");
+    return *callable_cache_ || expect(ctx, loc_, logged_, "function not found `@", *name_, "/", args_.size(), "`");
 }
 
 void LitExternal::do_print(std::ostream &out) const {
-    out << *lhs_ << "=@" << name_;
+    out << *lhs_ << "=@" << *name_;
     if (!args_.empty()) {
         out << "(" << Util::p_range(args_, [](auto &out, auto &term) { out << *term; }) << ")";
     }
@@ -303,7 +303,7 @@ auto LitExternal::do_output([[maybe_unused]] EvalContext const &ctx, [[maybe_unu
 }
 
 auto LitExternal::do_copy() const -> ULit {
-    return std::make_unique<LitExternal>(*ctx_, loc_, name_, lhs_->copy(), copy_uvec(args_));
+    return std::make_unique<LitExternal>(*ctx_, loc_, *name_, lhs_->copy(), copy_uvec(args_));
 }
 
 auto LitExternal::do_domain() const -> bool {
@@ -366,7 +366,7 @@ auto LitExternal::do_matcher([[maybe_unused]] std::pmr::monotonic_buffer_resourc
                     return;
                 }
             }
-            lit_->ctx_->call(lit_->loc_, lit_->name_.view(), syms_, matches_);
+            lit_->ctx_->call(lit_->loc_, lit_->name_->view(), syms_, matches_);
             cur_ = matches_.begin();
         }
         auto do_next(EvalContext const &ctx) -> bool override {
@@ -382,7 +382,7 @@ auto LitExternal::do_matcher([[maybe_unused]] std::pmr::monotonic_buffer_resourc
             return false;
         }
         void do_print(std::ostream &out) const override {
-            out << *lit_->lhs_ << "=@" << lit_->name_;
+            out << *lit_->lhs_ << "=@" << *lit_->name_;
             if (!lit_->args_.empty()) {
                 out << "(" << Util::p_range(lit_->args_, [](auto &out, auto &term) { out << *term; }) << ")";
             }

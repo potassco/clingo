@@ -127,14 +127,22 @@ class GenerationCounts {
     size_t generation_ = 0;
 };
 
+//! Mark the given symbols.
+inline void mark_symbols(SymbolCollector &gc, SymbolSpan syms) {
+    for (auto const &sym : syms) {
+        gc.mark(sym);
+    }
+}
+
 //! A context object.
 //!
-//! Currently, the interface is empty and one could use a std::any as well.
-//! The class exists for easy extensibility.
+//! Contexts store matcher indices, which are kept for a whole ground call.
 class BaseContext {
   public:
     //! Destroy the context.
     virtual ~BaseContext() = default;
+    //! Mark the symbols held by the context.
+    virtual void mark(SymbolCollector &gc) const = 0;
 };
 
 //! The base implementation of an atom base.
@@ -186,6 +194,13 @@ template <class KeyType, class BaseType> class BaseImpl {
     //! Clear the current context.
     void clear_context() { context_ = nullptr; }
 
+    //! Mark the symbols held by the current context.
+    void mark_context(SymbolCollector &gc) const {
+        if (context_ != nullptr) {
+            context_->mark(gc);
+        }
+    }
+
     //! Check if the base has an update.
     [[nodiscard]] auto has_update() const -> bool { return counts_.has_update(base().size()); }
 
@@ -234,6 +249,8 @@ template <class Atom> class BaseAtomMap : public BaseImpl<Symbol const *, BaseAt
 
     //! Get the underlying atom map.
     [[nodiscard]] auto atoms() -> AtomMap & { return atoms_; }
+    //! Get the underlying atom map.
+    [[nodiscard]] auto atoms() const -> AtomMap const & { return atoms_; }
 
   private:
     AtomMap atoms_;
@@ -322,11 +339,11 @@ class AtomBase : public BaseImpl<Symbol, AtomBase> {
     auto nth(size_t i) -> MapAtom::iterator { return atoms_.nth(derived_[i]); }
 
     //! Mark all symbols held by the base.
-    void mark(SymbolCollector &gc) {
-        clear_context();
+    void mark(SymbolCollector &gc) const {
         for (auto const &[sym, atom] : atoms_) {
             gc.mark(sym);
         }
+        mark_context(gc);
     }
 
     //! Mark derived atoms as shown.
@@ -412,6 +429,8 @@ class ProjectState {
     [[nodiscard]] auto base() const -> AtomBase & { return *base_; }
     //! Get the base of the projected literal.
     [[nodiscard]] auto p_base() -> AtomBase & { return p_base_; }
+    //! Get the base of the projected literal.
+    [[nodiscard]] auto p_base() const -> AtomBase const & { return p_base_; }
     //! Get the auxiliary name of projected literal.
     [[nodiscard]] auto name() const -> String const & { return *name_; }
     //! Initialize the projected base.
@@ -500,6 +519,8 @@ class Bases {
 
     //! Get the atom map.
     [[nodiscard]] auto atoms() const -> BaseMap const & { return atoms_; }
+    //! Get the map of auxiliary atoms.
+    [[nodiscard]] auto aux() const -> BaseMap const & { return aux_; }
     //! Get the map of projected atoms.
     [[nodiscard]] auto projected() const -> ProjectMap const & { return projected_; }
 
@@ -524,6 +545,11 @@ class State {
     virtual ~State() = default;
     //! Output delayed literals.
     virtual void output(Logger &log, SymbolStore &store, OutputStm &out) = 0;
+    //! Mark the symbols held by the state.
+    //!
+    //! Called by garbage collections between instantiations. Buffers that are
+    //! refilled before they are read are not marked.
+    virtual void mark(SymbolCollector &gc) const = 0;
     //! Whether the state has to be output once the strongly connected
     //! component is complete instead of after its refined component.
     [[nodiscard]] virtual auto output_last() const -> bool { return false; }

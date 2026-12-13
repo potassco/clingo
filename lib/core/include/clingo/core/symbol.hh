@@ -10,6 +10,7 @@
 #include <optional>
 #include <ostream>
 #include <span>
+#include <tuple>
 
 namespace CppClingo {
 
@@ -68,7 +69,13 @@ class String {
     [[nodiscard]] auto hash() const -> size_t;
 
     //! Equality compare two strings.
-    friend auto operator==(String a, String b) -> bool { return a.rep_ == b.rep_; }
+    friend auto operator==(String a, String b) -> bool {
+#ifdef CLINGO_GC_STRESS
+        a.touch_();
+        b.touch_();
+#endif
+        return a.rep_ == b.rep_;
+    }
     //! Equality compare a string and a string view.
     friend auto operator==(String a, std::string_view b) -> bool { return a.view() == b; }
     //! Equality compare a string view and a string.
@@ -92,6 +99,18 @@ class String {
     void release_() const noexcept;
 
     constexpr explicit String(uintptr_t rep) noexcept : rep_{rep} {}
+#ifdef CLINGO_GC_STRESS
+    //! Read the representation of the string.
+    //!
+    //! In stress mode, equality comparisons read the representation, so that
+    //! the address sanitizer reports comparisons with collected strings.
+    void touch_() const noexcept {
+        if (rep_ != 0) {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
+            [[maybe_unused]] char const byte = *reinterpret_cast<char const volatile *>(rep_);
+        }
+    }
+#endif
     uintptr_t rep_ = 0;
 };
 
@@ -389,7 +408,13 @@ class Symbol {
     friend auto compare(Symbol const &a, Number const &b) -> int;
 
     //! Equality compare two symbols.
-    friend auto operator==(Symbol const &a, Symbol const &b) -> bool { return a.rep_ == b.rep_; }
+    friend auto operator==(Symbol const &a, Symbol const &b) -> bool {
+#ifdef CLINGO_GC_STRESS
+        a.touch_();
+        b.touch_();
+#endif
+        return a.rep_ == b.rep_;
+    }
     //! Equality compare numbers and symbols.
     //!
     //! NOTE: big numbers have to be compared by value because a number does
@@ -439,6 +464,18 @@ class Symbol {
     }
     void acquire_() const noexcept;
     void release_() const noexcept;
+#ifdef CLINGO_GC_STRESS
+    //! Read the representation of the symbol.
+    //!
+    //! In stress mode, equality comparisons read the representation, so that
+    //! the address sanitizer reports comparisons with collected symbols.
+    void touch_() const noexcept {
+        if (counted_()) {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
+            [[maybe_unused]] char const byte = *reinterpret_cast<char const volatile *>(rep_ & ~SymbolRep::TYPE_MASK);
+        }
+    }
+#endif
 
     explicit Symbol(uint64_t repr) noexcept : rep_{repr} {}
     uint64_t rep_ = 0;
@@ -612,7 +649,15 @@ class SymbolCollector {
     std::vector<Symbol> stack_;
 };
 
+//! The number of symbol owners, kept symbols, and collected symbols of a
+//! garbage collection.
+using GCStats = std::tuple<size_t, size_t, size_t>;
+
 //! Interface for classes owning references to symbols.
+//!
+//! Symbols are marked with the store locked on any thread that runs a
+//! collection. Marking must not block, call back into user code, or use the
+//! store.
 class SymbolOwner {
   public:
     //! Destroy the symbol owner.
@@ -708,26 +753,73 @@ class SymbolStore {
 
     //! Block garbage collection.
     //!
-    //! Block/unblock calls must be balanced. No symbols should be accessed
-    //! while a store is unblocked (if a call to gc is intended).
-    void gc_block() noexcept { do_gc_block(true); }
+    //! Block/unblock calls must be balanced and made by the same thread. No
+    //! symbols should be accessed while a store is unblocked (if a call to gc
+    //! is intended). Blocking never waits for a collection.
+    //!
+    //! Throws std::bad_alloc if the bookkeeping of blocks cannot grow; the
+    //! store is unchanged then. Blocks must not be released after the
+    //! thread's thread-local objects have been destroyed, i.e., not from the
+    //! destructors of thread-local objects.
+    void gc_block() { do_gc_block(); }
     //! Unblock garbage collection.
     //!
-    //! Block/unblock calls must be balanced. In the multi-threaded case,
-    //! floating symbols must only be used while a store is blocked.
-    void gc_unblock() noexcept { do_gc_block(false); }
+    //! Block/unblock calls must be balanced and made by the same thread. In
+    //! the multi-threaded case, floating symbols must only be used while a
+    //! store is blocked.
+    //!
+    //! If this releases the last block and a collection has been requested,
+    //! the collection is run.
+    void gc_unblock() noexcept { do_gc_unblock(); }
+    //! Run a requested garbage collection if it is safe.
+    //!
+    //! If a collection has been requested and the calling thread holds the
+    //! only block, which is its only block on this store, the collection is
+    //! run. Otherwise, the call does nothing and never waits. The caller must
+    //! only hold symbols that are referenced or marked by symbol owners.
+    //!
+    //! If clingo is built with CLINGO_GC_STRESS, a collection is run whenever
+    //! the calling thread holds the only block.
+    void gc_yield() { do_gc_yield(); }
+    //! Configure automatic garbage collection.
+    //!
+    //! If the factor is positive, a collection is requested (see gc()) once
+    //! the number of symbols created since the last collection (or this call)
+    //! reaches the given factor times the number of symbols in the store
+    //! after it, but at least the given minimum. A request that is already
+    //! pending is kept. Since each collection takes time linear in
+    //! the number of symbols, this bounds the time spent collecting to a
+    //! constant factor of the time spent creating symbols. A factor of zero
+    //! disables automatic collection, which is the default.
+    //!
+    //! Collections run when the last block is released or the only blocking
+    //! thread yields, so symbols held across such points must be referenced or
+    //! marked by symbol owners.
+    void gc_configure(double factor, size_t minimum) { do_gc_configure(factor, minimum); }
     //! Add a symbol owner.
     void gc_add_owner(SymbolOwner const &owner) { do_gc_add_owner(owner); }
     //! Delete a symbol owner.
     void gc_del_owner(SymbolOwner const &owner) noexcept { do_gc_del_owner(owner); }
     //! Cleanup symbols.
     //!
-    //! If parameter shutdown is set, the collector tries to bulk delete
-    //! symbols.
+    //! Symbols are kept if they are referenced, reachable from referenced
+    //! symbols, or marked by symbol owners. If parameter shutdown is set, the
+    //! collector tries to bulk delete symbols.
     //!
-    //! Returns the number of symbols owners, the number of symbols with
-    //! reference count greater 0, and the number of symbols collected.
-    auto gc(bool shutdown) -> std::tuple<size_t, size_t, size_t> { return do_gc(shutdown); }
+    //! The collection runs right away if no thread blocks garbage collection.
+    //! Otherwise, it is requested and run later without bulk deletion: when
+    //! the last block is released or when the only blocking thread yields.
+    //! The call never waits and may be made while holding a block.
+    //!
+    //! Returns the number of symbol owners, the number of symbols kept, and
+    //! the number of symbols collected, or std::nullopt if the collection has
+    //! been requested.
+    auto gc(bool shutdown) -> std::optional<GCStats> { return do_gc(shutdown, true); }
+    //! Cleanup symbols if no thread blocks garbage collection.
+    //!
+    //! Like gc() but nothing is requested if the collection cannot run right
+    //! away.
+    auto gc_try(bool shutdown) -> std::optional<GCStats> { return do_gc(shutdown, false); }
 
   private:
     [[nodiscard]] virtual auto do_tup(SymbolSpan args, bool referenced) -> Symbol = 0;
@@ -736,12 +828,15 @@ class SymbolStore {
     [[nodiscard]] virtual auto do_fun_find(String str, SymbolSpan args, bool sign) -> std::optional<Symbol> = 0;
     [[nodiscard]] virtual auto do_string(std::string_view str, bool referenced) -> String = 0;
     [[nodiscard]] virtual auto do_static_string(std::string_view str) -> String = 0;
-    [[nodiscard]] virtual auto do_num(Number num) -> Symbol = 0;
+    [[nodiscard]] virtual auto do_num(Number num, bool referenced) -> Symbol = 0;
 
-    virtual void do_gc_block(bool block) noexcept = 0;
+    virtual void do_gc_block() = 0;
+    virtual void do_gc_unblock() noexcept = 0;
+    virtual void do_gc_yield() = 0;
+    virtual void do_gc_configure(double factor, size_t minimum) = 0;
     virtual void do_gc_add_owner(SymbolOwner const &owner) = 0;
     virtual void do_gc_del_owner(SymbolOwner const &owner) noexcept = 0;
-    virtual auto do_gc(bool shutdown) -> std::tuple<size_t, size_t, size_t> = 0;
+    virtual auto do_gc(bool shutdown, bool request) -> std::optional<GCStats> = 0;
 };
 
 //! A pointer to a symbol store.
@@ -751,6 +846,8 @@ using USymbolStore = std::unique_ptr<SymbolStore>;
 class GCLock {
   public:
     //! Block garbage collection.
+    //!
+    //! Throws like SymbolStore::gc_block(), in which case nothing is blocked.
     explicit GCLock(SymbolStore &store) : store_{&store} { store_->gc_block(); }
     //! Unblock garbage collection.
     ~GCLock() { store_->gc_unblock(); }

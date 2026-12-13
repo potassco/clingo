@@ -31,7 +31,7 @@ auto build_state(BuildContext &ctx, Input::TheoryAtom<HasSign> const &lit, Groun
     };
 
     // handle guard
-    auto guard = std::optional<std::pair<String, Ground::UTheoryTerm>>{};
+    auto guard = Ground::TheoryRGuard{};
     if (auto const &rhs = lit.rhs()) {
         guard.emplace(rhs->op(), build_theory_term(ctx.var_map(), rhs->term()));
         guard->second->vars(vars_global);

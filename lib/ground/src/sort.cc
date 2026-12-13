@@ -737,4 +737,27 @@ auto LitSortAggrStrat::do_equal_to(Lit const &other) const -> bool {
     return x != nullptr && state_ == x->state_;
 }
 
+void StateSortAggr::mark(SymbolCollector &gc) const {
+    for (auto const &[key, atom] : base_.atoms()) {
+        mark_symbols(gc, {key, global_.size()});
+        atom.mark(gc);
+    }
+    for (auto const &[key, index] : base_.derived()) {
+        gc.mark(key.second);
+    }
+    for (auto const &[key, conds] : tuples_) {
+        gc.mark(key.second);
+    }
+    base_.mark_context(gc);
+}
+
+void StateSortAggrStrat::mark(SymbolCollector &gc) const {
+    // NOTE: the elements of the current aggregate are only used during a
+    // nested instantiation, which does not yield to garbage collection
+    for (auto const &[key, atom] : atoms_) {
+        mark_symbols(gc, {key, global_.size()});
+        atom.mark(gc);
+    }
+}
+
 } // namespace CppClingo::Ground

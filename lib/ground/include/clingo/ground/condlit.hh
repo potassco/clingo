@@ -15,6 +15,7 @@
 #include <clingo/util/hash.hh>
 #include <clingo/util/ordered_map.hh>
 
+#include <algorithm>
 #include <memory_resource>
 #include <span>
 
@@ -179,12 +180,28 @@ class CondLitElemHash {
     size_t size_;
 };
 
-//! A map from an atom + local variables to an element of a conditional literal.
+//! Equality for the keys of conditional literal elements.
 //!
-//! NOTE: Util::array_equal_to compares keys with Symbol's operator==, which
-//! only compares representations and never dereferences them. Unlike
-//! hashing, this is also valid for the atom index at the front of a key.
-using MapElemCondLit = Util::ordered_map<Symbol const *, StateCondLitElem, CondLitElemHash, Util::array_equal_to>;
+//! Like CondLitElemHash, this compares the index at the front of a key by its
+//! representation and only the remaining values as symbols.
+class CondLitElemEqual {
+  public:
+    //! Initialize with the size of the keys including the index.
+    explicit CondLitElemEqual(size_t size) : size_{size} {}
+    //! Compare two keys.
+    auto operator()(Symbol const *a, Symbol const *b) const -> bool {
+        auto as = std::span{a, size_};
+        auto bs = std::span{b, size_};
+        return Symbol::to_rep(as.front()) == Symbol::to_rep(bs.front()) &&
+               std::ranges::equal(as.subspan(1), bs.subspan(1));
+    }
+
+  private:
+    size_t size_;
+};
+
+//! A map from an atom + local variables to an element of a conditional literal.
+using MapElemCondLit = Util::ordered_map<Symbol const *, StateCondLitElem, CondLitElemHash, CondLitElemEqual>;
 
 //! Capture (the state of) a conditional literal.
 //!
@@ -332,7 +349,7 @@ class StateCondLit : public State {
     StateCondLit(VariableVec local, VariableVec global, size_t index, bool has_conclusion, bool sp_premise, bool domain)
         : local_{std::move(local)}, global_{std::move(global)},
           atoms_{0, Util::array_hash{global_.size()}, Util::array_equal_to{global_.size()}},
-          elems_{0, CondLitElemHash{local_.size() + 1}, Util::array_equal_to{local_.size() + 1}}, base_empty_{atoms_},
+          elems_{0, CondLitElemHash{local_.size() + 1}, CondLitElemEqual{local_.size() + 1}}, base_empty_{atoms_},
           base_premise_{elems_}, base_lit_{atoms_}, index_{index}, has_conclusion_{has_conclusion},
           sp_premise_{sp_premise}, domain_{domain} {
         // NOTE: the premise or the conclusion is multi-pass
@@ -416,6 +433,8 @@ class StateCondLit : public State {
 
     //! Output the now complete conditional literal.
     void output(Logger &log, SymbolStore &store, OutputStm &out) override;
+    //! Mark the symbols held by the state.
+    void mark(SymbolCollector &gc) const override;
 
   private:
     VariableVec local_;
@@ -587,6 +606,8 @@ class StateCondLitStrat : public State {
 
     //! Nothing to output because literals are defined when they are output.
     void output(Logger &log, SymbolStore &store, OutputStm &out) override;
+    //! Mark the symbols held by the state.
+    void mark(SymbolCollector &gc) const override;
 
   private:
     using AtomMap = Util::ordered_map<Symbol const *, AtomCondLitStrat, Util::array_hash, Util::array_equal_to>;

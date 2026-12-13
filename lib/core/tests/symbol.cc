@@ -3,7 +3,13 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <atomic>
+#include <chrono>
+#include <mutex>
 #include <sstream>
+#include <stdexcept>
+#include <string>
+#include <thread>
 #include <vector>
 
 // NOLINTBEGIN(readability-magic-numbers)
@@ -30,6 +36,24 @@ template <class F> void with_store(F fun) {
     fun(*make_symbol_store(false, true));
     fun(*make_symbol_store(true, true));
 }
+
+//! An owner marking a vector of symbols.
+class VecOwner : public SymbolOwner {
+  public:
+    explicit VecOwner(SymbolStore &store) : store_{&store} { store_->gc_add_owner(*this); }
+    VecOwner(VecOwner const &) = delete;
+    ~VecOwner() override { store_->gc_del_owner(*this); }
+    void mark(SymbolCollector &gc) const override {
+        for (auto const &sym : syms_) {
+            gc.mark(sym);
+        }
+    }
+    auto syms() -> SymbolVec & { return syms_; }
+
+  private:
+    SymbolVec syms_;
+    SymbolStore *store_;
+};
 
 auto to_str(Symbol sym) -> std::string {
     std::ostringstream oss;
@@ -346,6 +370,334 @@ TEST_CASE("symbol_shared") {
 
         REQUIRE(store.gc(false) == std::make_tuple(0_uz, 6_uz, 3_uz));
     });
+}
+
+TEST_CASE("symbol_owner") {
+    with_store([](SymbolStore &store) {
+        {
+            auto owner = VecOwner{store};
+            owner.syms().emplace_back(
+                store.fun_ref(store.string_ref("f"), SL{CppClingo::SymbolStore::num_ref(1)}, false));
+            // NOTE: a function without arguments is stored as its name
+            [[maybe_unused]] auto g = store.fun_ref(store.string_ref("g"), {}, false); // collected
+            auto res = store.gc(false);
+            REQUIRE(res.has_value());
+            CAPTURE(std::get<0>(*res), std::get<1>(*res), std::get<2>(*res));
+            REQUIRE(res == std::make_tuple(1_uz, 2_uz, 1_uz));
+            REQUIRE(to_str(owner.syms().front()) == "f(1)");
+        }
+        REQUIRE(store.gc(false) == std::make_tuple(0_uz, 0_uz, 2_uz));
+    });
+}
+
+//! Probe whether a requested collection has been served.
+//!
+//! The probe keeps the name g but not the function g(1), which can be looked
+//! up without touching collected symbols. It must be created while the store
+//! is blocked.
+class Probe {
+  public:
+    explicit Probe(SymbolStore &store) : store_{&store}, owner_{store} {
+        name_ = store.string_ref("g");
+        owner_.syms().emplace_back(store.fun_ref(name_, {}, false));
+        std::ignore = store.fun_ref(name_, SL{SymbolStore::num_ref(1)}, false);
+    }
+    //! Check whether g(1) has not been collected yet.
+    [[nodiscard]] auto alive() const -> bool {
+        return store_->fun_find(name_, SL{SymbolStore::num_ref(1)}, false).has_value();
+    }
+
+  private:
+    SymbolStore *store_;
+    VecOwner owner_;
+    String name_;
+};
+
+TEST_CASE("symbol_gc_yield") {
+    SECTION("no request") {
+        with_store([](SymbolStore &store) {
+            auto owner = VecOwner{store};
+            {
+                auto lock = GCLock{store};
+                owner.syms().emplace_back(store.fun_ref(store.string_ref("f"), {}, false));
+                [[maybe_unused]] auto g = store.fun_ref(store.string_ref("g"), {}, false);
+                store.gc_yield();
+#ifndef CLINGO_GC_STRESS
+                // NOTE: the floating symbol is collected in stress mode
+                REQUIRE(to_str(g) == "g");
+#endif
+            }
+            REQUIRE(to_str(owner.syms().front()) == "f");
+        });
+    }
+    SECTION("request at yield") {
+        with_store([](SymbolStore &store) {
+            auto lock = GCLock{store};
+            auto probe = Probe{store};
+            REQUIRE(!store.gc(false).has_value());
+            REQUIRE(probe.alive());
+            store.gc_yield();
+            REQUIRE(!probe.alive());
+        });
+    }
+    SECTION("request at last unblock") {
+        with_store([](SymbolStore &store) {
+            auto outer = std::optional<GCLock>{store};
+            auto probe = std::optional<Probe>{};
+            {
+                auto inner = GCLock{store};
+                probe.emplace(store);
+                // NOTE: deferred collections never bulk delete symbols,
+                // which would delete the name held by the probe
+                REQUIRE(!store.gc(true).has_value());
+                // NOTE: requests are not served at nested blocks
+                store.gc_yield();
+                REQUIRE(probe->alive());
+            }
+            REQUIRE(probe->alive());
+            outer.reset();
+            REQUIRE(!probe->alive());
+        });
+    }
+    SECTION("nested request at yield") {
+        with_store([](SymbolStore &store) {
+            auto outer = GCLock{store};
+            auto probe = std::optional<Probe>{};
+            {
+                auto inner = GCLock{store};
+                probe.emplace(store);
+                REQUIRE(!store.gc(false).has_value());
+            }
+            store.gc_yield();
+            REQUIRE(!probe->alive());
+        });
+    }
+    SECTION("try without request") {
+        with_store([](SymbolStore &store) {
+            auto outer = std::optional<GCLock>{store};
+            auto probe = std::optional<Probe>{};
+            {
+                auto inner = GCLock{store};
+                probe.emplace(store);
+                REQUIRE(!store.gc_try(false).has_value());
+            }
+            outer.reset();
+            REQUIRE(probe->alive());
+            REQUIRE(store.gc_try(false).has_value());
+            REQUIRE(!probe->alive());
+        });
+    }
+    SECTION("other stores") {
+        // NOTE: blocks on other stores do not keep a thread from serving a
+        // request
+        auto other = make_symbol_store(true, true);
+        auto store = make_symbol_store(true, true);
+        auto other_lock = GCLock{*other};
+        auto lock = GCLock{*store};
+        auto probe = Probe{*store};
+        REQUIRE(!store->gc(false).has_value());
+        store->gc_yield();
+        REQUIRE(!probe.alive());
+    }
+    SECTION("other blocker") {
+        // NOTE: a yield does not serve a request while another thread blocks
+        // and the other thread's unblock does not serve it while this thread
+        // blocks; neither waits for the other
+        auto store = make_symbol_store(true, true);
+        auto blocking = std::atomic_bool{false};
+        auto release = std::atomic_bool{false};
+        auto thread = std::thread{[&] {
+            auto lock = GCLock{*store};
+            blocking = true;
+            while (!release) {
+                std::this_thread::yield();
+            }
+        }};
+        while (!blocking) {
+            std::this_thread::yield();
+        }
+        auto lock = GCLock{*store};
+        auto probe = Probe{*store};
+        REQUIRE(!store->gc(false).has_value());
+        store->gc_yield();
+        REQUIRE(probe.alive());
+        release = true;
+        thread.join();
+        REQUIRE(probe.alive());
+        store->gc_yield();
+        REQUIRE(!probe.alive());
+    }
+    SECTION("foreign lock") {
+        // NOTE: models a thread holding a block while waiting for a lock like
+        // Python's global interpreter lock, which is held by a thread
+        // requesting a collection and taking blocks
+        auto store = make_symbol_store(true, true);
+        auto gil = std::mutex{};
+        auto blocking = std::atomic_bool{false};
+        auto main = std::unique_lock{gil};
+        auto thread = std::thread{[&] {
+            auto lock = GCLock{*store};
+            blocking = true;
+            auto wait = std::unique_lock{gil};
+            store->gc_yield();
+        }};
+        while (!blocking) {
+            std::this_thread::yield();
+        }
+        REQUIRE(!store->gc(false).has_value());
+        {
+            auto lock = GCLock{*store};
+            REQUIRE(to_str(store->fun_ref(store->string_ref("h"), {}, false)) == "h");
+        }
+        main.unlock();
+        thread.join();
+        // NOTE: the floating string has been collected at the yield
+        REQUIRE(store->gc(false) == std::make_tuple(0_uz, 0_uz, 0_uz));
+    }
+    SECTION("throwing owner") {
+        // NOTE: a failed collection leaves no marks behind, which would keep
+        // symbols released afterward alive in the next collection; the owner
+        // marks its symbols before failing
+        struct ThrowOwner : SymbolOwner {
+            void mark(SymbolCollector &gc) const override {
+                for (auto const &sym : syms) {
+                    gc.mark(sym);
+                }
+                if (fail) {
+                    throw std::runtime_error{"mark"};
+                }
+            }
+            SymbolVec syms;
+            bool fail = true;
+        };
+        with_store([](SymbolStore &store) {
+            auto owner = ThrowOwner{};
+            store.gc_add_owner(owner);
+            {
+                auto f = store.fun(store.string_ref("f"), SL{SymbolStore::num_ref(1)}, false);
+                auto g = store.fun_ref(store.string_ref("g"), SL{SymbolStore::num_ref(1)}, false);
+                owner.syms.emplace_back(store.fun_ref(store.string_ref("h"), SL{g}, false));
+                REQUIRE_THROWS(store.gc(false));
+                {
+                    // NOTE: requests served at the last unblock drop errors
+                    auto lock = GCLock{store};
+                    REQUIRE(!store.gc(false).has_value());
+                }
+                REQUIRE(to_str(*f) == "f(1)");
+                REQUIRE(to_str(owner.syms.front()) == "h(g(1))");
+                owner.syms.clear();
+            }
+            owner.fail = false;
+            REQUIRE(store.gc(false) == std::make_tuple(1_uz, 0_uz, 6_uz));
+            store.gc_del_owner(owner);
+        });
+    }
+#ifndef CLINGO_GC_STRESS
+    // NOTE: stress builds collect at every yield
+    SECTION("automatic collection") {
+        // NOTE: the threshold is the minimum because the store is empty when
+        // configured; reaching it requests a collection, which the next yield
+        // serves
+        with_store([](SymbolStore &store) {
+            auto lock = GCLock{store};
+            store.gc_configure(1, 4);
+            auto shared_name = store.string("f");
+            auto name = *shared_name;
+            auto probe = [&] { return store.fun_find(name, SL{SymbolStore::num_ref(0)}, false).has_value(); };
+            // NOTE: the name and f(0) count as created
+            std::ignore = store.fun_ref(name, SL{SymbolStore::num_ref(0)}, false);
+            std::ignore = store.fun_ref(name, SL{SymbolStore::num_ref(1)}, false);
+            store.gc_yield();
+            REQUIRE(probe());
+            std::ignore = store.fun_ref(name, SL{SymbolStore::num_ref(2)}, false);
+            store.gc_yield();
+            REQUIRE(!probe());
+            // NOTE: only the name survived, so the minimum applies again
+            std::ignore = store.fun_ref(name, SL{SymbolStore::num_ref(0)}, false);
+            store.gc_yield();
+            REQUIRE(probe());
+            store.gc_configure(0, 0);
+            for (auto i = 1; i < 10; ++i) {
+                std::ignore = store.fun_ref(name, SL{SymbolStore::num_ref(i)}, false);
+            }
+            store.gc_yield();
+            REQUIRE(probe());
+            REQUIRE_THROWS_AS(store.gc_configure(-1, 0), std::invalid_argument);
+        });
+    }
+    SECTION("failed automatic collection") {
+        // NOTE: a failed collection rearms the threshold so that creating
+        // symbols does not request further collections right away
+        struct ThrowOwner : SymbolOwner {
+            void mark([[maybe_unused]] SymbolCollector &gc) const override {
+                if (fail) {
+                    throw std::runtime_error{"mark"};
+                }
+            }
+            bool fail = true;
+        };
+        with_store([](SymbolStore &store) {
+            auto owner = ThrowOwner{};
+            store.gc_add_owner(owner);
+            {
+                auto lock = GCLock{store};
+                auto shared_name = store.string("f");
+                auto name = *shared_name;
+                auto probe = [&] { return store.fun_find(name, SL{SymbolStore::num_ref(1)}, false).has_value(); };
+                store.gc_configure(1, 2);
+                std::ignore = store.fun_ref(name, SL{SymbolStore::num_ref(0)}, false);
+                std::ignore = store.fun_ref(name, SL{SymbolStore::num_ref(1)}, false);
+                // NOTE: the requested collection fails and the error is dropped
+                store.gc_yield();
+                REQUIRE(probe());
+                owner.fail = false;
+                std::ignore = store.fun_ref(name, SL{SymbolStore::num_ref(2)}, false);
+                store.gc_yield();
+                REQUIRE(probe());
+                store.gc_configure(0, 0);
+            }
+            store.gc_del_owner(owner);
+        });
+    }
+#endif
+    SECTION("number stream") {
+        // NOTE: creating a big number acquires it before another thread can
+        // collect it
+        auto store = make_symbol_store(true, true);
+        auto done = std::atomic_bool{false};
+        auto thread = std::thread{[&] {
+            while (!done) {
+                std::ignore = store->gc(false);
+            }
+        }};
+        auto base = std::string{"1000000000000000000000"};
+        for (auto i = 0; i < 1000; ++i) {
+            auto str = base + std::to_string(i);
+            auto num = store->num(Number(str.c_str()));
+            REQUIRE(to_str(*num) == str);
+        }
+        done = true;
+        thread.join();
+    }
+    SECTION("request stream") {
+        // NOTE: smoke test with a thread requesting collections without pause
+        auto store = make_symbol_store(true, true);
+        auto done = std::atomic_bool{false};
+        auto thread = std::thread{[&] {
+            while (!done) {
+                std::ignore = store->gc(false);
+            }
+        }};
+        auto owner = VecOwner{*store};
+        for (auto i = 0; i < 100; ++i) {
+            auto lock = GCLock{*store};
+            owner.syms().emplace_back(store->fun_ref(store->string_ref("f"), SL{SymbolStore::num_ref(i)}, false));
+            store->gc_yield();
+            REQUIRE(to_str(owner.syms().back()) == "f(" + std::to_string(i) + ")");
+        }
+        done = true;
+        thread.join();
+    }
 }
 
 // NOLINTEND(readability-magic-numbers)

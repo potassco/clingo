@@ -8,11 +8,11 @@ void TheoryTermSymbol::do_vars([[maybe_unused]] VariableSet &vars) const {
 }
 
 void TheoryTermSymbol::do_print(std::ostream &out) const {
-    out << sym_;
+    out << *sym_;
 }
 
 auto TheoryTermSymbol::do_output([[maybe_unused]] EvalContext const &ctx, OutputTheory &out) const -> size_t {
-    return out.sym(sym_);
+    return out.sym(*sym_);
 }
 
 // definition of TheoryTermVariable
@@ -61,7 +61,7 @@ void TheoryTermFunction::do_vars(VariableSet &vars) const {
 }
 
 void TheoryTermFunction::do_print(std::ostream &out) const {
-    out << name_;
+    out << *name_;
     if (!args_.empty()) {
         out << "(" << Util::p_range(args_, [](auto &out, auto const &x) { out << *x; }) << ")";
     }
@@ -73,7 +73,7 @@ auto TheoryTermFunction::do_output(EvalContext const &ctx, OutputTheory &out) co
     for (auto const &arg : args_) {
         args.emplace_back(arg->output(ctx, out));
     }
-    return out.fun(name_, args);
+    return out.fun(*name_, args);
 }
 
 } // namespace CppClingo::Ground

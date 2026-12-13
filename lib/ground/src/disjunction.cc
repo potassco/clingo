@@ -206,4 +206,14 @@ void StmDisjunctionElem::do_print(std::ostream &out) const {
     out << " <- " << Util::p_range(body_, ", ", [](std::ostream &out, auto const &lit) { out << *lit; }) << ".";
 }
 
+void StateDisjunction::mark(SymbolCollector &gc) const {
+    for (auto const &[key, atom] : base_.atoms()) {
+        mark_symbols(gc, {key, global_.size()});
+    }
+    for (auto const &[key, elem] : elems_) {
+        gc.mark(key.first);
+    }
+    base_.mark_context(gc);
+}
+
 } // namespace CppClingo::Ground

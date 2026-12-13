@@ -218,9 +218,19 @@ template <IsBase Base> class FullIndex {
     size_t imported_ = 0;
 };
 
+//! The values bound by the atoms matching an index key.
+//!
+//! Each entry holds the index of the atom followed by the values of the bound
+//! variables. The index is stored as a symbol but is not one.
 struct BindVals {
   public:
     BindVals() = default;
+    //! Mark the bound values, which entries of the given size hold.
+    void mark(SymbolCollector &gc, size_t vars) const {
+        for (auto it = symbols_.begin(), ie = symbols_.end(); it != ie; it += static_cast<std::ptrdiff_t>(vars + 1)) {
+            mark_symbols(gc, {std::next(it), vars});
+        }
+    }
     void add(Assignment const &ass, VariableVec &bind_vars, size_t index) {
         symbols_.emplace_back(Symbol::from_rep(index));
         for (auto const &var : bind_vars) {
@@ -263,6 +273,12 @@ template <IsBase Base> class SingleIndex {
 
     explicit SingleIndex(Base &base) : base_{&base} {}
     void init(size_t gen) { base_->update(gen); }
+    void mark(SymbolCollector &gc) const {
+        for (auto const &[key, vals] : index_) {
+            gc.mark(key);
+            vals.mark(gc, bind_);
+        }
+    }
 
     template <IsMatch Match>
     void match(EvalContext const &ctx, size_t bound_var, VariableVec &bind_vars, Match const &m, MatcherType type,
@@ -270,6 +286,9 @@ template <IsBase Base> class SingleIndex {
         auto &ass = ctx.ass();
         // store the bound values
         auto bound_val = *ass[bound_var];
+        // NOTE: matchers sharing the index bind the same number of variables
+        assert(index_.empty() || bind_ == bind_vars.size());
+        bind_ = bind_vars.size();
         // import
         if (auto n = base_->end(MatcherType::all_atoms); imported_ < n) {
             for (; imported_ < n; ++imported_) {
@@ -301,6 +320,7 @@ template <IsBase Base> class SingleIndex {
     Base *base_;
     IndexMap index_;
     size_t imported_ = 0;
+    size_t bind_ = 0;
 };
 
 template <IsBase Base> class HashIndex {
@@ -347,11 +367,20 @@ template <IsBase Base> class HashIndex {
         temp_values_.reserve(bound);
     }
     void init(size_t gen) { base_->update(gen); }
+    void mark(SymbolCollector &gc) const {
+        for (auto const &[key, vals] : index_) {
+            mark_symbols(gc, {key.symbols(), index_.key_eq().size});
+            vals.mark(gc, bind_);
+        }
+    }
 
     template <IsMatch Match>
     void match(EvalContext const &ctx, VariableVec &bound_vars, VariableVec &bind_vars, Match const &m,
                MatcherType type, KeyIterator &it, ValIterator &jt) {
         auto &ass = ctx.ass();
+        // NOTE: matchers sharing the index bind the same number of variables
+        assert(index_.empty() || bind_ == bind_vars.size());
+        bind_ = bind_vars.size();
         // store the bound values
         temp_values_.clear();
         for (auto const &var : bound_vars) {
@@ -412,6 +441,7 @@ template <IsBase Base> class HashIndex {
     Symbol *key_ = nullptr;
     IndexMap index_;
     size_t imported_ = 0;
+    size_t bind_ = 0;
 };
 
 template <IsBase Base, IsMatch Match> class LookupMatcher : public OnceMatcher {
@@ -463,6 +493,7 @@ template <IsBase Base, IsMatch Match> class FullMatcher : public Matcher {
     }
     void do_print(std::ostream &out) const override { out << *match_; }
     [[nodiscard]] auto do_type() const -> MatcherType override { return type_; }
+    [[nodiscard]] auto do_yieldable() const -> bool override { return true; }
 
     Index *index_;
     size_t *offset_;
@@ -492,6 +523,7 @@ template <IsBase Base, IsMatch Match> class SingleMatcher : public Matcher {
     }
     void do_print(std::ostream &out) const override { out << *match_; }
     [[nodiscard]] auto do_type() const -> MatcherType override { return type_; }
+    [[nodiscard]] auto do_yieldable() const -> bool override { return true; }
 
     Index *index_;
     Match const *match_;
@@ -522,6 +554,7 @@ template <IsBase Base, IsMatch Match> class HashMatcher : public Matcher {
     }
     void do_print(std::ostream &out) const override { out << *match_; }
     [[nodiscard]] auto do_type() const -> MatcherType override { return type_; }
+    [[nodiscard]] auto do_yieldable() const -> bool override { return true; }
 
     Index *index_;
     Match const *match_;
@@ -535,6 +568,16 @@ template <IsBase Base, IsMatch Match> class HashMatcher : public Matcher {
 
 template <IsBase Base, class Sig> class IndexSet : public BaseContext {
   public:
+    void mark(SymbolCollector &gc) const override {
+        // NOTE: the full index stores atom indices only
+        for (auto const &[sig, index] : single_) {
+            index->mark(gc);
+        }
+        for (auto const &[sig, index] : hash_) {
+            index->mark(gc);
+        }
+    }
+
     auto add_full(Base &base, Sig sig) -> FullIndex<Base> & {
         auto it = full_.try_emplace(std::move(sig), nullptr).first;
         if (it->second == nullptr) {

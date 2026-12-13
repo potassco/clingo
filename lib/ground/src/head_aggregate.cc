@@ -271,4 +271,20 @@ void StmHdAggrElem::do_print(std::ostream &out) const {
     out << " <- " << Util::p_range(body_, ", ", [](std::ostream &out, auto const &lit) { out << *lit; }) << ".";
 }
 
+void StateHdAggr::mark(SymbolCollector &gc) const {
+    // NOTE: the keys hold the values of the global variables followed by the
+    // values of the guards
+    auto n = global_.size() + guards_.size();
+    for (auto const &[key, atom] : base_.atoms()) {
+        mark_symbols(gc, {key, n});
+    }
+    for (auto const &[key, conds] : tuples_) {
+        mark_symbols(gc, key->span());
+        for (auto const &cond : conds) {
+            gc.mark(std::get<0>(cond));
+        }
+    }
+    base_.mark_context(gc);
+}
+
 } // namespace CppClingo::Ground

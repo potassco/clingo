@@ -68,6 +68,14 @@ class BoundAggr {
     [[nodiscard]] auto decide(AggregateFunction fun, GuardVec const &guards, Symbol const *vals) const
         -> std::optional<bool>;
 
+    //! Mark the symbols of the bound.
+    void mark(SymbolCollector &gc) const {
+        if (auto const *bound = std::get_if<1>(&bound_); bound != nullptr) {
+            gc.mark(bound->first);
+            gc.mark(bound->second);
+        }
+    }
+
   private:
     //! Aggregates operating on numbers do not use symbols to avoid storing
     //! unnecessary intermediate symbols.

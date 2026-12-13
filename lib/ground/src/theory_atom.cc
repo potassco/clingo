@@ -29,7 +29,7 @@ void StateTheory::print(std::ostream &out, [[maybe_unused]] bool print_index) co
     out << "&" << *name_ << "(" << Util::p_range(global_, [](std::ostream &out, auto var) { out << "X_" << var; })
         << ")";
     if (guard_) {
-        out << " " << guard_->first << " " << *guard_->second;
+        out << " " << *guard_->first << " " << *guard_->second;
     }
 }
 
@@ -97,7 +97,7 @@ void StateTheory::output(Logger &log, SymbolStore &store, OutputStm &out) {
     auto elems = std::vector<size_t>{};
     auto guard = OutputTheory::OptGuard{};
     if (guard_) {
-        guard.emplace(guard_->first, size_t{});
+        guard.emplace(*guard_->first, size_t{});
     }
     for (auto const &atm : base_.atoms()) {
         elems.clear();
@@ -258,6 +258,15 @@ void StmHdTheory::do_print(std::ostream &out) const {
     out << "max: ";
     print_head(out);
     out << " :- " << Util::p_range(body_, ", ", [](std::ostream &out, auto const &lit) { out << *lit; }) << ".";
+}
+
+void StateTheory::mark(SymbolCollector &gc) const {
+    // NOTE: elements are identified by the ids of their theory terms
+    for (auto const &[key, atom] : base_.atoms()) {
+        mark_symbols(gc, {key, global_.size()});
+        gc.mark(atom.name());
+    }
+    base_.mark_context(gc);
 }
 
 } // namespace CppClingo::Ground

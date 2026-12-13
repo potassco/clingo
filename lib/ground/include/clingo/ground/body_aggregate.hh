@@ -126,6 +126,8 @@ class AtomBdAggr : public AtomAggrElems {
 
     //! Get the bound of the aggregate.
     [[nodiscard]] auto bound() -> BoundAggr &;
+    //! Get the bound of the aggregate.
+    [[nodiscard]] auto bound() const -> BoundAggr const & { return bound_; }
 
     //! Get the index of the aggregate.
     //!
@@ -190,6 +192,8 @@ class BaseBdAggr : public BaseImpl<Symbol const *, BaseBdAggr> {
 
     //! Get the underlying atom map (includes atoms not yet derived).
     [[nodiscard]] auto atoms() -> AtomMap &;
+    //! Get the underlying atom map (includes atoms not yet derived).
+    [[nodiscard]] auto atoms() const -> AtomMap const & { return atoms_; }
 
   private:
     AtomMap atoms_;
@@ -260,6 +264,8 @@ class StateBdAggr : public State {
 
     //! Output the aggregates referenced by rules.
     void output(Logger &log, SymbolStore &store, OutputStm &out) override;
+    //! Mark the symbols held by the state.
+    void mark(SymbolCollector &gc) const override;
 
   private:
     //! Enqueue an atom for propagation.
@@ -410,6 +416,13 @@ class AtomBdAggrStrat {
         elems_ = {};
     }
 
+    //! Mark the tuples of the elements.
+    void mark(SymbolCollector &gc) const {
+        for (auto const &[tuple, conds] : elems_) {
+            mark_symbols(gc, tuple);
+        }
+    }
+
   private:
     std::vector<Elem> elems_;
     size_t uid_ = invalid_offset;
@@ -469,6 +482,8 @@ class StateBdAggrStrat : public State {
 
     //! Nothing to output because aggregates are defined when they are output.
     void output(Logger &log, SymbolStore &store, OutputStm &out) override;
+    //! Mark the symbols held by the state.
+    void mark(SymbolCollector &gc) const override;
 
   private:
     using AtomMap = Util::ordered_map<Symbol const *, AtomBdAggrStrat, Util::array_hash, Util::array_equal_to>;

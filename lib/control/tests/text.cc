@@ -4,7 +4,13 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <atomic>
+#include <chrono>
 #include <ranges>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
 
 namespace CppClingo::Test {
 
@@ -174,7 +180,7 @@ TEST_CASE("grounder_text") {
             REQUIRE(buf.view() == "b :- b: a.\n"
                                   "a :- a: b.\n"
                                   "#show.\n");
-            auto res = store->gc(false);
+            auto res = store->gc(false).value();
             REQUIRE(std::get<0>(res) == 1);
             // NOTE: the file name in locations is a static string and does not count
             REQUIRE(std::get<1>(res) == 3);
@@ -183,11 +189,14 @@ TEST_CASE("grounder_text") {
         SECTION("condlit_rec") {
             grd.parse("#show. p(1..3). q(3..5). r(X) :- p(X); q(X).");
             REQUIRE(grd.ground(params) == GroundResult::ok);
-            auto res = store->gc(false);
+            auto res = store->gc(false).value();
             REQUIRE(std::get<0>(res) == 1);
             REQUIRE(std::get<1>(res) == 14);
-            // NOTE: looking up q(1) and q(2) does not construct symbols
+#ifndef CLINGO_GC_STRESS
+            // NOTE: looking up q(1) and q(2) does not construct symbols; in
+            // stress mode, the remaining garbage is collected while grounding
             REQUIRE(std::get<2>(res) == 1);
+#endif
         }
         SECTION("condlit_rec_undefined") {
             // elements with undefined conclusions are dropped like in the stratified case
@@ -764,7 +773,7 @@ TEST_CASE("grounder_text") {
             // facts are reference counted and survive garbage collection
             // before grounding
             grd.parse("#show. f(g(1)). h(\"s\").");
-            auto res = store->gc(false);
+            auto res = store->gc(false).value();
             REQUIRE(std::get<2>(res) == 0);
             REQUIRE(grd.ground(params) == GroundResult::ok);
             REQUIRE(buf.view() == "f(g(1)).\nh(\"s\").\n#show.\n");
@@ -827,6 +836,25 @@ TEST_CASE("grounder_text") {
             REQUIRE(buf.view() == "s(\"(-1,f(1))\").\n"
                                   "s(\"1 2\").\n"
                                   "#show s/1.\n"
+                                  "#show.\n");
+        }
+        SECTION("gc_param_index") {
+            // the indices of the parameter bases are allocated per ground
+            // call; collecting afterward must not mark them (in address
+            // sanitizer builds, this reads freed memory otherwise)
+            grd.parse(R"(
+                #program p(a,b,c).
+                { t(a,b,0) }.
+                t(a,b,c) :- t(a,b,X).
+                #show.)");
+            auto param = Input::ProgramParamVec{
+                {store->string("p"), {SymbolStore::num(1), SymbolStore::num(2), SymbolStore::num(3)}},
+            };
+            REQUIRE(grd.ground(param) == GroundResult::ok);
+            std::ignore = store->gc(false);
+            REQUIRE(buf.view() == "{ t(1,2,0) }.\n"
+                                  "t(1,2,3) :- t(1,2,0).\n"
+                                  "t(1,2,3) :- t(1,2,3).\n"
                                   "#show.\n");
         }
         SECTION("bd_aggr_dom") {
@@ -1571,9 +1599,155 @@ TEST_CASE("grounder_text") {
         }
     }
     // Note: the current implementation takes two iterations to clean up everything
-    auto res = store->gc(true);
+    auto res = store->gc(true).value();
     REQUIRE(std::get<0>(res) == 0); // no owners
     REQUIRE(std::get<1>(res) == 0); // no symbols
+}
+
+TEST_CASE("grounder_concurrent_gc") {
+    // NOTE: each program creates symbols that are only held by the grounder,
+    // big numbers computed or matched during grounding, and looks them up
+    // again in later instantiations; in stress builds, which collect garbage
+    // whenever the grounder yields, each program fails under the address
+    // sanitizer if the structure named by its section is not marked
+    auto const programs = std::vector<std::pair<char const *, char const *>>{
+        {
+            "mixed",
+            "n(0..30). "
+            "p(X,f(X*1000000000000)) :- n(X). "
+            "q(Y) :- p(X,-Y), X < 20. "
+            "q(f(Y)) :- p(X,Y), X < 20. "
+            "r(X) :- n(X), #sum { Y,Z : p(Y,Z), Y < X } > 10. "
+            "s(X) :- n(X), #count { Y : q(Y) } >= X. "
+            "t(X) :- n(X), X < 25, not u(X). "
+            "u(X) :- n(X), X > 5, not t(X). "
+            "c(X) :- n(X), X < 10, p(Y,f(Y*1000000000000)) : n(Y), Y < X, t(Y). "
+            "{ e(X,g(X+1000000000000)) : n(X), X < 4 }. "
+            "m(X,Y) :- n(X), Y = #max { Z : e(Z,_), Z < X }. "
+            "h(X,Y) :- n(X), X < 8, (X,Y) = #sort { Z : n(Z), Z < X }.",
+        },
+        // the values bound by matching are only held by the index
+        {
+            "matcher index",
+            "k(1). p(1,1000000000001). t(0). "
+            "t(X+1) :- t(X), X < 6, k(K), p(K,Z+1), W = Z*2, W > X.",
+        },
+        {
+            "body aggregate",
+            "q(0). c(1). n(1..6). "
+            "q(X) :- c(C), n(X), #sum { Y*1000000000000,Y : q(Y) } >= (X-1)*C*1000000000000.",
+        },
+        // NOTE: the interval keeps the rewriting from substituting K
+        {
+            "stratified body aggregate",
+            "d(1..3). { e(Z) } :- d(Z). c(3). r(0). "
+            "r(X+1) :- r(X), X < 6, c(C), K = C*1000000000000..C*1000000000000, #sum { Z*K,Z : e(Z) } >= K.",
+        },
+        {
+            "conditional literal",
+            "d(1..3). c(1). r(0). "
+            "r(X+1) :- r(X), X < 6, c(C), K = C*1000000000000, q(W) : d(Y), W = Y*K, Y <= X. "
+            "q(W) :- r(Y), c(C), W = Y*C*1000000000000.",
+        },
+        {
+            "stratified conditional literal",
+            "d(1..3). { q(Y) } :- d(Y). c(3). r(0). "
+            "r(X+1) :- r(X), X < 6, c(C), K = C*1000000000000, q(Y) : d(Y), Y*K > 0.",
+        },
+        {
+            "stratified sort aggregate",
+            "d(1..4). c(1). r(0). "
+            "r(X+1) :- r(X), X < 6, c(C), (A,B) = #sort { Z*C*1000000000000 : d(Z) }, A < B.",
+        },
+        {
+            "assignment aggregate",
+            "q(0). n(1..6). "
+            "q(X) :- n(X), S = #sum { Y*1000000000000,Y : q(Y) }, S >= (X-1)*1000000000000. "
+            "m(S) :- S = #max { Y*1000000000000 : q(Y) }.",
+        },
+        {
+            "stratified assignment aggregate",
+            "d(1..3). c(1). r(0). "
+            "r(X+1) :- r(X), X < 6, c(C), S = #sum { Z*C*1000000000000,Z : d(Z) }, S > X.",
+        },
+        {
+            // NOTE: garbage is collected between the matches of the first
+            // literal, while the values bound by it stay in use
+            "first matcher",
+            "k(1000000000001..1000000000004). d(1..4). "
+            "p(K,Y) :- k(K), d(Y), (K*Y,f(K)) != (0,f(0)), K*Y > K. q(K) :- k(K), #count { Y : p(K,Y) } > 2.",
+        },
+        {
+            "head aggregate",
+            "d(1000000000001..1000000000003). q(1..3). { p(X,Y) : q(Y) } :- d(X). r(X) :- p(X,2).",
+        },
+        {
+            "head aggregate condition",
+            "d(1..3). c(1). { h(X*1000000000000) : d(X) } :- c(C). r(X) :- h(X).",
+        },
+        {
+            "disjunction",
+            "k(1000000000001..1000000000003). d(1..2). a(X*K) : d(X) | b(K) :- k(K). r(X) :- a(X).",
+        },
+        {
+            "theory atom",
+            "#theory t { term { }; &t/0 : term, any }. d(1..3). c(1). "
+            "&t { Y : d(X), Y = X*1000000000000 } :- c(C).",
+        },
+        {
+            "projection",
+            "d(1..3). p(X*1000000000000,X) :- d(X). q(X) :- p(X,_).",
+        },
+        {
+            "computed match",
+            "p(2*1000000000001). q(X) :- p(2*X).",
+        },
+    };
+    auto ground = [](char const *prg, SymbolStore &store, std::atomic_bool *grounding) {
+        auto opts = Input::RewriteOptions{};
+        auto gopts = Control::GroundOptions{};
+        auto log = Logger{};
+        log.set_level(LogLevel::error);
+        auto buf = Util::OutputBuffer{};
+        auto out = Output::make_text_output(buf);
+        auto grd = Control::Grounder{log, store, opts, gopts, *out};
+        grd.parse(prg);
+        auto params = Input::ProgramParamVec{{store.string("base"), {}}};
+        REQUIRE(grd.ground(params) == GroundResult::ok);
+        if (grounding != nullptr) {
+            *grounding = false;
+        }
+        return std::string{buf.view()};
+    };
+    for (auto const &[name, prg] : programs) {
+        DYNAMIC_SECTION(name) {
+            auto expected = ground(prg, *make_symbol_store(true, false), nullptr);
+            auto store = make_symbol_store(false, true);
+            auto grounding = std::atomic_bool{true};
+            // NOTE: collections run whenever the grounder yields between
+            // instantiations; the pause lets the grounder run several
+            // instantiations between collections, stress builds collect at
+            // every yield
+            auto const pause = std::chrono::microseconds{100};
+            auto collector = std::thread{[&] {
+                while (grounding) {
+                    std::ignore = store->gc(false);
+                    std::this_thread::sleep_for(pause);
+                }
+            }};
+            // NOTE: the collector is stopped even if grounding fails
+            auto result = std::string{};
+            try {
+                result = ground(prg, *store, &grounding);
+            } catch (...) {
+                grounding = false;
+                collector.join();
+                throw;
+            }
+            collector.join();
+            REQUIRE(result == expected);
+        }
+    }
 }
 
 } // namespace CppClingo::Test

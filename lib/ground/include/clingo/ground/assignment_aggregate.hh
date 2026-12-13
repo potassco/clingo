@@ -108,6 +108,13 @@ class AtomAssignAggr {
     //! Get the elements that have to be propagated.
     [[nodiscard]] auto todo() -> std::span<size_t const>;
 
+    //! Mark the accumulated values.
+    void mark(SymbolCollector &gc) const {
+        if (auto const *values = std::get_if<1>(&values_); values != nullptr) {
+            mark_symbols(gc, *values);
+        }
+    }
+
   private:
     static auto init_(AggregateFunction fun) -> Values;
 
@@ -152,8 +159,12 @@ class BaseAssignAggr : public BaseImpl<std::pair<size_t, Symbol>, BaseAssignAggr
 
     //! Get the underlying atoms.
     [[nodiscard]] auto atoms() -> AtomMap &;
+    //! Get the underlying atom map.
+    [[nodiscard]] auto atoms() const -> AtomMap const & { return atoms_; }
     //! Get the derived atoms.
     [[nodiscard]] auto derived() -> AtomSet &;
+    //! Get the derived atoms.
+    [[nodiscard]] auto derived() const -> AtomSet const & { return derived_; }
 
   private:
     AtomMap atoms_;
@@ -246,6 +257,8 @@ class StateAssignAggr : public State {
 
     //! Output all previously grounded aggregates.
     void output(Logger &log, SymbolStore &store, OutputStm &out) override;
+    //! Mark the symbols held by the state.
+    void mark(SymbolCollector &gc) const override;
 
   private:
     //! Enqueue the given atom for propagation.
@@ -420,6 +433,14 @@ class AtomAssignAggrStrat {
         }
     }
 
+    //! Mark the values and the tuples of the elements.
+    void mark(SymbolCollector &gc) const {
+        mark_symbols(gc, values_);
+        for (auto const &[tuple, conds] : elems_) {
+            mark_symbols(gc, tuple);
+        }
+    }
+
   private:
     std::vector<Symbol> values_;
     std::vector<Elem> elems_;
@@ -473,6 +494,8 @@ class StateAssignAggrStrat : public State {
 
     //! Nothing to output because aggregates are defined when they are output.
     void output(Logger &log, SymbolStore &store, OutputStm &out) override;
+    //! Mark the symbols held by the state.
+    void mark(SymbolCollector &gc) const override;
 
   private:
     using AtomMap = Util::ordered_map<Symbol const *, AtomAssignAggrStrat, Util::array_hash, Util::array_equal_to>;

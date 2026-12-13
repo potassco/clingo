@@ -1831,8 +1831,6 @@ class OutputBackend : public OutputStm, OutputTheory {
         bld_.tr();
     }
 
-    void do_mark([[maybe_unused]] SymbolCollector &gc) override {}
-
     auto do_str(String val) -> size_t override { return theory_->str(val); }
 
     auto do_num(Number const &val) -> size_t override { return theory_->num(num_to_int(val)); }
