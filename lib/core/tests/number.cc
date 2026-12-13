@@ -380,6 +380,19 @@ TEST_CASE("number_self_assign") {
     REQUIRE(x.as_string() == "123456789012345678901234567890");
 }
 
+TEST_CASE("number_hash") {
+    // NOTE: results of operations can store a single digit in allocated memory
+    auto big = Number{"4294967296"};
+    auto check = [](Number const &a, Number const &b) {
+        REQUIRE(a == b);
+        REQUIRE(a.hash() == b.hash());
+    };
+    check(Number{"2147483648"}, Number{2147483647} + Number{1});
+    check(Number{"-2147483649"}, Number{-2147483647 - 1} - Number{1});
+    check(Number{"4294967295"}, big - Number{1});
+    check(Number{"2147483648"}, Number{"2147483648"} + big - big);
+}
+
 TEST_CASE("number_random") {
     // NOLINTNEXTLINE(bugprone-random-generator-seed): the tests should be reproducible
     auto rng = std::mt19937_64{4711};

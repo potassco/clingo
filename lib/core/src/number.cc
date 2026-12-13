@@ -1118,7 +1118,8 @@ auto Number::hash() const noexcept -> size_t {
     auto *int_a = repr_to_bigint(repr_);
     size_t hash = 0;
     if (int_a->num.used == 1) {
-        hash = Util::value_hash(int_a->num.single);
+        // NOTE: the digit is not necessarily stored in member single
+        hash = Util::value_hash(int_a->num.digits[0]);
     } else {
         hash = std::hash<std::string_view>{}(
             std::string_view(reinterpret_cast<char const *>(int_a->num.digits), sizeof(mp_digit) * int_a->num.used));
