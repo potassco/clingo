@@ -307,6 +307,20 @@ auto known(SymbolStore &store, DependencyBuilder const &bld, Providers const &pr
     return providers.provides(lit.term()) ? Known::unknown : Known::false_;
 }
 
+//! Add comparisons <tt>T <= #sup</tt> for the subterms of the literal whose
+//! evaluation can fail.
+//!
+//! The comparisons hold for all defined terms and fail for undefined ones.
+void add_checks(LitSymbolic const &lit, std::vector<BdLit> &body) {
+    auto can_fail = std::vector<Term>{};
+    extract_can_fail(lit.term(), can_fail);
+    for (auto &term : can_fail) {
+        auto sup = Term{TermSymbol{lit.loc(), SymbolStore::sup()}};
+        body.emplace_back(BdLitSimple{LitComparison{lit.loc(), Sign::none, std::move(term),
+                                                    Util::make_vec<Guard>(Guard{Relation::less_equal, sup})}});
+    }
+}
+
 //! Simplify statement bodies with facts and atoms that cannot be derived.
 //!
 //! Positive literals over facts and negative literals over atoms that cannot
@@ -314,7 +328,9 @@ auto known(SymbolStore &store, DependencyBuilder const &bld, Providers const &pr
 //! positive literals over atoms that cannot be derived are dropped. An atom
 //! cannot be derived if it is neither a fact nor has been derived or declared
 //! external in an earlier step, and no head of the given statements unifies
-//! with it. This removes dependencies before the dependency analysis.
+//! with it. This removes dependencies before the dependency analysis. The
+//! subterms of removed negative literals whose evaluation can fail are kept as
+//! comparisons, so that grounding still drops statements with undefined terms.
 //!
 //! Rules that become facts are added as facts and simplify the statements
 //! after them. The heads of dropped statements are still considered when
@@ -336,6 +352,11 @@ void prune_bodies(SymbolStore &store, DependencyBuilder &bld, StmVec &stms, std:
                             if (auto val = known(store, bld, providers, *sym); val != Known::unknown) {
                                 if ((val == Known::fact) == (sym->sign() == Sign::once)) {
                                     return false;
+                                }
+                                // NOTE: grounding drops the statement if a term of the
+                                // removed negative literal is undefined
+                                if (val == Known::false_) {
+                                    add_checks(*sym, body);
                                 }
                                 changed = true;
                                 continue;

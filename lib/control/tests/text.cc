@@ -788,6 +788,32 @@ TEST_CASE("grounder_text") {
                                   "#show.\n"
                                   "a(2).\n");
         }
+        SECTION("undefined_removed") {
+            // negative literals over atoms that cannot be derived are
+            // removed before grounding but their terms are still checked:
+            // the undefined V+1 drops the rules whether or not the
+            // predicate has atoms yet, the defined k+1 does not
+            auto param = [&](int32_t num) {
+                return Input::ProgramParamVec{{store->string("p"), {SymbolStore::num(num)}}};
+            };
+            grd.parse(R"(
+                #program p(k).
+                r(k,1,2).
+                { q(k) } :- V = #min { 2 : s }; not r(k,V+1,1).
+                { t } :- V = #min { 2 : s }; not u(V+1).
+                { w(k) } :- not u(k+1).
+                #show q/1.
+                #show t/0.
+                #show w/1.)");
+            REQUIRE(grd.ground(param(0)) == GroundResult::ok);
+            REQUIRE(grd.ground(param(1)) == GroundResult::ok);
+            REQUIRE(buf.view() == "r(0,1,2).\n"
+                                  "{ w(0) }.\n"
+                                  "#show w/1.\n"
+                                  "#show.\n"
+                                  "r(1,1,2).\n"
+                                  "{ w(1) }.\n");
+        }
         SECTION("bd_aggr_dom") {
             auto param_a = Input::ProgramParamVec{{store->string("a"), {}}};
             auto param_b = Input::ProgramParamVec{{store->string("b"), {}}};
