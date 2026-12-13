@@ -814,6 +814,21 @@ TEST_CASE("grounder_text") {
                                   "r(1,1,2).\n"
                                   "{ w(1) }.\n");
         }
+        SECTION("format_constant") {
+            // constants and parameters in format strings of facts are
+            // replaced before formatting
+            grd.parse(R"(
+                #const a = 1.
+                #program p(k).
+                s(f"{a} {k}").
+                s(f"{(-a,f(a))}").)");
+            auto param = Input::ProgramParamVec{{store->string("p"), {SymbolStore::num(2)}}};
+            REQUIRE(grd.ground(param) == GroundResult::ok);
+            REQUIRE(buf.view() == "s(\"(-1,f(1))\").\n"
+                                  "s(\"1 2\").\n"
+                                  "#show s/1.\n"
+                                  "#show.\n");
+        }
         SECTION("bd_aggr_dom") {
             auto param_a = Input::ProgramParamVec{{store->string("a"), {}}};
             auto param_b = Input::ProgramParamVec{{store->string("b"), {}}};

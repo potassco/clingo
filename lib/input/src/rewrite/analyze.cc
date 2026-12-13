@@ -185,7 +185,14 @@ class IsFact {
     auto operator()(TermSymbol const &term) const -> std::optional<Symbol> { return term.value(); }
 
     auto operator()(TermFormatString const &term) const -> std::optional<Symbol> {
-        return evaluate_format(*store_, term, *this);
+        // NOTE: identifiers might be constants or program parameters, which
+        // are substituted later and cannot be replaced in the formatted string
+        return evaluate_format(*store_, term, [this](Term const &field) -> std::optional<Symbol> {
+            if (auto res = (*this)(field); res && !has_identifier(*res)) {
+                return res;
+            }
+            return std::nullopt;
+        });
     }
 
     auto operator()(ArgumentTuple const &tuple) const -> std::optional<SymbolVec> {
@@ -264,6 +271,16 @@ class IsFact {
     }
 
   private:
+    //! Check if the symbol contains a function symbol without arguments.
+    static auto has_identifier(Symbol sym) -> bool {
+        if (sym.type() == SymbolType::tuple || sym.type() == SymbolType::function) {
+            auto args = sym.args();
+            return (sym.type() == SymbolType::function && args.empty()) ||
+                   std::ranges::any_of(args, [](Symbol arg) { return has_identifier(arg); });
+        }
+        return false;
+    }
+
     SymbolStore *store_;
 };
 
