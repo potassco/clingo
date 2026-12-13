@@ -41,11 +41,15 @@ using UScript = std::unique_ptr<Script>;
 
 //! Helper to run specific code and callbacks.
 //!
-//! Named scripts can be registered. Code, main, and callback execution and is
-//! dispatched to registered scripts.
+//! Named scripts can be registered. Code, main, and callback execution is
+//! dispatched to registered scripts. Script names must be unique and at most
+//! one script may define a function; otherwise, errors are raised.
+//! Functions can be overridden via the context passed when grounding.
 class Scripts : public Ground::ScriptCallback, public Ground::ScriptExec {
   public:
     //! Register the given script.
+    //!
+    //! Throws std::invalid_argument if a script with the same name exists.
     void register_script(std::string_view name, UScript script);
     //! Run the main function.
     void main(Solver &slv);
@@ -68,8 +72,13 @@ class Scripts : public Ground::ScriptCallback, public Ground::ScriptExec {
     void do_exec(Location const &loc, Logger &log, std::string_view name, std::string_view code) override;
     auto do_callable(std::string_view name, size_t args) -> bool override;
     void do_call(Location const &loc, std::string_view name, SymbolSpan args, SymbolVec &out) override;
+    //! Find the script defining the given function.
+    //!
+    //! Throws if more than one script defines it.
+    auto find_(std::string_view name, size_t args) -> Script *;
 
-    std::vector<std::pair<std::string, UScript>> scripts_;
+    using ScriptVec = std::vector<std::pair<std::string, UScript>>;
+    ScriptVec scripts_;
 };
 
 //! @}

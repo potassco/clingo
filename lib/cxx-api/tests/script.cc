@@ -1,6 +1,7 @@
 #include <clingo/script.hh>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include "cbs.hh"
 
@@ -33,6 +34,26 @@ class TestScript : public Script {
     auto do_version() -> std::string_view override { return "1.2.3"; }
 
     bool executed = false;
+};
+
+//! A script defining the same functions under a configurable name.
+class OtherScript : public Script {
+  public:
+    explicit OtherScript(std::string_view name) : name_{name} {}
+    void do_execute([[maybe_unused]] std::string_view code) override {}
+    auto do_call([[maybe_unused]] Library &lib, [[maybe_unused]] std::string_view name, SymbolSpan arguments)
+        -> SymbolVector override {
+        return {arguments.front()};
+    }
+    auto do_callable(std::string_view name, size_t arguments) -> bool override {
+        return (name == "main" && arguments == 0) || (name == "fun" && arguments == 1);
+    }
+    void do_main([[maybe_unused]] Library &lib, [[maybe_unused]] const Control &ctl) override {}
+    auto do_name() -> std::string_view override { return name_; }
+    auto do_version() -> std::string_view override { return "0"; }
+
+  private:
+    std::string name_;
 };
 
 struct Fixture {
@@ -80,6 +101,18 @@ p(@fun(k)).
     REQUIRE(models == MV{{"p(1)", "p(3)"}});
 
     REQUIRE(!script->executed);
+}
+
+TEST_CASE_METHOD(Fixture, "script ambiguous", "[cxx][script]") {
+    // script names must be unique
+    REQUIRE_THROWS_AS(register_script(lib, std::make_unique<OtherScript>("test")), std::invalid_argument);
+    // functions and main must not be defined by more than one script
+    register_script(lib, std::make_unique<OtherScript>("other"));
+    auto ctl = Control(lib);
+    ctl.parse_string("p(@fun(1)).");
+    REQUIRE_THROWS_WITH(ctl.ground({{"base", {}}}), Catch::Matchers::ContainsSubstring("more than one script"));
+    auto ctl_main = Control(lib);
+    REQUIRE_THROWS_WITH(ctl_main.main(), Catch::Matchers::ContainsSubstring("more than one script"));
 }
 
 } // namespace Clingo::Test

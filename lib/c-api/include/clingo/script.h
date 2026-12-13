@@ -63,7 +63,8 @@ typedef struct clingo_script {
 //! @param[in] lib the library object to register the script with
 //! @param[in] script struct with functions implementing the language
 //! @param[in] data user data to pass to callbacks in the script
-//! @return whether the call was successful
+//! @return whether the call was successful; might set one of the following error codes:
+//! - ::clingo_result_invalid if a script with the same name has already been registered
 CLINGO_VISIBILITY_DEFAULT bool clingo_script_register(clingo_lib_t *lib, clingo_script_t const *script, void *data);
 
 //! @}

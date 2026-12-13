@@ -1102,46 +1102,49 @@ class Solver::Impl::AspifBackend : public ProgramBackend, public TheoryBackend {
 };
 
 void Scripts::register_script(std::string_view name, UScript script) {
+    if (std::ranges::find(scripts_, name, &ScriptVec::value_type::first) != scripts_.end()) {
+        throw std::invalid_argument("script already registered: " + std::string{name});
+    }
     scripts_.emplace_back(name, std::move(script));
 }
 
 void Scripts::do_exec(Location const &loc, Logger &log, std::string_view name, std::string_view code) {
-    bool found = false;
-    for (auto const &script : scripts_) {
-        if (script.first == name) {
-            script.second->exec(code);
-            found = true;
-        }
-    }
-    if (!found) {
+    auto it = std::ranges::find(scripts_, name, &ScriptVec::value_type::first);
+    if (it == scripts_.end()) {
         CLINGO_REPORT_LOC(log, error, loc) << "script support for '" << name << "' not available";
         throw std::runtime_error("script support not available");
     }
+    it->second->exec(code);
+}
+
+auto Scripts::find_(std::string_view name, size_t args) -> Script * {
+    auto *ret = static_cast<Script *>(nullptr);
+    for (auto const &script : scripts_) {
+        if (script.second->callable(name, args)) {
+            if (ret != nullptr) {
+                throw std::runtime_error("function `" + std::string{name} + "/" + std::to_string(args) +
+                                         "` defined by more than one script");
+            }
+            ret = script.second.get();
+        }
+    }
+    return ret;
 }
 
 void Scripts::main(Solver &slv) {
-    for (auto const &script : scripts_) {
-        if (script.second->callable("main", 0)) {
-            script.second->main(slv);
-        }
+    if (auto *script = find_("main", 0); script != nullptr) {
+        script->main(slv);
     }
 }
 
 auto Scripts::do_callable(std::string_view name, size_t args) -> bool {
-    for (auto const &script : scripts_) {
-        if (script.second->callable(name, args)) {
-            return true;
-        }
-    }
-    return false;
+    return find_(name, args) != nullptr;
 }
 
 void Scripts::do_call(Location const &loc, std::string_view name, SymbolSpan args, SymbolVec &out) {
     out.clear();
-    for (auto const &script : scripts_) {
-        if (script.second->callable(name, args.size())) {
-            script.second->call(loc, name, args, out);
-        }
+    if (auto *script = find_(name, args.size()); script != nullptr) {
+        script->call(loc, name, args, out);
     }
 }
 
