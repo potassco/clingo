@@ -675,8 +675,7 @@ class SolveEventHandlerAdapter : public Clasp::EventHandler {
     //! called in the solver thread but during SolveHandle::get.
     void onFinalize() {
         if (ptr_) {
-            std::rethrow_exception(ptr_);
-            ptr_ = nullptr;
+            std::rethrow_exception(std::exchange(ptr_, nullptr));
         }
     }
 
@@ -750,7 +749,7 @@ class SolveHandleImpl : public SolveHandle {
             throw std::runtime_error("solving stopped by signal");
         }
         if (res.unsat()) {
-            eh_.onCore(do_core());
+            eh_.onCore(unsat_core());
         }
         eh_.onFinalize();
         return convert(res);
@@ -771,6 +770,12 @@ class SolveHandleImpl : public SolveHandle {
     }
     auto do_last() -> Model const * override { return eh_.model().set_last() ? &eh_.model() : nullptr; }
     auto do_core() -> PrgLitSpan override {
+        // NOTE: getting the core waits for the search
+        auto guard = unlock_guard{eh_.get_lock()};
+        return unsat_core();
+    }
+    //! Get the core assuming that the caller released the lock.
+    auto unsat_core() -> PrgLitSpan {
         auto const &clasp = eh_.model().clasp();
         core_.clear();
         if (auto core = clasp.summary().unsatCore(); !core.empty()) {
@@ -1332,6 +1337,11 @@ auto Solver::map_model(Clasp::Model const &mdl) -> Model & {
 }
 
 auto Solver::solve(USolveEventHandler handler, PrgLitSpan assumptions, SolveMode mode) -> USolveHandle {
+    // NOTE: solver threads of an active search may wait for the lock
+    if (impl_->clasp_->solving()) {
+        throw std::logic_error("cannot solve while a search is active");
+    }
+    impl_->lock_.enable(intersects(mode, SolveMode::lock));
     auto guard = unlock_guard{impl_->lock_};
     impl_->grd_.check_usable();
     if (impl_->state_ == Impl::State::initial ||

@@ -156,12 +156,14 @@ extern "C" auto clingo_control_solve(clingo_control_t *control, clingo_solve_mod
         if ((mode & clingo_solve_mode_async) != 0) {
             cpp_mode |= CppClingo::Control::SolveMode::async;
         }
+        if ((mode & clingo_solve_mode_lock) != 0) {
+            cpp_mode |= CppClingo::Control::SolveMode::lock;
+        }
         auto cpp_assumptions = std::span{assumptions, assumptions_size};
         auto cpp_eh = CppClingo::Control::USolveEventHandler{};
         if (hnd) {
             cpp_eh = std::make_unique<SolveEventHandler>(std::move(hnd));
         }
-        control->slv->get_lock().enable((mode & clingo_solve_mode_lock) != 0);
         *handle = c_cast(control->slv->solve(std::move(cpp_eh), cpp_assumptions, cpp_mode).release());
     }
     CLINGO_CATCH;

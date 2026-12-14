@@ -267,6 +267,7 @@ enum class SolveMode : uint8_t {
     none = 0,  //!< Default synchronous callback-based solving.
     async = 1, //!< Solve asynchronously in background threads.
     yield = 2, //!< Yield models while solving via `SolveHandle::model()`.
+    lock = 4,  //!< Call event handlers in lock-step (see CallbackLock).
 };
 //! Enable bit set operations.
 CLINGO_ENABLE_BITSET_ENUM(SolveMode);

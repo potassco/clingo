@@ -50,6 +50,11 @@ enum clingo_solve_result_e {
 typedef unsigned clingo_solve_result_bitset_t;
 
 //! Enumeration of solve modes.
+//!
+//! With ::clingo_solve_mode_lock, the event handlers of the search and the
+//! model printer of clingo_main() run one at a time and only while the caller
+//! is inside a function of the control object or the solve handle. This is
+//! meant for language bindings that do not support multiple threads.
 enum clingo_solve_mode_e {
     clingo_solve_mode_default = 0, //!< The default solve mode.
     clingo_solve_mode_async = 1,   //!< Enable non-blocking search.
@@ -174,7 +179,9 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_solve_handle_cancel(clingo_solve_handle_t 
 //! interrupted unless it finished before. Like clingo_solve_handle_resume(),
 //! this invalidates the current model.
 //!
-//! @note This function does not block.
+//! @note This function does not block. It is the only function of a solve
+//! handle that may be called from another thread while a function of the
+//! handle runs.
 //!
 //! @param[in] handle the target
 //! @return whether the call was successful
@@ -201,7 +208,8 @@ CLINGO_VISIBILITY_DEFAULT void clingo_solve_handle_close(clingo_solve_handle_t *
 //! @param[in] data the user data for the event handler
 //! @param[out] handle handle to the current search to enumerate models
 //! @return whether the call was successful; might set one of the following error codes:
-//! - ::clingo_result_logic if an earlier grounding was interrupted or failed
+//! - ::clingo_result_logic if an earlier grounding was interrupted or failed or
+//!   a search is still active
 CLINGO_VISIBILITY_DEFAULT bool clingo_control_solve(clingo_control_t *control, clingo_solve_mode_bitset_t mode,
                                                     clingo_literal_t const *assumptions, size_t assumptions_size,
                                                     clingo_solve_event_handler_t const *handler, void *data,

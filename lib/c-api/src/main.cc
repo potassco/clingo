@@ -9,6 +9,7 @@
 
 #include <clasp/cli/clasp_app.h>
 
+#include <mutex>
 #include <utility>
 
 // NOLINTBEGIN
@@ -258,8 +259,10 @@ class ClingoApp : public Clasp::Cli::ClaspAppBase {
         output->setModelPrinter(
             [this](Clasp::Cli::TextOutput &out, const Clasp::SharedContext &ctx, const Clasp::Model &mdl) {
                 auto prt = [&] { out.printModelValues(ctx, mdl); };
-                // NOTE: the function can only be called while the solve handle is alive
-                auto guard = CppClingo::Control::unlock_guard{ctl_->slv->get_lock()};
+                // NOTE: the function can only be called while the solve handle is alive; like the
+                // other solve callbacks, it runs while the caller of the solve functions has
+                // released the lock
+                auto guard = std::scoped_lock{ctl_->slv->get_lock()};
                 app_.print_model(ctl_->slv->map_model(mdl), prt);
             });
         return output;

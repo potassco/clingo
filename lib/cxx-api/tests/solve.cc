@@ -3,10 +3,12 @@
 #include <clingo/solve.hh>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -114,27 +116,64 @@ TEST_CASE("solve interrupt", "[cxx][solve][async]") {
 }
 
 TEST_CASE("solve lock", "[cxx][solve][async]") {
+    auto threads = GENERATE(std::string_view{"--parallel-mode=1"}, std::string_view{"--parallel-mode=4"});
     auto lib = Library{};
-    auto ctl = Control{lib, {"0"}};
+    auto ctl = Control{lib, {"0", threads}};
     ctl.parse_string("{ a; b; c; d }.");
     ctl.ground({{"base", {}}});
 
     auto models = std::vector<std::vector<std::string>>{};
-    {
-        auto hnd = ctl.start_solve({}, SolveFlags::async | SolveFlags::lock, MCB{models});
-        // no event handler runs while the caller is outside of clingo
-        auto seen = models.size();
-        std::this_thread::sleep_for(std::chrono::milliseconds{50});
-        REQUIRE(models.size() == seen);
-        REQUIRE(hnd.get().satisfiable());
+    SECTION("async") {
+        {
+            auto hnd = ctl.start_solve({}, SolveFlags::async | SolveFlags::lock, MCB{models});
+            // no event handler runs while the caller is outside of clingo
+            auto seen = models.size();
+            std::this_thread::sleep_for(std::chrono::milliseconds{50});
+            REQUIRE(models.size() == seen);
+            REQUIRE(hnd.get().satisfiable());
+        }
+        REQUIRE(models.size() == 16);
+        // disabling the lock again releases it
+        {
+            auto hnd = ctl.start_solve({}, SolveFlags::async, MCB{models});
+            REQUIRE(hnd.get().satisfiable());
+        }
+        REQUIRE(models.size() == 16);
     }
-    REQUIRE(models.size() == 16);
-    // disabling the lock again releases it
-    {
-        auto hnd = ctl.start_solve({}, SolveFlags::async, MCB{models});
+    SECTION("yield") {
+        auto flags = GENERATE(SolveFlags::yield, SolveFlags::yield | SolveFlags::async);
+        auto yielded = size_t{0};
+        auto hnd = ctl.start_solve({}, flags | SolveFlags::lock, MCB{models});
+        for ([[maybe_unused]] auto &mdl : hnd) {
+            ++yielded;
+            // no event handler runs while the caller is outside of clingo
+            auto seen = models.size();
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+            REQUIRE(models.size() == seen);
+        }
         REQUIRE(hnd.get().satisfiable());
+        REQUIRE(yielded == 16);
     }
-    REQUIRE(models.size() == 16);
+    SECTION("core") {
+        // getting the core waits for the search, which needs the lock
+        auto flags = GENERATE(SolveFlags::async, SolveFlags::yield, SolveFlags::async | SolveFlags::yield);
+        auto hnd = ctl.start_solve({}, flags | SolveFlags::lock, MCB{models});
+        REQUIRE(hnd.core().empty());
+        REQUIRE(hnd.get().satisfiable());
+        // in yield mode, the search only advances to the next model
+        REQUIRE(models.size() == (flags == SolveFlags::async ? 16 : 1));
+    }
+    SECTION("active") {
+        // the lock cannot change while a search may wait for it
+        auto big = Control{lib, {"0", threads}};
+        big.parse_string("{ a(1..64) }.");
+        big.ground({{"base", {}}});
+        auto hnd = big.start_solve({}, SolveFlags::async | SolveFlags::lock, MCB{models});
+        auto other = std::vector<std::vector<std::string>>{};
+        REQUIRE_THROWS_AS(big.start_solve({}, SolveFlags::async, MCB{other}), std::logic_error);
+        hnd.cancel();
+        REQUIRE(hnd.get().interrupted());
+    }
 }
 #endif
 
