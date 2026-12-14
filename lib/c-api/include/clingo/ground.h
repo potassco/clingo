@@ -167,13 +167,12 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_ground_handle_cancel(clingo_ground_handle_
 //! @param[in] handle the target
 //! @return whether the call was successful
 CLINGO_VISIBILITY_DEFAULT bool clingo_ground_handle_interrupt(clingo_ground_handle_t *handle);
-//! Release the ground handle.
+//! Stop grounding and free the handle.
 //!
-//! This internally calls `clingo_ground_handle_cancel()` if grounding has not
-//! finished yet.
+//! Blocks until grounding has stopped like clingo_ground_handle_cancel().
 //!
 //! @param[in] handle the target (may be NULL)
-CLINGO_VISIBILITY_DEFAULT void clingo_ground_handle_close(clingo_ground_handle_t *handle);
+CLINGO_VISIBILITY_DEFAULT void clingo_ground_handle_free(clingo_ground_handle_t *handle);
 
 //! @}
 

@@ -974,12 +974,13 @@ void on_finish_cb(clingo_solve_result_bitset_t result, void *data) {
 
 // SolveHandle: object
 
+//! Free the handle without finalizing the search.
 void close_handle(PyHandleObject *h) {
     model_clear(h->cur_model);
     auto *hnd = std::exchange(h->hnd, nullptr);
     if (hnd != nullptr) {
         with_gil_released([&] {
-            clingo_solve_handle_close(hnd);
+            clingo_solve_handle_free(hnd);
             return true;
         });
     }
@@ -1174,9 +1175,22 @@ auto py_handle_wait(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyO
     return PyBool_FromLong(result ? 1 : 0);
 }
 
-auto py_handle_close(PyObject *self, [[maybe_unused]] PyObject *arg) -> PyObject * {
-    close_handle(handle_cast(self));
+//! Cancel the search to finalize it and free the handle.
+auto finish_handle(PyHandleObject *h) -> PyObject * {
+    auto ok = true;
+    if (h->hnd != nullptr) {
+        model_clear(h->cur_model);
+        ok = with_gil_released([&] { return clingo_solve_handle_cancel(h->hnd); });
+    }
+    close_handle(h);
+    if (!ok) {
+        return py_handle_error();
+    }
     Py_RETURN_NONE;
+}
+
+auto py_handle_close(PyObject *self, [[maybe_unused]] PyObject *arg) -> PyObject * {
+    return finish_handle(handle_cast(self));
 }
 
 auto py_handle_enter(PyObject *self, [[maybe_unused]] PyObject *arg) -> PyObject * {
@@ -1193,8 +1207,7 @@ auto py_handle_exit(PyObject *self, PyObject *const *args, Py_ssize_t nargs) -> 
     if (!parse_args("__exit__", {"type", "value", "traceback"}, {}, args, nargs, {&type, &value, &traceback})) {
         return nullptr;
     }
-    close_handle(handle_cast(self));
-    Py_RETURN_NONE;
+    return finish_handle(handle_cast(self));
 }
 
 auto py_handle_iter(PyObject *self) -> PyObject * {

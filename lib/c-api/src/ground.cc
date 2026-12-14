@@ -102,7 +102,7 @@ extern "C" auto clingo_ground_handle_interrupt(clingo_ground_handle_t *handle) -
     CLINGO_CATCH;
 }
 
-extern "C" void clingo_ground_handle_close(clingo_ground_handle_t *handle) {
+extern "C" void clingo_ground_handle_free(clingo_ground_handle_t *handle) {
     delete cpp_cast(handle);
 }
 

@@ -279,7 +279,7 @@ TEST_CASE("c-api-ground") {
     REQUIRE(freed == 4);
     REQUIRE(failed_invalid(clingo_ground_handle_get(nullptr, nullptr), "clingo_ground_handle_get"));
     REQUIRE(failed_invalid(clingo_ground_handle_cancel(nullptr), "clingo_ground_handle_cancel"));
-    clingo_ground_handle_close(nullptr);
+    clingo_ground_handle_free(nullptr);
     REQUIRE(clingo_control_ground(ctl, nullptr, 0, &handler, &freed, &res));
     REQUIRE(res == clingo_ground_result_ok);
     REQUIRE(freed == 5);
@@ -312,8 +312,8 @@ TEST_CASE("c-api-solve") {
     REQUIRE(failed_invalid(clingo_solve_handle_model(hnd, nullptr), "clingo_solve_handle_model"));
     REQUIRE(clingo_solve_handle_core(hnd, nullptr, nullptr));
     REQUIRE(failed_invalid(clingo_solve_handle_resume(nullptr), "clingo_solve_handle_resume"));
-    clingo_solve_handle_close(hnd);
-    clingo_solve_handle_close(nullptr);
+    clingo_solve_handle_free(hnd);
+    clingo_solve_handle_free(nullptr);
     REQUIRE(freed == 4);
     clingo_control_release(ctl);
     clingo_lib_release(lib);
@@ -342,7 +342,7 @@ TEST_CASE("c-api-model") {
     clingo_solve_control_t *sctl = nullptr;
     REQUIRE(clingo_model_control(mdl, &sctl));
     REQUIRE(failed_invalid(clingo_solve_control_add_clause(sctl, nullptr, 1), "clingo_solve_control_add_clause"));
-    clingo_solve_handle_close(hnd);
+    clingo_solve_handle_free(hnd);
     clingo_control_release(ctl);
     clingo_lib_release(lib);
 }

@@ -96,7 +96,7 @@ cleanup:
         fprintf(stderr, "Error: %.*s\n", (int)err_msg.size, err_msg.data);
     }
 
-    clingo_solve_handle_close(hnd);
+    clingo_solve_handle_free(hnd);
     clingo_control_release(ctl);
     clingo_lib_release(lib);
     clingo_string_builder_free(bld);

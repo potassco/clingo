@@ -740,12 +740,16 @@ class SolveHandleImpl : public SolveHandle {
         : eh_{lock, searching, mdl, std::move(eh)}, hnd_{mdl.clasp().solve(convert(mode), {}, &eh_)},
           simplify_{std::move(simplify)} {}
 
-    ~SolveHandleImpl() override {
+    //! Stop the search without finalizing it.
+    //!
+    //! Errors are dropped because clasp completes stopping the search even if
+    //! an exception is thrown. Unlike get() and cancel(), the destructor does
+    //! not simplify the program.
+    ~SolveHandleImpl() noexcept override {
         try {
-            cancel();
-        } catch (std::exception &e) {
-            fprintf(stderr, "panic: shutting down the solve handle failed with %s\n", e.what());
-            std::terminate();
+            auto guard = unlock_guard{eh_.get_lock()};
+            hnd_.cancel();
+        } catch (...) { // NOLINT(bugprone-empty-catch)
         }
     }
 
@@ -753,6 +757,10 @@ class SolveHandleImpl : public SolveHandle {
     auto do_get() -> SolveResult override {
         auto guard = unlock_guard{eh_.get_lock()};
         auto res = hnd_.get();
+        // NOTE: in yield mode, the search might only be paused at a model
+        if (!hnd_.running()) {
+            simplify_once_();
+        }
         if (res.interrupted() && res.signal != 0 && res.signal != kill_signal && res.signal != random_signal) {
             throw std::runtime_error("solving stopped by signal");
         }
@@ -765,7 +773,13 @@ class SolveHandleImpl : public SolveHandle {
     void do_cancel() override {
         auto guard = unlock_guard{eh_.get_lock()};
         hnd_.cancel();
-        simplify_();
+        simplify_once_();
+    }
+    //! Simplify the program once after the search has stopped.
+    void simplify_once_() {
+        if (auto simplify = std::exchange(simplify_, nullptr); simplify) {
+            simplify();
+        }
     }
     void do_interrupt() override { static_cast<void>(hnd_.interrupt()); }
     void do_resume() override {

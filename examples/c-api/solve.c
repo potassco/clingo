@@ -76,7 +76,7 @@ static bool solve_yield(clingo_control_t *ctl, clingo_string_builder_t *bld) {
     print_result("yield result", res);
 
 cleanup:
-    clingo_solve_handle_close(hnd);
+    clingo_solve_handle_free(hnd);
     return status;
 }
 
@@ -98,7 +98,7 @@ static bool solve_async(clingo_control_t *ctl, clingo_string_builder_t *bld) {
     print_result("async result", res);
 
 cleanup:
-    clingo_solve_handle_close(hnd);
+    clingo_solve_handle_free(hnd);
     return status;
 }
 

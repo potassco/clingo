@@ -227,7 +227,7 @@ auto close_handle(PyGroundHandleObject *h) -> bool {
         return true;
     }
     return with_gil_released([&] {
-        clingo_ground_handle_close(hnd);
+        clingo_ground_handle_free(hnd);
         return true;
     });
 }

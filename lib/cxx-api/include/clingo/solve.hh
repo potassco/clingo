@@ -351,6 +351,10 @@ class SolveEventHandler {
 };
 
 //! Class to control a running search.
+//!
+//! The destructor stops the search but does not finalize it. Errors are not
+//! reported and the program is not simplified for the next step. Call get()
+//! or cancel() before to finalize the search.
 class SolveHandle {
   public:
     //! Sentinel indicating that models have been exhausted.
@@ -467,7 +471,7 @@ class SolveHandle {
 
     //! Cancel the current search.
     //!
-    //! This is a blocking operation.
+    //! This is a blocking operation. Like get(), it finalizes the search.
     void cancel() { Detail::handle_error(clingo_solve_handle_cancel(hnd_.get())); }
 
     //! Request the current search to stop without waiting for it.
@@ -551,11 +555,11 @@ class SolveHandle {
   private:
     friend class Control;
 
-    struct Close {
-        void operator()(clingo_solve_handle_t *ptr) const noexcept { clingo_solve_handle_close(ptr); }
+    struct Del {
+        void operator()(clingo_solve_handle_t *ptr) const noexcept { clingo_solve_handle_free(ptr); }
     };
 
-    std::unique_ptr<clingo_solve_handle_t, Close> hnd_;
+    std::unique_ptr<clingo_solve_handle_t, Del> hnd_;
 };
 static_assert(std::input_iterator<SolveHandle::iterator>);
 static_assert(std::sentinel_for<SolveHandle::sentinel, SolveHandle::iterator>);

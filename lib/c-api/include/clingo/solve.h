@@ -115,6 +115,7 @@ typedef struct clingo_solve_handle clingo_solve_handle_t;
 //! Blocks until the result is ready.
 //! When yielding partial solve results can be obtained, i.e.,
 //! when a model is ready, the result will be satisfiable but neither the search exhausted nor the optimality proven.
+//! Once the search has finished, the function finalizes it.
 //!
 //! @param[in] handle the target
 //! @param[out] result the solve result
@@ -172,6 +173,8 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_solve_handle_last(clingo_solve_handle_t *h
 CLINGO_VISIBILITY_DEFAULT bool clingo_solve_handle_resume(clingo_solve_handle_t *handle);
 //! Stop the running search and block until done.
 //!
+//! Like clingo_solve_handle_get(), this finalizes the search.
+//!
 //! @param[in] handle the target
 //! @return whether the call was successful
 CLINGO_VISIBILITY_DEFAULT bool clingo_solve_handle_cancel(clingo_solve_handle_t *handle);
@@ -189,12 +192,15 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_solve_handle_cancel(clingo_solve_handle_t 
 //! @param[in] handle the target
 //! @return whether the call was successful
 CLINGO_VISIBILITY_DEFAULT bool clingo_solve_handle_interrupt(clingo_solve_handle_t *handle);
-//! Stops the running search and releases the handle.
+//! Stop the running search and free the handle.
 //!
-//! Blocks until the search is stopped (as if an implicit cancel was called before the handle is released).
+//! Blocks until the search is stopped. Unlike clingo_solve_handle_get() and
+//! clingo_solve_handle_cancel(), the function does not finalize the search:
+//! errors are not reported and the program is not simplified for the next
+//! step. Call one of them before to finalize the search.
 //!
 //! @param[in] handle the target (may be NULL)
-CLINGO_VISIBILITY_DEFAULT void clingo_solve_handle_close(clingo_solve_handle_t *handle);
+CLINGO_VISIBILITY_DEFAULT void clingo_solve_handle_free(clingo_solve_handle_t *handle);
 
 //! Solve the currently grounded logic program enumerating its models.
 //!

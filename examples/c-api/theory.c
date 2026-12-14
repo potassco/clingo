@@ -184,7 +184,7 @@ int main(void) {
     // solve passing models and statistics to the theory
     CHECK(clingo_control_solve(ctl, clingo_solve_mode_default, NULL, 0, &seh, &theory, &hnd));
     CHECK(clingo_solve_handle_get(hnd, &res));
-    clingo_solve_handle_close(hnd);
+    clingo_solve_handle_free(hnd);
     hnd = NULL;
 
     // print the statistics added by the theory
@@ -203,7 +203,7 @@ cleanup:
         fprintf(stderr, "Error: %.*s\n", (int)err_msg.size, err_msg.data);
     }
 
-    clingo_solve_handle_close(hnd);
+    clingo_solve_handle_free(hnd);
     clingo_control_release(ctl);
     clingo_lib_release(lib);
     if (theory.destroy != NULL) {

@@ -134,7 +134,7 @@ extern "C" auto clingo_solve_handle_interrupt(clingo_solve_handle_t *handle) -> 
     CLINGO_CATCH;
 }
 
-extern "C" void clingo_solve_handle_close(clingo_solve_handle_t *handle) {
+extern "C" void clingo_solve_handle_free(clingo_solve_handle_t *handle) {
     delete cpp_cast(handle);
 }
 

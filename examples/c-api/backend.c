@@ -62,7 +62,7 @@ bool solve(clingo_control_t *ctl, clingo_solve_result_bitset_t *result) {
 
 out:
     clingo_string_builder_free(bld);
-    clingo_solve_handle_close(handle);
+    clingo_solve_handle_free(handle);
 
     return status;
 }

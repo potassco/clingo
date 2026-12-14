@@ -123,7 +123,7 @@ int main(void) {
     CHECK(clingo_ground_handle_get(ground_hnd, &ground_res));
     printf("grounding result: %s\n", ground_res == clingo_ground_result_ok ? "ok" : "not ok");
     // the handle must be closed before solving
-    clingo_ground_handle_close(ground_hnd);
+    clingo_ground_handle_free(ground_hnd);
     ground_hnd = NULL;
 
     // solve and print the models
@@ -138,8 +138,8 @@ cleanup:
         fprintf(stderr, "Error: %.*s\n", (int)err_msg.size, err_msg.data);
     }
 
-    clingo_ground_handle_close(ground_hnd);
-    clingo_solve_handle_close(solve_hnd);
+    clingo_ground_handle_free(ground_hnd);
+    clingo_solve_handle_free(solve_hnd);
     clingo_control_release(ctl);
     clingo_lib_release(lib);
     clingo_string_builder_free(bld);

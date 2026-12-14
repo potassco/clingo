@@ -1,6 +1,7 @@
 #include <clingo/control.hh>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 
@@ -45,6 +46,31 @@ TEST_CASE_METHOD(Fixture, "incremental", "[cxx][incremental][simplify]") {
     REQUIRE(bp->size() == 1);
     REQUIRE(bq->size() == 2);
     REQUIRE(!bse.contains(sp2));
+}
+
+TEST_CASE_METHOD(Fixture, "incremental finalize", "[cxx][incremental][simplify]") {
+    // only finalizing the search simplifies the program
+    ctl.parse_string("a :- not b. b :- not a. :- b.");
+    ctl.ground();
+    // NOTE: b is false and removed from the domain during simplification
+    auto sb = parse_term(lib, "b");
+    REQUIRE(bse.contains(sb));
+    enum class Finalize : uint8_t { none, get, cancel };
+    auto finalize = GENERATE(Finalize::none, Finalize::get, Finalize::cancel);
+    auto models = size_t{0};
+    {
+        auto hnd = ctl.start_solve();
+        for ([[maybe_unused]] auto const &mdl : hnd) {
+            ++models;
+        }
+        if (finalize == Finalize::get) {
+            REQUIRE(hnd.get().satisfiable());
+        } else if (finalize == Finalize::cancel) {
+            hnd.cancel();
+        }
+    }
+    REQUIRE(models == 1);
+    REQUIRE(bse.contains(sb) == (finalize == Finalize::none));
 }
 
 TEST_CASE_METHOD(Fixture, "incremental minimize", "[cxx][incremental][simplify][minimize]") {

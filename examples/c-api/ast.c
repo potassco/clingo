@@ -186,7 +186,7 @@ cleanup:
     clingo_ast_free(parsed);
     clingo_ast_free(built);
     clingo_program_free(prog);
-    clingo_solve_handle_close(hnd);
+    clingo_solve_handle_free(hnd);
     clingo_control_release(ctl);
     clingo_lib_release(lib);
     clingo_string_builder_free(bld);

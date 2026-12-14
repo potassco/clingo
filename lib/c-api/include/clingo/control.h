@@ -203,7 +203,7 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_control_ground(clingo_control_t *control, 
 //! program, so afterward the control object can no longer be grounded or
 //! solved.
 //!
-//! The returned handle must be released using ::clingo_ground_handle_close().
+//! The returned handle must be freed using ::clingo_ground_handle_free().
 //!
 //! @see clingo_control_ground()
 //!

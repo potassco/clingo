@@ -68,6 +68,19 @@ class TestIncremental:
         assert len(bq) == 2
         assert sp2 not in ctl.base
 
+    def test_simplify_handle(self):
+        """
+        Test that closing a solve handle simplifies the program.
+        """
+        ctl = Control(self.lib)
+        ctl.parse_string("a :- not b. b :- not a. :- b.")
+        ctl.ground()
+        sb = parse_term(self.lib, "b")
+        assert sb in ctl.base
+        with ctl.start_solve(yield_=True) as hnd:
+            assert len(list(hnd)) == 1
+        assert sb not in ctl.base
+
     def test_simplify_minimize(self):
         """
         Test simplification of incremental minimize statements.

@@ -139,18 +139,25 @@ CLINGO_ENABLE_BITSET_ENUM(SolveResult);
 //! A handle to control a running search.
 class SolveHandle {
   public:
-    //! The default destructor.
+    //! Destroy the handle.
+    //!
+    //! The destructor stops the search but does not finalize it. Errors are
+    //! not reported and the program is not simplified. Call get() or cancel()
+    //! before to finalize the search.
     virtual ~SolveHandle() = default;
 
     //! Get the result of a search.
     //!
-    //! This call blocks until search has completed.
+    //! This call blocks until search has completed. Once the search has
+    //! finished, it finalizes the search simplifying the program for the next
+    //! step.
     //!
     //! @return the solve result
     auto get() -> SolveResult { return do_get(); }
     //! Cancel the current search.
     //!
-    //! This call blocks until search has stopped.
+    //! This call blocks until search has stopped. Like get(), it finalizes the
+    //! search.
     void cancel() { do_cancel(); }
     //! Request the current search to stop without waiting for it.
     //!

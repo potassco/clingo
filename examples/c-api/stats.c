@@ -109,7 +109,7 @@ int main(void) {
     CHECK(clingo_control_ground(ctl, &part, 1, NULL, NULL, &ground_res));
     CHECK(clingo_control_solve(ctl, clingo_solve_mode_default, NULL, 0, &seh, bld, &hnd));
     CHECK(clingo_solve_handle_get(hnd, &res));
-    clingo_solve_handle_close(hnd);
+    clingo_solve_handle_free(hnd);
     hnd = NULL;
 
     // look up a single value (keys can be separated by periods)
@@ -133,7 +133,7 @@ cleanup:
         fprintf(stderr, "Error: %.*s\n", (int)err_msg.size, err_msg.data);
     }
 
-    clingo_solve_handle_close(hnd);
+    clingo_solve_handle_free(hnd);
     clingo_control_release(ctl);
     clingo_lib_release(lib);
     clingo_string_builder_free(bld);
