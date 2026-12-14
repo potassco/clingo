@@ -73,6 +73,26 @@ TEST_CASE_METHOD(Fixture, "incremental finalize", "[cxx][incremental][simplify]"
     REQUIRE(bse.contains(sb) == (finalize == Finalize::none));
 }
 
+TEST_CASE_METHOD(Fixture, "incremental solver facts", "[cxx][incremental][simplify]") {
+    // the choice atom is not a fact of the program but derived by the solver
+    ctl.parse_string("{a}. :- not a.");
+    ctl.ground();
+    auto la = bse.get(parse_term(lib, "a"))->literal();
+    REQUIRE(!bse.is_fact(la));
+    {
+        auto hnd = ctl.start_solve();
+        auto it = hnd.begin();
+        REQUIRE(it != hnd.end());
+        // NOTE: the solver is not inspected during the search
+        REQUIRE(!bse.is_fact(la));
+    }
+    // NOTE: the solver is inspected once the search has stopped
+    REQUIRE(bse.is_fact(la));
+    ctl.parse_string("#program p. b.");
+    ctl.ground({{"p", {}}});
+    REQUIRE(bse.is_fact(la));
+}
+
 TEST_CASE_METHOD(Fixture, "incremental minimize", "[cxx][incremental][simplify][minimize]") {
     auto solve_cfg = ctl.config()["solve"];
     solve_cfg["opt_mode"].value("optN");

@@ -212,7 +212,7 @@ extern "C" auto clingo_atom_base_size(clingo_atom_base_t const *atoms, size_t *s
 extern "C" auto clingo_base_is_fact(clingo_base_t const *atoms, clingo_literal_t literal, bool *is_fact) -> bool {
     CLINGO_TRY {
         require(not_null(atoms, is_fact));
-        *is_fact = get_program(atoms).isFact(std::abs(literal));
+        *is_fact = cpp_cast(atoms)->is_fact(std::abs(literal));
     }
     CLINGO_CATCH;
 }

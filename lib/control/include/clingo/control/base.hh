@@ -121,11 +121,21 @@ class BaseView {
     [[nodiscard]] auto clasp_program() const -> Clasp::Asp::LogicProgram const & { return do_clasp_program(); }
     //! Get a reference to the theory data of the underlying clasp program.
     [[nodiscard]] auto clasp_theory() const -> Potassco::TheoryData const &;
+    //! Check whether the given atom is a fact.
+    //!
+    //! An atom is a fact if the program defines it as a fact or the solver
+    //! derived it at the top level. The latter is only taken into account once
+    //! the solver has seen the atom and while no search is active.
+    //!
+    //! @param atom the program atom
+    //! @return whether the atom is a fact
+    [[nodiscard]] auto is_fact(prg_lit_t atom) const -> bool { return do_is_fact(atom); }
 
   private:
     [[nodiscard]] virtual auto do_bases() const -> Ground::Bases const & = 0;
     [[nodiscard]] virtual auto do_term_base() const -> TermBaseMap const & = 0;
     [[nodiscard]] virtual auto do_clasp_program() const -> Clasp::Asp::LogicProgram const & = 0;
+    [[nodiscard]] virtual auto do_is_fact(prg_lit_t atom) const -> bool = 0;
 };
 
 //! Simple control class to add clauses while enumerating models.

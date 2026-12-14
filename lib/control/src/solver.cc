@@ -423,6 +423,25 @@ class ModelExtend : public Clasp::OutputTable::Theory {
     bool sorted_ = true;
 };
 
+//! Check whether an atom is a fact.
+//!
+//! @param prg the program defining facts
+//! @param slv the solver whose top-level assignment is used (may be null)
+//! @param atom the program atom
+//! @return whether the atom is a fact
+auto atom_is_fact(Clasp::Asp::LogicProgram const &prg, Clasp::Solver const *slv, prg_lit_t atom) -> bool {
+    if (prg.isFact(atom)) {
+        return true;
+    }
+    // NOTE: atoms of the current step only have solver literals once the
+    // program is frozen
+    if (slv == nullptr || !prg.validAtom(atom) || !(prg.frozen() || prg.isOld(atom))) {
+        return false;
+    }
+    auto lit = prg.getLiteral(Clasp::Asp::id(atom));
+    return slv->topValue(lit.var()) == Clasp::trueValue(lit);
+}
+
 //! Implementation of the model interface.
 class ModelImpl : public Model, private SolveControl {
   public:
@@ -571,6 +590,11 @@ class ModelImpl : public Model, private SolveControl {
 
     [[nodiscard]] auto do_clasp_program() const -> Clasp::Asp::LogicProgram const & override {
         return clasp_->asp() != nullptr ? *clasp_->asp() : throw std::runtime_error("not in solving mode");
+    }
+
+    [[nodiscard]] auto do_is_fact(prg_lit_t atom) const -> bool override {
+        // NOTE: the search is active while the model is inspected
+        return atom_is_fact(clasp_program(), nullptr, atom);
     }
 
     //! Map the given program literal to its solver literal.
@@ -1090,6 +1114,13 @@ struct Solver::Impl : BaseView {
 
     [[nodiscard]] auto do_clasp_program() const -> Clasp::Asp::LogicProgram const & override {
         return clasp_->asp() != nullptr ? *clasp_->asp() : throw std::runtime_error("not in solving mode");
+    }
+
+    [[nodiscard]] auto do_is_fact(prg_lit_t atom) const -> bool override {
+        // NOTE: the solver must not be inspected while it is searching
+        auto use_solver =
+            opts_.mode == AppMode::solve && opts_.backend_type == BackendType::clasp && !searching_ && clasp_->ctx.ok();
+        return atom_is_fact(clasp_program(), use_solver ? clasp_->ctx.master() : nullptr, atom);
     }
 
     CallbackLock lock_;

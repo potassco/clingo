@@ -93,6 +93,10 @@ typedef struct clingo_theory_base clingo_theory_base_t;
 
 //! Check whether the given literal is a fact.
 //!
+//! A literal is a fact if the program defines it as a fact or the solver
+//! derived it at the top level. The latter is only taken into account once
+//! the solver has seen the literal and while no search is active.
+//!
 //! @note This does not determine if a literal is a cautious consequence. The
 //! grounding or solving component's simplifications can only detect this in
 //! some cases.
