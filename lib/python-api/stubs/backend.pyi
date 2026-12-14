@@ -372,7 +372,7 @@ class Backend:
         Adds a minimize constraint, which instructs the solver to minimize the sum of
         weights of true literals in the given sequence. Multiple minimize constraints
         with different priorities can be added, with lower priority values considered
-        more important.
+        more important. The weights must be greater than the smallest 32-bit integer.
 
         Args:
             literals: Sequence of (literal, weight) tuples to minimize.
@@ -549,7 +549,8 @@ class Backend:
         disjunction or choice (see Backend.rule for more details).
 
         A weight constraint is satisfied if the sum of weights of the true literals
-        meets or exceeds the lower bound.
+        meets or exceeds the lower bound. The weights must not be negative; with a
+        lower bound that is not positive, the body is trivially satisfied.
 
         Args:
             head: Sequence of literals in the rule head.

@@ -189,6 +189,9 @@ class ProgramBackend : private TheoryBackend {
 
     //! Add a ground weight rule to the program.
     //!
+    //! The weights must not be negative. With a lower bound that is not
+    //! positive, the body is trivially satisfied.
+    //!
     //! @param head the head atoms
     //! @param lower the lower bound
     //! @param body the weighted body literals
@@ -199,6 +202,8 @@ class ProgramBackend : private TheoryBackend {
     }
 
     //! Add a minimize constraint to the program.
+    //!
+    //! The weights must be greater than the smallest representable weight.
     //!
     //! @param literals the weighted literals
     //! @param priority the priority of the constraint

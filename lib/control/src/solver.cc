@@ -981,9 +981,9 @@ class BackendHandleImpl : public BackendHandle {
     }
 
   private:
-    auto do_program() -> Clasp::Asp::LogicProgram * override {
+    auto do_backend() -> ProgramBackend * override {
         check_open_();
-        return discarded_ == 0 ? prg_ : nullptr;
+        return discarded_ == 0 ? backend_ : nullptr;
     }
 
     auto do_theory() -> Output::TheoryData & override {

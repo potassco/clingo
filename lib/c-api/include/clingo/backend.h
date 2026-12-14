@@ -90,7 +90,8 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_backend_rule(clingo_backend_t *backend, bo
                                                    size_t head_size, clingo_literal_t const *body, size_t body_size);
 //! Add a weight rule to the program.
 //!
-//! @attention All weights and the lower bound must be positive.
+//! The weights must not be negative. With a lower bound that is not positive,
+//! the body is trivially satisfied.
 //! @param[in] backend the target backend
 //! @param[in] choice determines if the head is a choice or a disjunction
 //! @param[in] head the head atoms
@@ -104,6 +105,8 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_backend_weight_rule(clingo_backend_t *back
                                                           clingo_weight_t lower_bound,
                                                           clingo_weighted_literal_t const *body, size_t body_size);
 //! Add a minimize constraint (or weak constraint) to the program.
+//!
+//! The weights must be greater than the smallest representable weight.
 //!
 //! @param[in] backend the target backend
 //! @param[in] priority the priority of the constraint

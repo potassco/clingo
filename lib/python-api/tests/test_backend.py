@@ -69,6 +69,22 @@ class TestBackend:
         assert self.ctl.solve(on_model=mcb).satisfiable
         assert mcb.symbols == [["p(1)"], ["p(1)", "p(2)", "p(3)", "p(4)"]]
 
+    def test_weight_rule_bound(self):
+        """
+        Test weight rules with bounds that are not positive.
+        """
+        with self.ctl.backend as bck:
+            a = bck.atom(Function(self.lib, "a"))
+            b = bck.atom(Function(self.lib, "b"))
+            c = bck.atom(Function(self.lib, "c"))
+            bck.rule([a], choice=True)
+            bck.weight_rule([b], 0, [(a, 1)])
+            bck.weight_rule([c], -2, [(-a, 2)], choice=True)
+
+        mcb = MCB()
+        assert self.ctl.solve(on_model=mcb).satisfiable
+        assert mcb.symbols == [["a", "b"], ["a", "b", "c"], ["b"], ["b", "c"]]
+
     def test_edge(self):
         """
         Test add edge.

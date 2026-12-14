@@ -52,10 +52,13 @@ namespace CppClingo::Control {
 //! changes are discarded.
 class BackendHandle {
   public:
-    //! Get the logic program.
+    //! Get the backend to add statements to the ground program.
     //!
-    //! @return the program or nullptr if changes are discarded
-    [[nodiscard]] auto program() -> Clasp::Asp::LogicProgram * { return do_program(); }
+    //! This is the backend the grounder writes to. Statements are passed to
+    //! the solver or, if the program is converted, to the output.
+    //!
+    //! @return the backend or nullptr if changes are discarded
+    [[nodiscard]] auto backend() -> ProgramBackend * { return do_backend(); }
     //! Get the theory.
     //!
     //! @return the theory
@@ -92,7 +95,7 @@ class BackendHandle {
     virtual ~BackendHandle() = default;
 
   private:
-    virtual auto do_program() -> Clasp::Asp::LogicProgram * = 0;
+    virtual auto do_backend() -> ProgramBackend * = 0;
     virtual auto do_theory() -> Output::TheoryData & = 0;
     virtual auto do_store() -> SymbolStore & = 0;
     virtual auto do_add_atom(Symbol atom) -> prg_lit_t = 0;

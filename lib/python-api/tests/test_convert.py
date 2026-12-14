@@ -5,8 +5,10 @@ Unit tests for the --convert option.
 from textwrap import dedent
 
 import pytest
+from clingo.backend import ExternalType
 from clingo.control import Control
 from clingo.core import Library
+from clingo.symbol import Function
 
 
 def param(value: str, arg_name="ctl") -> pytest.MarkDecorator:
@@ -132,6 +134,34 @@ class TestConvert:
         ctl.ground()
         ctl.solve()
         assert "4 1 1 4 g(2)\n4 2 1 1 2\n" in ctl.buffer
+
+    @param("aspif")
+    def test_aspif_backend(self, lib: Library, ctl: Control) -> None:
+        """
+        Test that statements added via the backend are converted like grounded ones.
+        """
+        ctl.parse_string("a.")
+        ctl.ground()
+        with ctl.backend as backend:
+            a = backend.atom(Function(lib, "a"))
+            x = backend.atom(Function(lib, "x"))
+            y = backend.atom()
+            backend.rule([y], [a], choice=True)
+            backend.weight_rule([x], 1, [(y, 1), (a, 1)])
+            backend.minimize([(y, 2)], 1)
+            backend.external(backend.atom(), ExternalType.Free)
+        ctl.solve()
+        assert ctl.buffer == dedent("""\
+            asp 2 0 0 incremental
+            1 0 1 1 0 0
+            4 0 1 1 a
+            1 1 1 3 0 1 1
+            1 0 1 2 1 1 2 3 1 1 1
+            2 1 1 3 2
+            5 4 0
+            4 0 2 1 x
+            0
+            """)
 
     def test_aspif_single_shot(self, lib: Library) -> None:
         """

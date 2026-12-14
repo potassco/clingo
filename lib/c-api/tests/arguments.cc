@@ -17,6 +17,7 @@
 
 #include <array>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -400,6 +401,29 @@ TEST_CASE("c-api-backend") {
     REQUIRE(failed_invalid(clingo_backend_theory_atom(bck, sym, nullptr, 0, nullptr, 0, nullptr, nullptr),
                            "clingo_backend_theory_atom"));
     REQUIRE(failed_invalid(clingo_backend_rule(bck, false, nullptr, 1, nullptr, 0), "clingo_backend_rule"));
+    // atoms and literals must be non-zero and within range
+    auto zero_atom = clingo_atom_t{0};
+    auto big_atom = static_cast<clingo_atom_t>(std::numeric_limits<clingo_literal_t>::max()) + 1;
+    auto zero_lit = clingo_literal_t{0};
+    auto min_lit = std::numeric_limits<clingo_literal_t>::min();
+    auto zero_wlit = clingo_weighted_literal_t{0, 1};
+    REQUIRE(failed_invalid(clingo_backend_rule(bck, false, &zero_atom, 1, nullptr, 0), "clingo_backend_rule"));
+    REQUIRE(failed_invalid(clingo_backend_rule(bck, false, &big_atom, 1, nullptr, 0), "clingo_backend_rule"));
+    REQUIRE(failed_invalid(clingo_backend_rule(bck, false, nullptr, 0, &zero_lit, 1), "clingo_backend_rule"));
+    REQUIRE(failed_invalid(clingo_backend_assume(bck, &min_lit, 1), "clingo_backend_assume"));
+    REQUIRE(failed_invalid(clingo_backend_minimize(bck, 0, &zero_wlit, 1), "clingo_backend_minimize"));
+    // weights of weight rules must not be negative
+    auto atom = clingo_atom_t{0};
+    REQUIRE(clingo_backend_add_atom(bck, nullptr, &atom));
+    auto neg_wlit = clingo_weighted_literal_t{static_cast<clingo_literal_t>(atom), -1};
+    REQUIRE(failed_invalid(clingo_backend_weight_rule(bck, false, nullptr, 0, 0, &neg_wlit, 1),
+                           "clingo_backend_weight_rule"));
+    // minimize weights must be negatable
+    auto min_wlit =
+        clingo_weighted_literal_t{static_cast<clingo_literal_t>(atom), std::numeric_limits<clingo_weight_t>::min()};
+    REQUIRE(failed_invalid(clingo_backend_minimize(bck, 0, &min_wlit, 1), "clingo_backend_minimize"));
+    REQUIRE(failed_invalid(clingo_backend_external(bck, 0, clingo_external_type_free), "clingo_backend_external"));
+    REQUIRE(failed_invalid(clingo_backend_acyc_edge(bck, -1, 0, nullptr, 0), "clingo_backend_acyc_edge"));
     REQUIRE(clingo_backend_close(bck));
     REQUIRE(clingo_backend_close(bck));
     REQUIRE(clingo_backend_close(nullptr));
