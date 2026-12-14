@@ -17,6 +17,7 @@
 #include <potassco/theory_data.h>
 
 #include <future>
+#include <mutex>
 #include <utility>
 
 // #define DEBUG_BACKEND

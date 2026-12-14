@@ -11,8 +11,8 @@
 
 #include <cstdint>
 #include <memory>
-#include <mutex>
 #include <optional>
+#include <semaphore>
 #include <span>
 
 namespace CppClingo::Control {
@@ -85,7 +85,7 @@ class Model {
     //!
     //! @return the costs
     [[nodiscard]] auto costs() const -> std::span<prg_sum_t const> { return do_costs(); }
-    //! get the priorities of the costs.
+    //! Get the priorities of the costs.
     //!
     //! @return the priorities
     [[nodiscard]] auto priorities() const -> std::span<prg_weight_t const> { return do_priorities(); }
@@ -103,7 +103,7 @@ class Model {
     [[nodiscard]] auto context() -> SolveControl & { return do_control(); }
 
     //! Extend the model with the given symbols.
-    virtual void extend(SymbolSpan symbols) { do_extend(symbols); }
+    void extend(SymbolSpan symbols) { do_extend(symbols); }
 
   private:
     virtual void do_symbols(SymbolSelectFlags type, SymbolVec &res) const = 0;
@@ -124,7 +124,7 @@ using UModel = std::unique_ptr<Model>;
 
 //! The solve result.
 //!
-//! This is a bitset. For example, a model can be both satisfiable and
+//! This is a bitset. For example, a result can be both satisfiable and
 //! interrupted.
 enum class SolveResult : uint8_t {
     empty = 0,         //!< No flags set.
@@ -284,43 +284,51 @@ using UPropagator = std::unique_ptr<Propagator>;
 //!
 //! This lock is required for scripting languages that do not support
 //! multi-threading - like for example, the Lua language.
+//!
+//! While enabled, the caller of the solve functions holds the lock, except
+//! while it waits for the search (see unlock_guard). Because callers may
+//! change threads between calls, the lock is a semaphore, which unlike a mutex
+//! has no owning thread.
 class CallbackLock {
   public:
     //! Acquire the lock.
     void lock() {
-        if (mut_) {
-            mut_->lock();
+        if (sem_) {
+            sem_->acquire();
         }
     }
     //! Release the lock.
     void unlock() {
-        if (mut_) {
-            mut_->unlock();
+        if (sem_) {
+            sem_->release();
         }
     }
     //! Enable or disable the lock.
+    //!
+    //! Enabling the lock acquires it for the caller.
     void enable(bool state) {
         if (!state) {
-            mut_.reset();
-        } else if (!mut_) {
-            mut_.emplace();
-            mut_->lock();
+            sem_.reset();
+        } else if (!sem_) {
+            sem_.emplace(0);
         }
     }
 
   private:
-    std::optional<std::mutex> mut_;
+    std::optional<std::binary_semaphore> sem_;
 };
 
-//! RAII helper to unlock a mutex.
+//! RAII helper to release a lock temporarily.
 template <class M> class unlock_guard {
   public:
-    //! Constructor unlocking the mutex.
+    //! Constructor releasing the lock.
     explicit unlock_guard(M &mut) : mut_{&mut} { mut_->unlock(); }
-    //! Destructor re-locking the mutex.
-    unlock_guard(const unlock_guard &) = delete;
+    unlock_guard(unlock_guard const &) = delete;
+    unlock_guard(unlock_guard &&) = delete;
+    auto operator=(unlock_guard const &) -> unlock_guard & = delete;
+    auto operator=(unlock_guard &&) -> unlock_guard & = delete;
+    //! Destructor reacquiring the lock.
     ~unlock_guard() { mut_->lock(); }
-    auto operator=(const unlock_guard &) -> unlock_guard & = delete;
 
   private:
     M *mut_;

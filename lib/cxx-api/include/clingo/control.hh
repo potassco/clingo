@@ -166,6 +166,11 @@ enum class SolveFlags : clingo_solve_mode_bitset_t // NOLINT
     yield = clingo_solve_mode_yield,
     //! Asynchronously solve in the background.
     async = clingo_solve_mode_async,
+    //! Call event handlers only while a call into clingo waits for the search.
+    //!
+    //! This is meant for language bindings that do not support multiple
+    //! threads.
+    lock = clingo_solve_mode_lock,
 };
 //! Enable bitset operations for the SolveFlags enumeration.
 CLINGO_ENABLE_BITSET_ENUM(SolveFlags);

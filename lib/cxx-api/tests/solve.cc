@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "cbs.hh"
@@ -109,6 +111,30 @@ TEST_CASE("solve interrupt", "[cxx][solve][async]") {
         hnd.interrupt();
         REQUIRE(hnd.get().interrupted());
     }
+}
+
+TEST_CASE("solve lock", "[cxx][solve][async]") {
+    auto lib = Library{};
+    auto ctl = Control{lib, {"0"}};
+    ctl.parse_string("{ a; b; c; d }.");
+    ctl.ground({{"base", {}}});
+
+    auto models = std::vector<std::vector<std::string>>{};
+    {
+        auto hnd = ctl.start_solve({}, SolveFlags::async | SolveFlags::lock, MCB{models});
+        // no event handler runs while the caller is outside of clingo
+        auto seen = models.size();
+        std::this_thread::sleep_for(std::chrono::milliseconds{50});
+        REQUIRE(models.size() == seen);
+        REQUIRE(hnd.get().satisfiable());
+    }
+    REQUIRE(models.size() == 16);
+    // disabling the lock again releases it
+    {
+        auto hnd = ctl.start_solve({}, SolveFlags::async, MCB{models});
+        REQUIRE(hnd.get().satisfiable());
+    }
+    REQUIRE(models.size() == 16);
 }
 #endif
 
