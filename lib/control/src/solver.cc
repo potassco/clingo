@@ -800,6 +800,49 @@ class SolveHandleImpl : public SolveHandle {
     Potassco::LitVec mutable core_;
 };
 
+//! A propagator calling the callbacks of another one while holding the
+//! callback lock.
+//!
+//! In lock-step mode, this serializes the callbacks of all propagators with
+//! each other and with the event handlers of the search. The lock is free
+//! whenever clasp calls a callback because the callbacks only run during
+//! solve calls, which release it.
+class LockedPropagator : public Propagator {
+  public:
+    LockedPropagator(CallbackLock &lock, UPropagator prop) : lock_{&lock}, prop_{std::move(prop)} {}
+
+    [[nodiscard]] auto hasHeuristic() const -> bool override { return prop_->hasHeuristic(); }
+
+    void init(Potassco::AbstractAssignment const &assignment, Init &init) override {
+        auto guard = std::scoped_lock{*lock_};
+        prop_->init(assignment, init);
+    }
+    void attach(Potassco::AbstractAssignment const &assignment, Control &ctrl) override {
+        auto guard = std::scoped_lock{*lock_};
+        prop_->attach(assignment, ctrl);
+    }
+    void propagate(Potassco::AbstractAssignment const &assignment, Control &ctrl, Potassco::LitSpan changes) override {
+        auto guard = std::scoped_lock{*lock_};
+        prop_->propagate(assignment, ctrl, changes);
+    }
+    void check(Potassco::AbstractAssignment const &assignment, Control &ctrl) override {
+        auto guard = std::scoped_lock{*lock_};
+        prop_->check(assignment, ctrl);
+    }
+    void undo(Potassco::AbstractAssignment const &assignment, Potassco::LitSpan undo) override {
+        auto guard = std::scoped_lock{*lock_};
+        prop_->undo(assignment, undo);
+    }
+    auto decide(Potassco::AbstractAssignment const &assignment, Potassco::Lit_t fallback) -> Potassco::Lit_t override {
+        auto guard = std::scoped_lock{*lock_};
+        return prop_->decide(assignment, fallback);
+    }
+
+  private:
+    CallbackLock *lock_;
+    UPropagator prop_;
+};
+
 //! Integrate facts and inform the grounder about updated domains.
 void end_ground_(std::vector<std::pair<prg_lit_t, SharedSymbol>> &added, Clasp::Asp::LogicProgram &prg, Grounder &grd) {
     for (auto const &[lit, sym] : added) {
@@ -1546,11 +1589,13 @@ void Solver::output_program(std::ostream &out) {
 
 void Solver::register_propagator(UPropagator propagator) {
     if (impl_->opts_.mode == AppMode::solve) {
-        clasp_facade().registerPropagator(*propagator, true);
-        if (propagator->hasHeuristic()) {
-            clasp_facade().registerHeuristic(*propagator.get());
+        // NOTE: the propagator is stored first because clasp keeps references to it
+        auto &locked =
+            *impl_->propagators_.emplace_back(std::make_unique<LockedPropagator>(impl_->lock_, std::move(propagator)));
+        clasp_facade().registerPropagator(locked, true);
+        if (locked.hasHeuristic()) {
+            clasp_facade().registerHeuristic(locked);
         }
-        impl_->propagators_.emplace_back(std::move(propagator));
     }
 }
 

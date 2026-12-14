@@ -10,9 +10,13 @@
 #include "cbs.hh"
 
 #include <array>
+#include <atomic>
 #include <barrier>
+#include <chrono>
 #include <mutex>
 #include <set>
+#include <string_view>
+#include <thread>
 
 namespace Clingo::Test {
 
@@ -312,6 +316,61 @@ class ModePropagator : public Propagator {
     std::vector<ProgramId> level = {0};
 };
 
+//! Records callbacks that run concurrently or while the caller is outside of clingo.
+class LockStepPropagator : public Heuristic {
+  public:
+    void do_init([[maybe_unused]] Assignment assignment, PropagateInit init) override {
+        auto guard = enter();
+        init.check_mode(PropagatorCheckMode::fixpoint);
+        init.undo_mode(PropagatorUndoMode::always);
+    }
+    void do_attach([[maybe_unused]] Assignment assignment, [[maybe_unused]] PropagateControl control) override {
+        auto guard = enter();
+    }
+    void do_propagate([[maybe_unused]] Assignment assignment, [[maybe_unused]] PropagateControl control,
+                      [[maybe_unused]] SolverLiteralSpan changes) override {
+        auto guard = enter();
+    }
+    void do_check([[maybe_unused]] Assignment assignment, [[maybe_unused]] PropagateControl control) override {
+        auto guard = enter();
+    }
+    void do_undo([[maybe_unused]] Assignment assignment, [[maybe_unused]] SolverLiteralSpan changes) override {
+        auto guard = enter();
+    }
+    auto do_decide([[maybe_unused]] Assignment assignment, SolverLiteral fallback) -> int override {
+        auto guard = enter();
+        return fallback;
+    }
+
+    std::atomic<bool> outside = false;
+    std::atomic<int> calls = 0;
+    std::atomic<int> overlapping = 0;
+    std::atomic<int> unlocked = 0;
+    std::atomic<int> active = 0;
+
+    struct Guard {
+        explicit Guard(LockStepPropagator *self) : self{self} {}
+        Guard(const Guard &) = delete;
+        Guard(Guard &&) = delete;
+        auto operator=(const Guard &) -> Guard & = delete;
+        auto operator=(Guard &&) -> Guard & = delete;
+        ~Guard() { --self->active; }
+        LockStepPropagator *self;
+    };
+    auto enter() -> Guard {
+        ++calls;
+        if (active++ != 0) {
+            ++overlapping;
+        }
+        if (outside) {
+            ++unlocked;
+        }
+        // NOTE: widen the window for callbacks of other threads
+        std::this_thread::yield();
+        return Guard{this};
+    }
+};
+
 class TheoryProgagator : public Clingo::Propagator {
   public:
     explicit TheoryProgagator(ProgramLiteral lit) : lit_{lit} {}
@@ -481,5 +540,38 @@ TEST_CASE_METHOD(Fixture, "backend theory condition", "[cxx][propagate][theory]"
     auto res = ctl.solve();
     REQUIRE(res.satisfiable());
 }
+
+#ifndef __EMSCRIPTEN__
+TEST_CASE("propagate lock", "[cxx][propagate][async]") {
+    auto threads = GENERATE(std::string_view{"--parallel-mode=1"}, std::string_view{"--parallel-mode=4"});
+    auto lib = Library{};
+    auto ctl = Control{lib, {"0", threads}};
+    auto &prop = ctl.register_propagator(std::make_unique<LockStepPropagator>());
+    ctl.parse_string("{ a(1..6) }. #program step(n). { b(n) }.");
+    ctl.ground();
+
+    auto solve = [&](SolveFlags flags) {
+        auto hnd = ctl.start_solve({}, flags);
+        // no callback runs while the caller is outside of clingo
+        prop.outside = true;
+        std::this_thread::sleep_for(std::chrono::milliseconds{20});
+        prop.outside = false;
+        REQUIRE(hnd.get().satisfiable());
+    };
+    // the propagator is undone and solved again in later steps
+    for (auto n = 1; n <= 3; ++n) {
+        solve(SolveFlags::async | SolveFlags::lock);
+        ctl.ground({{"step", {Number(n)}}});
+    }
+    REQUIRE(prop.calls > 0);
+    REQUIRE(prop.unlocked == 0);
+    REQUIRE(prop.overlapping == 0);
+    // without the lock, callbacks still run
+    auto calls = prop.calls.load();
+    auto hnd = ctl.start_solve({}, SolveFlags::async);
+    REQUIRE(hnd.get().satisfiable());
+    REQUIRE(prop.calls > calls);
+}
+#endif
 
 } // namespace Clingo::Test

@@ -51,10 +51,11 @@ typedef unsigned clingo_solve_result_bitset_t;
 
 //! Enumeration of solve modes.
 //!
-//! With ::clingo_solve_mode_lock, the event handlers of the search and the
-//! model printer of clingo_main() run one at a time and only while the caller
-//! is inside a function of the control object or the solve handle. This is
-//! meant for language bindings that do not support multiple threads.
+//! With ::clingo_solve_mode_lock, the event handlers of the search, the model
+//! printer of clingo_main(), and the callbacks of propagators run one at a
+//! time and only while the caller is inside a function of the control object
+//! or the solve handle. This is meant for language bindings that do not
+//! support multiple threads.
 enum clingo_solve_mode_e {
     clingo_solve_mode_default = 0, //!< The default solve mode.
     clingo_solve_mode_async = 1,   //!< Enable non-blocking search.
