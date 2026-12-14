@@ -191,8 +191,13 @@ class Solver {
     auto operator=(Solver &&) -> Solver & = delete;
 
     //! Create a solver object.
+    //!
+    //! In solving mode, this starts the given clasp object. If clasp has no
+    //! event handler yet, the solver forwards clasp's warnings to the logger.
+    //!
+    //! @param incremental whether to start clasp with program updates enabled
     Solver(Clasp::ClaspFacade &clasp, Clasp::Cli::ClaspCliConfig &config, Logger &log, SymbolStore &store,
-           Scripts &scripts, SolverOptions opts, FILE *out = stdout);
+           Scripts &scripts, SolverOptions opts, bool incremental, FILE *out = stdout);
     //! Destroy the solver.
     ~Solver();
 

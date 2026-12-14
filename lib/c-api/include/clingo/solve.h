@@ -55,7 +55,9 @@ typedef unsigned clingo_solve_result_bitset_t;
 //! printer of clingo_main(), and the callbacks of propagators run one at a
 //! time and only while the caller is inside a function of the control object
 //! or the solve handle. This is meant for language bindings that do not
-//! support multiple threads.
+//! support multiple threads. Warnings of the solver are passed to the logger
+//! under the same rule; if that is not possible without waiting, they are
+//! printed to stderr instead.
 enum clingo_solve_mode_e {
     clingo_solve_mode_default = 0, //!< The default solve mode.
     clingo_solve_mode_async = 1,   //!< Enable non-blocking search.

@@ -108,11 +108,9 @@ extern "C" auto clingo_control_new(clingo_lib_t *lib, clingo_string_t const *arg
         slv_cfg->finalize(pc.parsed(), Clasp::ProblemType::asp, true);
 
         // setup control
-        if (opts.mode() == CppClingo::Control::AppMode::solve) {
-            clasp->startAsp(*slv_cfg, !opts.solver_options().single_shot);
-        }
         auto slv = std::make_unique<CppClingo::Control::Solver>(*clasp, *slv_cfg, lib->log, *lib->store, lib->scripts,
-                                                                opts.solver_options(), nullptr);
+                                                                opts.solver_options(),
+                                                                !opts.solver_options().single_shot, nullptr);
         opts.apply(*slv);
         *control = new clingo_control{lib, std::move(slv), std::move(slv_cfg), std::move(clasp)};
     }

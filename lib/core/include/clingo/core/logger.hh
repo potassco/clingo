@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <functional>
 #include <limits>
+#include <mutex>
 #include <sstream>
 #include <stdexcept>
 #ifndef _WIN32
@@ -67,6 +68,10 @@ class ground_error : public std::runtime_error {
 };
 
 //! Simple logger to report message to stderr or via a callback.
+//!
+//! The member functions of the logger can be called concurrently; messages
+//! are printed one at a time. The printer may use the logger again on the same
+//! thread. Moving a logger is not thread-safe.
 class Logger {
   public:
     //! Callback to report messages.
@@ -76,6 +81,23 @@ class Logger {
     //! Construct a logger reporting messages via the given callback.
     explicit Logger(Printer p, size_t limit = default_message_limit)
         : p_(std::move(p)), limit_{limit}, cur_limit_(limit), color_{p_ == nullptr && isatty(fileno(stderr)) == 1} {}
+    //! Move constructor.
+    Logger(Logger &&other) noexcept
+        : p_{std::move(other.p_)}, level_{other.level_}, limit_{other.limit_}, cur_limit_{other.cur_limit_},
+          disabled_{other.disabled_}, color_{other.color_} {}
+    Logger(Logger const &other) = delete;
+    //! Move assignment.
+    auto operator=(Logger &&other) noexcept -> Logger & {
+        p_ = std::move(other.p_);
+        level_ = other.level_;
+        limit_ = other.limit_;
+        cur_limit_ = other.cur_limit_;
+        disabled_ = other.disabled_;
+        color_ = other.color_;
+        return *this;
+    }
+    auto operator=(Logger const &other) -> Logger & = delete;
+    ~Logger() = default;
 
     //! Check if a message with the given code should be reported.
     [[nodiscard]] auto check(MessageCode code) -> bool;
@@ -95,10 +117,19 @@ class Logger {
     //!
     //! This keeps all settings but resets the error flag and message limit.
     void reset();
+    //! Lock the logger to print several messages without interruption.
+    void lock() { mut_.lock(); }
+    //! Try to lock the logger without waiting.
+    [[nodiscard]] auto try_lock() -> bool { return mut_.try_lock(); }
+    //! Unlock the logger.
+    void unlock() { mut_.unlock(); }
     //! Explicitly enable or disable coloring.
     //!
     //! Messages reported via a callback are never colored.
-    void enable_color(bool color) { color_ = color && p_ == nullptr; };
+    void enable_color(bool color) {
+        auto guard = std::scoped_lock{mut_};
+        color_ = color && p_ == nullptr;
+    };
 
   private:
     Printer p_;
@@ -107,6 +138,7 @@ class Logger {
     size_t cur_limit_;
     std::bitset<static_cast<int>(MessageCode::error) + 1> disabled_;
     bool color_;
+    mutable std::recursive_mutex mut_;
 };
 
 //! Helper class to ease logging.
@@ -133,6 +165,7 @@ class Report {
 };
 
 inline auto Logger::check(MessageCode code) -> bool {
+    auto guard = std::scoped_lock{mut_};
     // report errors unconditionally
     if (code >= MessageCode::error) {
         return true;
@@ -157,6 +190,7 @@ inline auto Logger::check(MessageCode code) -> bool {
 }
 
 inline auto Logger::enabled(MessageCode code) const -> bool {
+    auto guard = std::scoped_lock{mut_};
     if (code >= MessageCode::error) {
         return true;
     }
@@ -167,14 +201,17 @@ inline auto Logger::enabled(MessageCode code) const -> bool {
 }
 
 inline void Logger::enable(MessageCode code, bool enabled) {
+    auto guard = std::scoped_lock{mut_};
     disabled_[static_cast<int>(code)] = !enabled;
 }
 
 inline void Logger::set_level(LogLevel level) {
+    auto guard = std::scoped_lock{mut_};
     level_ = level;
 }
 
 inline void Logger::print(MessageCode code, std::string_view msg) {
+    auto guard = std::scoped_lock{mut_};
     if (p_ != nullptr) {
         try {
             p_(code, msg);
@@ -190,10 +227,12 @@ inline void Logger::print(MessageCode code, std::string_view msg) {
 }
 
 inline void Logger::reset() {
+    auto guard = std::scoped_lock{mut_};
     cur_limit_ = limit_;
 }
 
 inline auto Logger::message_prefix(MessageCode code) const -> std::string_view {
+    auto guard = std::scoped_lock{mut_};
     auto const *prefix = color_ ? "\033[31m"
                                   "error"
                                   "\033[0m"

@@ -270,11 +270,9 @@ class ClingoApp : public Clasp::Cli::ClaspAppBase {
 
     void run(Clasp::ClaspFacade &clasp) override {
         if (!clasp_mode_) {
-            if (opts_.mode() == AppMode::solve) {
-                clasp.startAsp(config(), false);
-            }
             auto slv = CppClingo::Control::Solver{
-                clasp, config(), ctl_->lib->log, *ctl_->lib->store, ctl_->lib->scripts, opts_.solver_options(), stdout};
+                clasp, config(), ctl_->lib->log, *ctl_->lib->store, ctl_->lib->scripts, opts_.solver_options(),
+                false, stdout};
             opts_.apply(slv);
             // NOTE: member for createTextOutput
             ctl_->bind(&slv, &slv.config().clasp(), &slv.clasp_facade());

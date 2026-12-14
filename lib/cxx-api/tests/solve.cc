@@ -7,9 +7,11 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -176,6 +178,54 @@ TEST_CASE("solve lock", "[cxx][solve][async]") {
     }
 }
 #endif
+
+TEST_CASE("solve warnings", "[cxx][solve][warn]") {
+    auto warnings = std::vector<std::string>{};
+    auto outside = std::atomic<bool>{false};
+    auto unlocked = std::atomic<int>{0};
+    auto logger = [&](MessageCode code, std::string_view msg) {
+        if (code == MessageCode::warn) {
+            unlocked += outside ? 1 : 0;
+            warnings.emplace_back(msg);
+        }
+    };
+    auto lib = Library{LibraryFlags::slotted, logger};
+    SECTION("configuration") {
+        // clasp warns while the control object is configured
+        auto ctl = Control{lib, {"--enum-mode=domRec"}};
+        REQUIRE(warnings ==
+                std::vector<std::string>{"warning: Reasoning mode requires domain heuristic and is ignored."});
+    }
+    SECTION("solve") {
+        // clasp warns while preparing the search, also in lock-step mode
+        auto flags = GENERATE(SolveFlags::empty, SolveFlags::async | SolveFlags::lock);
+        auto ctl = Control{lib, {"--enum-mode=cautious", "0"}};
+        ctl.parse_string("{ a; b }. #minimize { 1: a }.");
+        ctl.ground({{"base", {}}});
+        REQUIRE(warnings.empty());
+        REQUIRE(ctl.start_solve({}, flags).get().satisfiable());
+        REQUIRE(warnings.size() == 2);
+        REQUIRE(warnings.front().starts_with("warning: Consequences:"));
+    }
+#ifndef __EMSCRIPTEN__
+    SECTION("solver threads") {
+        // solver threads warn during the search; in lock-step mode, a warning
+        // that cannot get the lock goes to stderr instead of the logger
+        auto ctl = Control{lib, {"--parallel-mode=2,split", "--opt-strategy=usc", "0"}};
+        ctl.parse_string("{ a; b; c }. #minimize { 1: a; 1: b }. :- not a, not b.");
+        ctl.ground({{"base", {}}});
+        for (auto i = 0; i < 5; ++i) {
+            auto hnd = ctl.start_solve({}, SolveFlags::async | SolveFlags::lock);
+            outside = true;
+            std::this_thread::sleep_for(std::chrono::milliseconds{5});
+            outside = false;
+            REQUIRE(hnd.get().satisfiable());
+        }
+        REQUIRE(unlocked == 0);
+        REQUIRE(warnings.size() <= 5);
+    }
+#endif
+}
 
 TEST_CASE("solve assume", "[cxx][solve][assume]") {
     auto lib = Library{};

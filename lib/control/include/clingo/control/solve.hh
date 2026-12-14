@@ -298,6 +298,10 @@ class CallbackLock {
             sem_->acquire();
         }
     }
+    //! Try to acquire the lock without waiting.
+    //!
+    //! @return whether the lock was acquired
+    [[nodiscard]] auto try_lock() -> bool { return !sem_ || sem_->try_acquire(); }
     //! Release the lock.
     void unlock() {
         if (sem_) {

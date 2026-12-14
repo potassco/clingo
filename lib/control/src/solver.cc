@@ -8,6 +8,7 @@
 
 #include <clasp/clasp_facade.h>
 #include <clasp/cli/clasp_options.h>
+#include <clasp/shared_context.h>
 #include <clasp/solver.h>
 
 #include <potassco/aspif.h>
@@ -16,6 +17,8 @@
 #include <potassco/smodels.h>
 #include <potassco/theory_data.h>
 
+#include <cstdio>
+#include <format>
 #include <future>
 #include <mutex>
 #include <utility>
@@ -612,8 +615,8 @@ class SolveEventHandlerAdapter : public Clasp::EventHandler {
     //!
     //! This initializes the underlying solve handle, which in turn starts
     //! solving.
-    SolveEventHandlerAdapter(CallbackLock &lock, Logger &logger, ModelImpl &mdl, Control::USolveEventHandler eh)
-        : lock_{&lock}, logger_{&logger}, mdl_{&mdl}, eh_{std::move(eh)} {}
+    SolveEventHandlerAdapter(CallbackLock &lock, ModelImpl &mdl, Control::USolveEventHandler eh)
+        : lock_{&lock}, mdl_{&mdl}, eh_{std::move(eh)} {}
 
     //! Intercept and report models.
     auto onModel([[maybe_unused]] Clasp::Solver const &slv, Clasp::Model const &mdl) -> bool override {
@@ -624,9 +627,9 @@ class SolveEventHandlerAdapter : public Clasp::EventHandler {
         }
         return true;
     }
-    //! Intercept log and finish events.
+    //! Intercept finish events and pass them on as on_stats and on_finish events.
     //!
-    //! Finish events are passed on as on_stats and on_finish events.
+    //! @note Log events only go to the event handler of the shared context.
     void onEvent(Clasp::Event const &event) override {
         using namespace Clasp;
         if (eh_) {
@@ -643,10 +646,6 @@ class SolveEventHandlerAdapter : public Clasp::EventHandler {
                     ptr_ = std::current_exception();
                 }
             }
-        }
-        if (auto const *log = event_cast<LogEvent>(event); log != nullptr && log->isWarning()) {
-            auto guard = std::scoped_lock{*lock_};
-            logger_->print(MessageCode::warn, log->msg);
         }
     }
 
@@ -687,7 +686,6 @@ class SolveEventHandlerAdapter : public Clasp::EventHandler {
 
   private:
     CallbackLock *lock_;
-    Logger *logger_;
     ModelImpl *mdl_;
     Clasp::SumVec bound_;
     Control::USolveEventHandler eh_;
@@ -727,9 +725,9 @@ constexpr int kill_signal = 9;
 //! The solve handle implementation.
 class SolveHandleImpl : public SolveHandle {
   public:
-    SolveHandleImpl(CallbackLock &lock, Logger &log, ModelImpl &mdl, SolveMode mode, USolveEventHandler eh,
+    SolveHandleImpl(CallbackLock &lock, ModelImpl &mdl, SolveMode mode, USolveEventHandler eh,
                     std::function<void()> simplify)
-        : eh_{lock, log, mdl, std::move(eh)}, hnd_{mdl.clasp().solve(convert(mode), {}, &eh_)},
+        : eh_{lock, mdl, std::move(eh)}, hnd_{mdl.clasp().solve(convert(mode), {}, &eh_)},
           simplify_{std::move(simplify)} {}
 
     ~SolveHandleImpl() override {
@@ -807,6 +805,61 @@ class SolveHandleImpl : public SolveHandle {
 //! each other and with the event handlers of the search. The lock is free
 //! whenever clasp calls a callback because the callbacks only run during
 //! solve calls, which release it.
+//! Forward the warnings of clasp to the logger.
+//!
+//! The handler is only installed if clasp has no event handler yet; the clingo
+//! application, for example, prints clasp's warnings itself.
+//!
+//! Warnings are reported in lock-step with the other callbacks. Because they
+//! can come from any thread, including one holding the callback or logger
+//! lock, waiting for a lock could deadlock. If one of the locks is taken, the
+//! warning is printed to stderr instead.
+class WarningHandler : public Clasp::EventHandler {
+  public:
+    WarningHandler(CallbackLock &lock, Logger &log) : lock_{&lock}, log_{&log} {}
+    WarningHandler(WarningHandler const &other) = delete;
+    WarningHandler(WarningHandler &&other) = delete;
+    auto operator=(WarningHandler const &other) -> WarningHandler & = delete;
+    auto operator=(WarningHandler &&other) -> WarningHandler & = delete;
+    ~WarningHandler() override {
+        if (ctx_ != nullptr && ctx_->eventHandler() == this) {
+            ctx_->setEventHandler(nullptr);
+        }
+    }
+
+    //! Install the handler if the given context has no handler yet.
+    void install(Clasp::SharedContext &ctx) {
+        if (ctx.eventHandler() == nullptr) {
+            ctx.setEventHandler(this);
+            ctx_ = &ctx;
+        }
+    }
+
+    void onEvent(Clasp::Event const &event) override {
+        auto const *log = Clasp::event_cast<Clasp::LogEvent>(event);
+        if (log == nullptr || !log->isWarning()) {
+            return;
+        }
+        auto callback = std::unique_lock{*lock_, std::try_to_lock};
+        auto logger = std::unique_lock{*log_, std::defer_lock};
+        if (callback.owns_lock() && logger.try_lock()) {
+            if (log_->check(MessageCode::warn)) {
+                log_->print(MessageCode::warn,
+                            std::format("{}: {}", log_->message_prefix(MessageCode::warn), log->msg));
+            }
+        } else {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+            fprintf(stderr, "warning: %s\n", log->msg);
+            fflush(stderr);
+        }
+    }
+
+  private:
+    CallbackLock *lock_;
+    Logger *log_;
+    Clasp::SharedContext *ctx_ = nullptr;
+};
+
 class LockedPropagator : public Propagator {
   public:
     LockedPropagator(CallbackLock &lock, UPropagator prop) : lock_{&lock}, prop_{std::move(prop)} {}
@@ -940,8 +993,9 @@ struct Solver::Impl : BaseView {
     class AspifBackend;
 
     Impl(Clasp::ClaspFacade &clasp, Clasp::Cli::ClaspCliConfig &clasp_config, Logger &log, SymbolStore &store,
-         Scripts &scripts, SolverOptions opts, FILE *out)
-        : clasp_{&clasp}, config_{clasp_config}, stream_{out}, opts_{std::move(opts)},
+         Scripts &scripts, SolverOptions opts, bool incremental, FILE *out)
+        : warnings_{lock_, log}, clasp_{start_(clasp, clasp_config, opts.mode, incremental)}, config_{clasp_config},
+          stream_{out}, opts_{std::move(opts)},
           out_{make_output_(store, opts_.mode, opts_.backend_type, opts_.reify_flags)},
           grd_{log, store, opts_.ropts, opts_.gopts, *out_}, scripts_{&scripts} {}
 
@@ -955,6 +1009,18 @@ struct Solver::Impl : BaseView {
     //! @param reify_flags the flag defining options for the reification backend
     //! @return the resulting output
     auto make_output_(SymbolStore &store, AppMode mode, BackendType backend_type, ReifyFlags reify_flags) -> UOutputStm;
+
+    //! Start clasp in solving mode after installing the warning handler.
+    //!
+    //! Clasp already warns while it is started.
+    auto start_(Clasp::ClaspFacade &clasp, Clasp::Cli::ClaspCliConfig &clasp_config, AppMode mode, bool incremental)
+        -> Clasp::ClaspFacade * {
+        warnings_.install(clasp.ctx);
+        if (mode == AppMode::solve) {
+            clasp.startAsp(clasp_config, incremental);
+        }
+        return &clasp;
+    }
 
     //! Prepare the solver for grounding.
     void prepare_();
@@ -974,6 +1040,7 @@ struct Solver::Impl : BaseView {
     }
 
     CallbackLock lock_;
+    WarningHandler warnings_;
     std::vector<UPropagator> propagators_;
     TermBaseMap terms_;
     Clasp::ClaspFacade *clasp_;
@@ -1220,8 +1287,8 @@ void Scripts::do_call(Location const &loc, std::string_view name, SymbolSpan arg
 }
 
 Solver::Solver(Clasp::ClaspFacade &clasp, Clasp::Cli::ClaspCliConfig &clasp_config, Logger &log, SymbolStore &store,
-               Scripts &scripts, SolverOptions opts, FILE *out)
-    : impl_{std::make_unique<Impl>(clasp, clasp_config, log, store, scripts, std::move(opts), out)} {
+               Scripts &scripts, SolverOptions opts, bool incremental, FILE *out)
+    : impl_{std::make_unique<Impl>(clasp, clasp_config, log, store, scripts, std::move(opts), incremental, out)} {
 }
 
 Solver::~Solver() = default;
@@ -1419,7 +1486,7 @@ auto Solver::solve(USolveEventHandler handler, PrgLitSpan assumptions, SolveMode
             }
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
             auto &mdl = static_cast<ModelImpl &>(*impl_->mdl_);
-            return std::make_unique<SolveHandleImpl>(impl_->lock_, impl_->grd_.log(), mdl, mode, std::move(handler),
+            return std::make_unique<SolveHandleImpl>(impl_->lock_, mdl, mode, std::move(handler),
                                                      [impl = impl_.get()] { impl->simplify_(); });
         }
     }

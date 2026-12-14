@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace CppClingo::Test {
@@ -68,6 +69,51 @@ TEST_CASE("logger") {
         REQUIRE(stderr_log.message_prefix(MessageCode::warn) == "\033[33mwarning\033[0m");
         REQUIRE(stderr_log.message_prefix(MessageCode::error) == "\033[31merror\033[0m");
     }
+}
+
+TEST_CASE("logger threads") {
+    static constexpr size_t limit = 1000;
+    static constexpr int per_thread = 400;
+    auto msgs = std::vector<std::string>{};
+    auto active = 0;
+    auto overlap = false;
+    Logger *self = nullptr;
+    auto log = Logger{[&](MessageCode code, std::string_view msg) {
+                          overlap = overlap || active > 0;
+                          ++active;
+                          msgs.emplace_back(msg);
+                          if (code == MessageCode::warn && self->check(MessageCode::info)) {
+                              // the printer may use the logger on the same thread
+                              self->print(MessageCode::info, "nested");
+                          }
+                          --active;
+                      },
+                      limit};
+    self = &log;
+    SECTION("nested") {
+        log.print(MessageCode::warn, "outer");
+        REQUIRE(msgs == std::vector<std::string>{"outer", "nested"});
+    }
+#ifndef __EMSCRIPTEN__
+    SECTION("concurrent") {
+        auto threads = std::vector<std::thread>{};
+        for (auto i = 0; i < 4; ++i) {
+            threads.emplace_back([&log] {
+                for (auto j = 0; j < per_thread; ++j) {
+                    if (log.check(MessageCode::info)) {
+                        log.print(MessageCode::info, "message");
+                    }
+                }
+            });
+        }
+        for (auto &thread : threads) {
+            thread.join();
+        }
+        // the limit is respected and messages are printed one at a time
+        REQUIRE(msgs.size() == limit);
+        REQUIRE(!overlap);
+    }
+#endif
 }
 
 } // namespace CppClingo::Test
