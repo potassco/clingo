@@ -10,14 +10,7 @@ from clingo import ast
 from clingo.ast import aggregates, body, head, literals, statements, terms, theory
 from clingo.core import Library, Location, Position
 from clingo.symbol import parse_term
-
-
-def noop_logger(code, msg):
-    """
-    Noop logger that ignores all messages.
-    """
-    assert code is not None
-    assert msg is not None
+from util import FunctionLogger
 
 
 class TestAST:
@@ -31,7 +24,7 @@ class TestAST:
         Create lib.
         """
         assert method is not None
-        self._lib = Library(logger=noop_logger)
+        self._lib = Library()
         self._loc = Location(
             Position(self._lib, "<a>", 1, 2), Position(self._lib, "<b>", 3, 4)
         )
@@ -1087,17 +1080,18 @@ class TestAST:
         Test that constructed statements are checked like parsed ones.
         """
         messages = []
-        lib = Library(logger=lambda code, msg: messages.append(msg))
+        logger = FunctionLogger(lambda code, msg: messages.append(msg))
+        lib = Library()
         value = ast.parse_term(lib, "X")
         stm = statements.StatementConst(
             lib, value.location, "n", value, statements.Precedence.Default
         )
         with pytest.raises(RuntimeError, match="invalid statement"):
-            ast.Program(lib).add(stm)
+            ast.Program(lib, logger).add(stm)
         assert any("variables not permitted" in msg for msg in messages)
         messages.clear()
         with pytest.raises(RuntimeError, match="invalid statement"):
-            list(ast.rewrite_statement(ast.RewriteContext(lib), stm))
+            list(ast.rewrite_statement(ast.RewriteContext(lib, logger), stm))
         assert any("variables not permitted" in msg for msg in messages)
         messages.clear()
         stm = ast.parse_statement(lib, "&a { 1 + 2 }.")
@@ -1107,7 +1101,7 @@ class TestAST:
             lib, head=stm.head.update(lib, elements=[elem.update(lib, tuple=[empty])])
         )
         with pytest.raises(RuntimeError, match="invalid statement"):
-            ast.Program(lib).add(stm)
+            ast.Program(lib, logger).add(stm)
         assert any("invalid unparsed theory term" in msg for msg in messages)
         messages.clear()
         var = ast.parse_term(lib, "X")
@@ -1117,7 +1111,7 @@ class TestAST:
             lib, body=[stm.body[0].update(lib, literal=lit.update(lib, atom=var))]
         )
         with pytest.raises(RuntimeError, match="invalid statement"):
-            ast.Program(lib).add(stm)
+            ast.Program(lib, logger).add(stm)
         assert any("atom expected" in msg for msg in messages)
         messages.clear()
         stm = ast.parse_statement(lib, "{ q }.")
@@ -1127,13 +1121,13 @@ class TestAST:
             lib, head=stm.head.update(lib, elements=[elem.update(lib, literal=lit)])
         )
         with pytest.raises(RuntimeError, match="invalid statement"):
-            ast.Program(lib).add(stm)
+            ast.Program(lib, logger).add(stm)
         assert any("atom expected" in msg for msg in messages)
         messages.clear()
         stm = ast.parse_statement(lib, "&a { }.")
         stm = stm.update(lib, head=stm.head.update(lib, name=var))
         with pytest.raises(RuntimeError, match="invalid statement"):
-            ast.Program(lib).add(stm)
+            ast.Program(lib, logger).add(stm)
         assert any("invalid theory atom name" in msg for msg in messages)
 
     def test_rewrite(self):

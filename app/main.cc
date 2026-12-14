@@ -1,6 +1,7 @@
 #include <clingo/app.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
@@ -21,16 +22,13 @@
 #define EMSCRIPTEN_KEEPALIVE
 #endif
 
-static constexpr auto message_limit = 25;
-
 EMSCRIPTEN_KEEPALIVE
 auto main(int argc, char *argv[]) -> int {
     struct scoped_lib {
         ~scoped_lib() { clingo_lib_release(ptr); };
         clingo_lib_t *ptr = nullptr;
     } lib;
-    if (!clingo_lib_new(clingo_lib_flags_slotted | clingo_lib_flags_fast_release, clingo_log_level_info, nullptr,
-                        nullptr, message_limit, &lib.ptr)) {
+    if (!clingo_lib_new(clingo_lib_flags_slotted | clingo_lib_flags_fast_release, &lib.ptr)) {
         return 1;
     }
 #if CLINGO_PYTHON_ENABLED
@@ -46,7 +44,7 @@ auto main(int argc, char *argv[]) -> int {
         std::ranges::transform(std::span{argv + 1, static_cast<size_t>(argc - 1)}, std::back_inserter(args),
                                [](auto const &x) { return clingo_string_t{x, strlen(x)}; });
     } catch (std::exception const &e) {
-        clingo_lib_report(lib.ptr, clingo_message_error, e.what(), std::strlen(e.what()));
+        std::fprintf(stderr, "*** ERROR: (clingo): %s\n", e.what());
         return 1;
     }
     int code = 0;

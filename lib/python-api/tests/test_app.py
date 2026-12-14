@@ -14,8 +14,8 @@ from typing import Any
 import pytest
 from clingo.app import App, AppOptions, Flag, clingo_main
 from clingo.control import Control
-from clingo.core import Library, MessageType
-from util import MCB, needs_processes
+from clingo.core import Library, Logger, MessageType
+from util import MCB, FunctionLogger, needs_processes
 
 # prefix of output lines reporting test events
 PREFIX = "TEST: "
@@ -36,10 +36,9 @@ class AppTest(App):
     _df: str
     program_name = "test"
     version = "1.2.3"
-    message_limit = 17
 
-    def __init__(self, df: str):
-        super().__init__(AppTest.program_name, AppTest.version)
+    def __init__(self, df: str, logger: Logger):
+        super().__init__(AppTest.program_name, AppTest.version, logger=logger)
         self._df = df
         self._flag = Flag()
 
@@ -86,8 +85,8 @@ class SingleShotApp(App):
     Application with a main function that grounds and solves once.
     """
 
-    def __init__(self):
-        super().__init__("test")
+    def __init__(self, logger: Logger):
+        super().__init__("test", logger=logger)
 
     def main(self, control: Control, files: Sequence[str]) -> None:
         """
@@ -104,12 +103,13 @@ def app_main(name: str, args: list[str]) -> int:
     """
     sep = args.index("--")
     app_args, args = args[:sep], args[sep + 1 :]
-    app: App = AppTest(*app_args) if name == "test" else SingleShotApp()
 
-    def logger(code: MessageType, msg: str):
+    def log(code: MessageType, msg: str):
         emit("message", code.name, re.sub("^.*:(?=[0-9]+:)", "", msg))
 
-    return int(clingo_main(Library(logger=logger), args, app))
+    logger = FunctionLogger(log)
+    app: App = AppTest(*app_args, logger) if name == "test" else SingleShotApp(logger)
+    return int(clingo_main(Library(), args, app))
 
 
 AppResult = tuple[int, list[Any], list[str]]

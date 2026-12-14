@@ -371,9 +371,12 @@ inline auto import_symbol(Library const &lib, Symbol const &sym) -> Symbol {
 //!
 //! @param lib the library for storing symbols
 //! @param str the string to parse
+//! @param logger the logger for messages (nullptr for the default logger)
 //! @return the resulting symbol
-inline auto parse_term(Library const &lib, std::string_view str) -> Symbol {
-    return Symbol{Detail::call<clingo_parse_term>(c_cast(lib), str.data(), str.size()), false};
+inline auto parse_term(Library const &lib, std::string_view str, Logger *logger = nullptr) -> Symbol {
+    return Symbol{Detail::call<clingo_parse_term>(c_cast(lib), str.data(), str.size(), Detail::c_logger(logger),
+                                                  static_cast<void *>(logger)),
+                  false};
 }
 
 //! @}

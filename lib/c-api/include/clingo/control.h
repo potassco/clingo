@@ -83,12 +83,18 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_const_map_size(clingo_const_map_t const *m
 //! <code>\-\-help</code>. Furthermore, a control object is blocked while a
 //! search call is active; you must not call any member function during search.
 //!
+//! The control object takes ownership of the user data of the logger (see
+//! ::clingo_logger_t).
+//!
 //! @param[in] lib clingo library object
 //! @param[in] arguments string array of command line arguments
 //! @param[in] size size of the arguments array
+//! @param[in] logger the logger (NULL for the default logger)
+//! @param[in] logger_data user data for the logger
 //! @param[out] control resulting control object
 //! @return whether the call was successful
 CLINGO_VISIBILITY_DEFAULT bool clingo_control_new(clingo_lib_t *lib, clingo_string_t const *arguments, size_t size,
+                                                  clingo_logger_t const *logger, void *logger_data,
                                                   clingo_control_t **control);
 
 //! Increment the reference count of the given control object.

@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstdio>
+#include <exception>
 #include <functional>
 #include <iterator>
 #include <memory>
@@ -553,21 +555,6 @@ enum class MessageCode : clingo_message_t // NOLINT
     error = clingo_message_error,
 };
 
-//! Enumeration of log levels.
-enum class LogLevel // NOLINT
-{
-    //! the trace level (most verbose)
-    trace = clingo_log_level_trace,
-    //! the debug level
-    debug = clingo_log_level_debug,
-    //! the info level
-    info = clingo_log_level_info,
-    //! the warning level
-    warn = clingo_log_level_warn,
-    //! the error level (least verbose)
-    error = clingo_log_level_error,
-};
-
 //! Flags to create library objects.
 enum class LibraryFlags : clingo_lib_flags_t // NOLINT
 {
@@ -583,15 +570,99 @@ enum class LibraryFlags : clingo_lib_flags_t // NOLINT
 //! Enable bitset operations on LibraryFlags.
 CLINGO_ENABLE_BITSET_ENUM(LibraryFlags);
 
-//! The default message limit for the logger.
-inline constexpr size_t default_message_limit = 25;
-
-//! A callback function type for logging messages.
+//! Interface to report messages.
 //!
-//! The callback takes a message code and a string view as arguments.
-using Logger = std::function<void(MessageCode, std::string_view)>;
+//! Objects that keep reporting messages, like Control, take ownership of their
+//! logger, while functions, like parse_term(), only use it during the call.
+//! Without a logger, messages are printed to stderr and info messages and
+//! warnings are no longer printed after a fixed limit.
+//!
+//! The member functions can be called concurrently, for example, from solver
+//! threads. Exceptions thrown by them are reported on stderr.
+class Logger {
+  public:
+    //! The default constructor.
+    Logger() = default;
+    //! Disable copying and moving.
+    Logger(Logger &&other) = delete;
+    //! Disable copying and moving.
+    auto operator=(Logger &&other) -> Logger & = delete;
+    //! The default destructor.
+    virtual ~Logger() = default;
 
-//! The main library class for managing global information and logging.
+    //! Report a message.
+    //!
+    //! @param code the message code
+    //! @param message the message
+    virtual void log(MessageCode code, std::string_view message) = 0;
+
+    //! Decide whether a message with the given code is reported.
+    //!
+    //! The function is called before a message is formatted. If it returns
+    //! true, log() is called with the message. Errors are always reported
+    //! without calling this function. By default, all messages are reported.
+    //!
+    //! @param code the message code
+    //! @return whether to report the message
+    virtual auto check([[maybe_unused]] MessageCode code) -> bool { return true; }
+};
+
+namespace Detail {
+
+//! Report an exception thrown by a logger.
+inline void report_logger_error(std::exception_ptr const &exc) noexcept {
+    try {
+        std::rethrow_exception(exc);
+    } catch (std::exception const &e) {
+        fprintf(stderr, "logging failed: %s\n", e.what()); // NOLINT(cppcoreguidelines-pro-type-vararg)
+    } catch (...) {
+        fprintf(stderr, "logging failed\n"); // NOLINT(cppcoreguidelines-pro-type-vararg)
+    }
+    fflush(stderr);
+}
+
+//! Forward a message to a logger.
+inline void logger_log(clingo_message_t code, char const *message, size_t size, void *data) {
+    try {
+        static_cast<Logger *>(data)->log(static_cast<MessageCode>(code), {message, size});
+    } catch (...) {
+        report_logger_error(std::current_exception());
+    }
+}
+
+//! Forward a check to a logger.
+inline auto logger_check(clingo_message_t code, void *data) -> bool {
+    try {
+        return static_cast<Logger *>(data)->check(static_cast<MessageCode>(code));
+    } catch (...) {
+        report_logger_error(std::current_exception());
+    }
+    return false;
+}
+
+//! C logger owning the logger passed as user data.
+inline constexpr clingo_logger_t owned_logger = {
+    logger_log,
+    logger_check,
+    [](void *data) noexcept { std::unique_ptr<Logger>(static_cast<Logger *>(data)); },
+};
+
+//! C logger borrowing the logger passed as user data.
+inline constexpr clingo_logger_t borrowed_logger = {logger_log, logger_check, nullptr};
+
+//! Get the C logger to pass a borrowed logger.
+inline auto c_logger(Logger *logger) -> clingo_logger_t const * {
+    return logger != nullptr ? &borrowed_logger : nullptr;
+}
+
+//! Get the C logger to pass an owned logger.
+inline auto c_logger(std::unique_ptr<Logger> const &logger) -> clingo_logger_t const * {
+    return logger != nullptr ? &owned_logger : nullptr;
+}
+
+} // namespace Detail
+
+//! The main library class for managing global information.
 //!
 //! Library objects are reference counted. If the last reference goes out of
 //! scope, all contained symbols are freed.
@@ -600,18 +671,8 @@ class Library {
     //! Constructs a library object.
     //!
     //! @param flags the flags to create the library with; by default, symbols are stored using the slotted allocator
-    //! @param logger the logger to use for messages; if nullptr, the default logger is used
-    //! @param level the log level for the logger
-    //! @param limit the message limit for the logger; defaults to `default_message_limit`
-    explicit Library(LibraryFlags flags = LibraryFlags::slotted, Logger logger = nullptr,
-                     LogLevel level = LogLevel::info, size_t limit = default_message_limit) {
-        auto log = logger ? std::make_unique<Logger>(std::move(logger)) : nullptr;
-        auto has_log = static_cast<bool>(log);
-        rep_.reset(Detail::call<clingo_lib_new>(static_cast<clingo_lib_flags_t>(flags),
-                                                static_cast<clingo_log_level_t>(level), has_log ? &c_logger : nullptr,
-                                                log.release(), limit),
-                   false);
-    }
+    explicit Library(LibraryFlags flags = LibraryFlags::slotted)
+        : rep_{Detail::call<clingo_lib_new>(static_cast<clingo_lib_flags_t>(flags)), false} {}
     //! Constructs a library object from an existing C representation.
     //!
     //! For internal use.
@@ -645,16 +706,6 @@ class Library {
         return collected;
     }
 
-    //! Report a message via the library's logger.
-    //!
-    //! The message is dropped if the log level of the logger excludes it.
-    //!
-    //! @param code the message code
-    //! @param message the message
-    void report(MessageCode code, std::string_view message) const noexcept {
-        clingo_lib_report(rep_.get(), static_cast<clingo_message_t>(code), message.data(), message.size());
-    }
-
     //! Casts the library object to its C representation.
     //!
     //! @param lib the library object to cast
@@ -663,13 +714,6 @@ class Library {
 
   private:
     friend class Detail::intrusive_handle<Library, clingo_lib_t>;
-
-    static constexpr clingo_logger_t c_logger = {
-        [](clingo_message_t code, char const *message, size_t size, void *data) {
-            (*static_cast<Logger *>(data))(static_cast<MessageCode>(code), {message, size});
-        },
-        [](void *data) noexcept { std::unique_ptr<Logger>(static_cast<Logger *>(data)); },
-    };
 
     static auto acquire(clingo_lib_t *ptr) { clingo_lib_acquire(ptr); }
     static auto release(clingo_lib_t *ptr) { clingo_lib_release(ptr); }

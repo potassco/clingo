@@ -48,7 +48,7 @@ int main(void) {
     int32_t const number = 42;
 
     CHECK(clingo_string_builder_new(&bld));
-    CHECK(clingo_lib_new(0, clingo_log_level_info, NULL, NULL, 20, &lib));
+    CHECK(clingo_lib_new(0, &lib));
 
     // create a number, an identifier (function without arguments), and a function symbol
     //

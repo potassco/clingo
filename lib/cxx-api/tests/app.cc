@@ -43,6 +43,14 @@ class AppTest : public App {
         REQUIRE(flag);
     }
 
+    auto do_logger() noexcept -> Logger * override { return &logger; }
+
+    FunctionLogger logger{[this](MessageCode code, std::string_view msg) {
+        if (code == MessageCode::operation_undefined) {
+            events.emplace_back("logger");
+            REQUIRE(msg.find("operation undefined") != std::string::npos);
+        }
+    }};
     MV models;
     TempFile config{""};
     std::vector<std::string> events;
@@ -55,14 +63,7 @@ TEST_CASE("app", "[cxx][app]") {
     auto str = tmp.path().string();
     auto arg = std::array<std::string_view, 5>({str, "--outf=3", "--test=x", "--flag", "0"});
 
-    auto logger = [&](MessageCode code, std::string_view msg) {
-        if (code == MessageCode::operation_undefined) {
-            app.events.emplace_back("logger");
-            REQUIRE(msg.find("operation undefined") != std::string::npos);
-        }
-    };
-
-    auto lib = Library{LibraryFlags::none, logger};
+    auto lib = Library{LibraryFlags::none};
     auto ret = Clingo::main(lib, arg, &app);
 
     REQUIRE(ret == 30);

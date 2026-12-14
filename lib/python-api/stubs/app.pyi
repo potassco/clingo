@@ -57,7 +57,7 @@ sys.exit(clingo_main(Library(), sys.argv[1:], MyApp()))
 from collections.abc import Callable, Sequence
 
 from clingo.control import Control
-from clingo.core import Library
+from clingo.core import Library, Logger
 from clingo.solve import Model
 
 __all__: list[str] = ["App", "AppOptions", "Flag", "clingo_main"]
@@ -207,6 +207,7 @@ class App:
         program_name: str | None = None,
         version: str | None = None,
         commit_hash: str | None = None,
+        logger: Logger | None = None,
     ) -> None:
         """
         Initializes the application with a program name and its version.
@@ -221,6 +222,9 @@ class App:
                 The version string of the application.
             commit_hash:
                 The version control commit hash of the application.
+            logger:
+                A logger to report messages of the application and its control
+                object. If omitted, messages are printed to stderr.
         """
 
     def main(self, control: Control, files: Sequence[str]) -> None:

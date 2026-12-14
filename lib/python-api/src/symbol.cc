@@ -681,10 +681,11 @@ auto py_function(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyOb
     return py_symbol_new(state->symbol_type, clingo_lib_get_serial(lib), sym, false);
 }
 
-auto py_parse_term(PyObject *module, PyObject *const *args, Py_ssize_t nargs) -> PyObject * {
+auto py_parse_term(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames) -> PyObject * {
     PyObject *lib_obj = unset_arg();
     PyObject *str_obj = unset_arg();
-    if (!parse_args("parse_term", {"lib", "string"}, {}, args, nargs, {&lib_obj, &str_obj})) {
+    PyObject *logger = Py_None;
+    if (!parse_args("parse_term", {"lib", "string"}, {"logger"}, args, nargs, kwnames, {&lib_obj, &str_obj, &logger})) {
         return nullptr;
     }
     std::string_view str;
@@ -701,8 +702,14 @@ auto py_parse_term(PyObject *module, PyObject *const *args, Py_ssize_t nargs) ->
         return nullptr;
     }
 
+    auto data = steal(py_logger_data(state->lib_type, logger));
+    if (data.get() == nullptr) {
+        return nullptr;
+    }
+    auto *logger_data = data.get() != Py_None ? data.get() : nullptr;
     clingo_symbol_t sym = 0;
-    if (!clingo_parse_term(lib, str.data(), str.size(), &sym)) {
+    if (!clingo_parse_term(lib, str.data(), str.size(), logger_data != nullptr ? py_logger_c(false) : nullptr,
+                           logger_data, &sym)) {
         return py_handle_error();
     }
     return py_symbol_new(state->symbol_type, clingo_lib_get_serial(lib), sym, false);
@@ -892,7 +899,7 @@ auto symbol_module_methods = std::array{
     PyMethodDef{
         "parse_term",
         method_cast(py_parse_term),
-        METH_FASTCALL,
+        METH_FASTCALL | METH_KEYWORDS,
         PyDoc_STR("Parse the given string using clingo's term parser for ground terms."),
     },
     PyMethodDef{

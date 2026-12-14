@@ -37,7 +37,7 @@ from clingo.ast import Program
 from clingo.backend import BackendManager, Observer
 from clingo.base import Base
 from clingo.config import Config
-from clingo.core import EventLoop, Library
+from clingo.core import EventLoop, Library, Logger
 from clingo.ground import AsyncGroundHandle, GroundHandle, GroundResult
 from clingo.propagate import Propagator
 from clingo.solve import AsyncSolveHandle, Model, SolveHandle, SolveResult
@@ -202,13 +202,20 @@ class Control:
     A control object for grounding and solving.
     """
 
-    def __init__(self, lib: Library, options: Sequence[str] = []) -> None:
+    def __init__(
+        self, lib: Library, options: Sequence[str] = [], logger: Logger | None = None
+    ) -> None:
         """
         Construct a control object.
+
+        The options `--log-level` and `--info` select the messages reported by
+        the control object. They are applied before the logger is consulted.
 
         Args:
             lib: The library storing symbols and scripts.
             options: The command line options to initialize the control object.
+            logger: A logger to report messages. If omitted, messages are printed
+                to stderr.
         """
 
     def discard(self, minimize: bool = False, project: bool = False) -> None:

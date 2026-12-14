@@ -14,7 +14,6 @@ TEST_CASE("parsev2") {
 
     SECTION("symbol") {
         auto parse = [&](char const *str) -> std::string {
-            log.reset();
             messages.clear();
             parser.init(str, store->string_ref("<input>"));
             return to_str(parser.parse_symbol());
@@ -72,7 +71,6 @@ TEST_CASE("parsev2") {
     }
     SECTION("const_def") {
         auto parse = [&](char const *str) -> std::string {
-            log.reset();
             messages.clear();
             parser.init(str, store->string_ref("<input>"));
             return to_str(parser.parse_const_def());
@@ -85,7 +83,6 @@ TEST_CASE("parsev2") {
     }
     SECTION("program_parts") {
         auto parse = [&](char const *str) -> std::string {
-            log.reset();
             messages.clear();
             parser.init(str, store->string_ref("<input>"));
             return to_str(parser.parse_program_parts());
@@ -119,7 +116,6 @@ TEST_CASE("parsev2") {
     }
     SECTION("term") {
         auto parse = [&](char const *str) -> std::string {
-            log.reset();
             messages.clear();
             parser.init(str, store->string_ref("<input>"));
             return to_str(parser.parse_term());
@@ -206,7 +202,6 @@ TEST_CASE("parsev2") {
     }
     SECTION("theory_term") {
         auto parse = [&](char const *str) -> std::string {
-            log.reset();
             messages.clear();
             parser.init(str, store->string_ref("<input>"));
             return to_str(parser.parse_theory_term());
@@ -237,7 +232,6 @@ TEST_CASE("parsev2") {
     }
     SECTION("literal") {
         auto parse = [&](char const *str) -> std::string {
-            log.reset();
             messages.clear();
             parser.init(str, store->string_ref("<input>"));
             return to_str(parser.parse_literal());
@@ -264,7 +258,6 @@ TEST_CASE("parsev2") {
     }
     SECTION("body_literal") {
         auto parse = [&](char const *str) -> std::string {
-            log.reset();
             messages.clear();
             parser.init(str, store->string_ref("<input>"));
             return to_str(parser.parse_body_literal());
@@ -318,7 +311,6 @@ TEST_CASE("parsev2") {
 
     SECTION("head_literal") {
         auto parse = [&](char const *str) -> std::string {
-            log.reset();
             messages.clear();
             parser.init(str, store->string_ref("<input>"));
             return to_str(parser.parse_head_literal());
@@ -373,7 +365,6 @@ TEST_CASE("parsev2") {
 
     SECTION("parse_theory") {
         auto parse = [&](char const *str) -> std::string {
-            log.reset();
             messages.clear();
             parser.init(str, store->string_ref("<input>"));
             auto a = to_str(parser.parse_body_literal());
@@ -419,7 +410,6 @@ TEST_CASE("parsev2") {
     }
     SECTION("statement") {
         auto parse = [&](char const *str) -> std::string {
-            log.reset();
             messages.clear();
             parser.init(str, store->string_ref("<input>"));
             return to_str(parser.parse_statement());
@@ -569,8 +559,9 @@ TEST_CASE("parsev2") {
         REQUIRE(parse("#theory t { &p/0: a, any; a { }; &q/0: a, any }.") ==
                 "#theory t {\n  a { };\n  &p/0: a, any;\n  &q/0: a, any\n}.");
         // the keyword not can be a theory operator
-        REQUIRE(parse("#theory t { a { not : 0, unary; not : 1, binary, left }; &p/0: a, {not}, a, any }.") ==
-                "#theory t {\n  a {\n    not : 0, unary;\n    not : 1, binary, left\n  };\n  &p/0: a, {not}, a, any\n}.");
+        REQUIRE(
+            parse("#theory t { a { not : 0, unary; not : 1, binary, left }; &p/0: a, {not}, a, any }.") ==
+            "#theory t {\n  a {\n    not : 0, unary;\n    not : 1, binary, left\n  };\n  &p/0: a, {not}, a, any\n}.");
         REQUIRE(parse("&p { not 1; 1 not 2 } not 3.") == "&p { not 1; 1 not 2 } not 3.");
 
         // extra
@@ -694,7 +685,6 @@ TEST_CASE("parsev2") {
         // after an error, parsing continues with the next statement; errors in
         // tuples after the dot of a statement end at the closing bracket
         auto scan = [&](char const *str) {
-            log.reset();
             messages.clear();
             parser.init(str, store->string_ref("<input>"));
             auto stms = std::vector<std::string>{};
@@ -736,7 +726,6 @@ TEST_CASE("parsev2") {
 
     SECTION("lexer_errors") {
         auto parse = [&](char const *str) -> std::string {
-            log.reset();
             messages.clear();
             parser.init(str, store->string_ref("<input>"));
             parser.parse_term();
@@ -750,7 +739,6 @@ TEST_CASE("parsev2") {
         REQUIRE(parse(R"(f"a\q{X}")") == "<input>:1:3-4: error: invalid format string");
         REQUIRE(parse(R"(f"{X:q}")") == "<input>:1:5-6: error: invalid format specification");
         {
-            log.reset();
             messages.clear();
             parser.init(std::string_view{"f(\0)", 4}, store->string_ref("<input>"));
             parser.parse_term();
@@ -761,7 +749,6 @@ TEST_CASE("parsev2") {
 
     SECTION("statement_errors") {
         auto parse = [&](char const *str) -> std::string {
-            log.reset();
             messages.clear();
             parser.init(str, store->string_ref("<input>"));
             parser.parse_statement();
@@ -835,7 +822,6 @@ TEST_CASE("parsev2") {
 
     SECTION("unicode_escapes") {
         auto parse = [&](char const *str) -> std::string {
-            log.reset();
             messages.clear();
             parser.init(str, store->string_ref("<input>"));
             return to_str(parser.parse_term());

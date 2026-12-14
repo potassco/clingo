@@ -83,34 +83,21 @@ TEST_CASE("c-api-core") {
         REQUIRE(major == CLINGO_VERSION_MAJOR);
     }
     SECTION("lib") {
-        auto freed = 0;
-        auto logger = clingo_logger_t{Logger::log, Logger::free};
         clingo_lib_t *lib = nullptr;
-        // the logger data is freed also if creating the library fails
-        REQUIRE(
-            failed_invalid(clingo_lib_new(0, clingo_log_level_info, &logger, &freed, 0, nullptr), "clingo_lib_new"));
-        REQUIRE(freed == 1);
-        REQUIRE(failed_invalid(clingo_lib_new(0, 42, &logger, &freed, 0, &lib), "clingo_lib_new"));
-        REQUIRE(freed == 2);
-        REQUIRE(failed_invalid(clingo_lib_new(8, clingo_log_level_info, &logger, &freed, 0, &lib), "clingo_lib_new"));
-        REQUIRE(freed == 3);
-        auto no_log = clingo_logger_t{nullptr, Logger::free};
-        REQUIRE(failed_invalid(clingo_lib_new(0, clingo_log_level_info, &no_log, &freed, 0, &lib), "clingo_lib_new"));
-        REQUIRE(freed == 4);
-        REQUIRE(clingo_lib_new(0, clingo_log_level_info, &logger, &freed, 0, &lib));
-        REQUIRE(freed == 4);
+        REQUIRE(failed_invalid(clingo_lib_new(0, nullptr), "clingo_lib_new"));
+        REQUIRE(failed_invalid(clingo_lib_new(8, &lib), "clingo_lib_new"));
+        REQUIRE(clingo_lib_new(0, &lib));
         REQUIRE(failed_invalid(clingo_lib_set_owner(lib, nullptr, nullptr), "clingo_lib_set_owner"));
         REQUIRE(failed_invalid(clingo_lib_add_finalizer(lib, nullptr, nullptr), "clingo_lib_add_finalizer"));
         clingo_lib_release(lib);
-        REQUIRE(freed == 5);
         clingo_lib_release(nullptr);
         clingo_lib_acquire(nullptr);
     }
     SECTION("serial") {
         clingo_lib_t *lib_a = nullptr;
         clingo_lib_t *lib_b = nullptr;
-        REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib_a));
-        REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib_b));
+        REQUIRE(clingo_lib_new(0, &lib_a));
+        REQUIRE(clingo_lib_new(0, &lib_b));
         auto serial_a = clingo_lib_get_serial(lib_a);
         auto serial_b = clingo_lib_get_serial(lib_b);
         REQUIRE(serial_a != 0);
@@ -133,7 +120,7 @@ TEST_CASE("c-api-core") {
     }
     SECTION("location") {
         clingo_lib_t *lib = nullptr;
-        REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib));
+        REQUIRE(clingo_lib_new(0, &lib));
         clingo_position_t const *pos = nullptr;
         REQUIRE(failed_invalid(clingo_position_new(lib, nullptr, 1, 1, 1, &pos), "clingo_position_new"));
         REQUIRE(failed_invalid(clingo_position_new(nullptr, "a", 1, 1, 1, &pos), "clingo_position_new"));
@@ -156,14 +143,14 @@ TEST_CASE("c-api-core") {
 
 TEST_CASE("c-api-symbol") {
     clingo_lib_t *lib = nullptr;
-    REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib));
+    REQUIRE(clingo_lib_new(0, &lib));
     auto sym = clingo_symbol_t{0};
     REQUIRE(failed_invalid(clingo_symbol_create_string(lib, nullptr, 1, &sym), "clingo_symbol_create_string"));
     REQUIRE(failed_invalid(clingo_symbol_create_tuple(lib, nullptr, 1, &sym), "clingo_symbol_create_tuple"));
     REQUIRE(failed_invalid(clingo_symbol_create_function(lib, "f", 1, nullptr, 2, true, &sym),
                            "clingo_symbol_create_function"));
-    REQUIRE(failed_invalid(clingo_parse_term(nullptr, "f", 1, &sym), "clingo_parse_term"));
-    REQUIRE(clingo_parse_term(lib, "f(1,2)", 6, &sym));
+    REQUIRE(failed_invalid(clingo_parse_term(nullptr, "f", 1, nullptr, nullptr, &sym), "clingo_parse_term"));
+    REQUIRE(clingo_parse_term(lib, "f(1,2)", 6, nullptr, nullptr, &sym));
     auto size = size_t{0};
     REQUIRE(clingo_symbol_arguments(sym, nullptr, &size));
     REQUIRE(size == 2);
@@ -182,18 +169,49 @@ TEST_CASE("c-api-symbol") {
 
 TEST_CASE("c-api-ast") {
     clingo_lib_t *lib = nullptr;
-    REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib));
+    REQUIRE(clingo_lib_new(0, &lib));
     clingo_ast_t *ast = nullptr;
-    REQUIRE(failed_invalid(clingo_ast_parse_expression(nullptr, clingo_ast_parse_type_term, "a", 1, &ast),
+    REQUIRE(
+        failed_invalid(clingo_ast_parse_expression(nullptr, clingo_ast_parse_type_term, "a", 1, nullptr, nullptr, &ast),
+                       "clingo_ast_parse_expression"));
+    REQUIRE(failed_invalid(clingo_ast_parse_expression(lib, 42, "a", 1, nullptr, nullptr, &ast),
                            "clingo_ast_parse_expression"));
-    REQUIRE(failed_invalid(clingo_ast_parse_expression(lib, 42, "a", 1, &ast), "clingo_ast_parse_expression"));
-    REQUIRE(clingo_ast_parse_expression(lib, clingo_ast_parse_type_statement, "a.", 2, &ast));
+    REQUIRE(clingo_ast_parse_expression(lib, clingo_ast_parse_type_statement, "a.", 2, nullptr, nullptr, &ast));
     clingo_ast_t *cpy = ast;
     REQUIRE(clingo_ast_copy(nullptr, &cpy));
     REQUIRE(cpy == nullptr);
     clingo_ast_rewrite_context_t *ctx = nullptr;
-    REQUIRE(failed_invalid(clingo_ast_rewrite_context_create(nullptr, &ctx), "clingo_ast_rewrite_context_create"));
-    REQUIRE(clingo_ast_rewrite_context_create(lib, &ctx));
+    REQUIRE(failed_invalid(clingo_ast_rewrite_context_create(nullptr, nullptr, nullptr, &ctx),
+                           "clingo_ast_rewrite_context_create"));
+    {
+        // the logger data is owned by the context and the program, also on failure
+        auto freed = 0;
+        auto logger = clingo_logger_t{Logger::log, nullptr, Logger::free};
+        auto no_log = clingo_logger_t{nullptr, nullptr, Logger::free};
+        REQUIRE(failed_invalid(clingo_ast_rewrite_context_create(nullptr, &logger, &freed, &ctx),
+                               "clingo_ast_rewrite_context_create"));
+        REQUIRE(freed == 1);
+        REQUIRE(failed_invalid(clingo_ast_rewrite_context_create(lib, &no_log, &freed, &ctx),
+                               "clingo_ast_rewrite_context_create"));
+        REQUIRE(freed == 2);
+        REQUIRE(clingo_ast_rewrite_context_create(lib, &logger, &freed, &ctx));
+        clingo_ast_rewrite_context_free(ctx);
+        REQUIRE(freed == 3);
+        clingo_program_t *prg = nullptr;
+        REQUIRE(failed_invalid(clingo_program_new(nullptr, &logger, &freed, &prg), "clingo_program_new"));
+        REQUIRE(freed == 4);
+        REQUIRE(failed_invalid(clingo_program_new(lib, &no_log, &freed, &prg), "clingo_program_new"));
+        REQUIRE(freed == 5);
+        REQUIRE(clingo_program_new(lib, &logger, &freed, &prg));
+        clingo_program_free(prg);
+        REQUIRE(freed == 6);
+        // parse functions borrow the logger data
+        clingo_symbol_t sym = 0;
+        REQUIRE(clingo_parse_term(lib, "f", 1, &logger, &freed, &sym));
+        REQUIRE(failed_invalid(clingo_parse_term(lib, "f", 1, &no_log, &freed, &sym), "clingo_parse_term"));
+        REQUIRE(freed == 6);
+    }
+    REQUIRE(clingo_ast_rewrite_context_create(lib, nullptr, nullptr, &ctx));
     REQUIRE(
         failed_invalid(clingo_ast_rewrite_context_add_param(nullptr, "a", 1), "clingo_ast_rewrite_context_add_param"));
     REQUIRE(
@@ -205,8 +223,8 @@ TEST_CASE("c-api-ast") {
     REQUIRE(clingo_ast_rewrite(ctx, ast, &res, &size));
     clingo_ast_array_free(res, size);
     clingo_program_t *prg = nullptr;
-    REQUIRE(failed_invalid(clingo_program_new(nullptr, &prg), "clingo_program_new"));
-    REQUIRE(clingo_program_new(lib, &prg));
+    REQUIRE(failed_invalid(clingo_program_new(nullptr, nullptr, nullptr, &prg), "clingo_program_new"));
+    REQUIRE(clingo_program_new(lib, nullptr, nullptr, &prg));
     REQUIRE(failed_invalid(clingo_program_add(prg, nullptr), "clingo_program_add"));
     REQUIRE(clingo_program_add(prg, ast));
     clingo_program_free(prg);
@@ -221,12 +239,26 @@ TEST_CASE("c-api-ast") {
 
 TEST_CASE("c-api-control") {
     clingo_lib_t *lib = nullptr;
-    REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib));
+    REQUIRE(clingo_lib_new(0, &lib));
     clingo_control_t *ctl = nullptr;
-    REQUIRE(failed_invalid(clingo_control_new(lib, nullptr, 1, &ctl), "clingo_control_new"));
+    REQUIRE(failed_invalid(clingo_control_new(lib, nullptr, 1, nullptr, nullptr, &ctl), "clingo_control_new"));
     auto bad_arg = clingo_string_t{nullptr, 1};
-    REQUIRE(failed_invalid(clingo_control_new(lib, &bad_arg, 1, &ctl), "clingo_control_new"));
-    REQUIRE(clingo_control_new(lib, nullptr, 0, &ctl));
+    REQUIRE(failed_invalid(clingo_control_new(lib, &bad_arg, 1, nullptr, nullptr, &ctl), "clingo_control_new"));
+    {
+        // the logger data is owned by the control object, also on failure
+        auto freed = 0;
+        auto logger = clingo_logger_t{Logger::log, nullptr, Logger::free};
+        auto no_log = clingo_logger_t{nullptr, nullptr, Logger::free};
+        REQUIRE(failed_invalid(clingo_control_new(lib, nullptr, 1, &logger, &freed, &ctl), "clingo_control_new"));
+        REQUIRE(freed == 1);
+        REQUIRE(failed_invalid(clingo_control_new(lib, nullptr, 0, &no_log, &freed, &ctl), "clingo_control_new"));
+        REQUIRE(freed == 2);
+        REQUIRE(clingo_control_new(lib, nullptr, 0, &logger, &freed, &ctl));
+        REQUIRE(freed == 2);
+        clingo_control_release(ctl);
+        REQUIRE(freed == 3);
+    }
+    REQUIRE(clingo_control_new(lib, nullptr, 0, nullptr, nullptr, &ctl));
     REQUIRE(failed_invalid(clingo_control_parse_string(ctl, nullptr, 1), "clingo_control_parse_string"));
     REQUIRE(failed_invalid(clingo_control_parse_files(ctl, &bad_arg, 1), "clingo_control_parse_files"));
     REQUIRE(clingo_control_parse_string(ctl, "#const x=1.", 11));
@@ -259,9 +291,9 @@ TEST_CASE("c-api-control") {
 
 TEST_CASE("c-api-ground") {
     clingo_lib_t *lib = nullptr;
-    REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib));
+    REQUIRE(clingo_lib_new(0, &lib));
     clingo_control_t *ctl = nullptr;
-    REQUIRE(clingo_control_new(lib, nullptr, 0, &ctl));
+    REQUIRE(clingo_control_new(lib, nullptr, 0, nullptr, nullptr, &ctl));
     auto freed = 0;
     auto handler = clingo_ground_event_handler_t{nullptr, nullptr, nullptr, Logger::free};
     auto res = clingo_ground_result_t{};
@@ -289,9 +321,9 @@ TEST_CASE("c-api-ground") {
 
 TEST_CASE("c-api-solve") {
     clingo_lib_t *lib = nullptr;
-    REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib));
+    REQUIRE(clingo_lib_new(0, &lib));
     clingo_control_t *ctl = nullptr;
-    REQUIRE(clingo_control_new(lib, nullptr, 0, &ctl));
+    REQUIRE(clingo_control_new(lib, nullptr, 0, nullptr, nullptr, &ctl));
     auto ground_res = clingo_ground_result_t{};
     REQUIRE(clingo_control_ground(ctl, nullptr, 0, nullptr, nullptr, &ground_res));
     auto freed = 0;
@@ -321,9 +353,9 @@ TEST_CASE("c-api-solve") {
 
 TEST_CASE("c-api-model") {
     clingo_lib_t *lib = nullptr;
-    REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib));
+    REQUIRE(clingo_lib_new(0, &lib));
     clingo_control_t *ctl = nullptr;
-    REQUIRE(clingo_control_new(lib, nullptr, 0, &ctl));
+    REQUIRE(clingo_control_new(lib, nullptr, 0, nullptr, nullptr, &ctl));
     REQUIRE(clingo_control_parse_string(ctl, "a.", 2));
     auto ground_res = clingo_ground_result_t{};
     REQUIRE(clingo_control_ground(ctl, nullptr, 0, nullptr, nullptr, &ground_res));
@@ -349,9 +381,9 @@ TEST_CASE("c-api-model") {
 
 TEST_CASE("c-api-backend") {
     clingo_lib_t *lib = nullptr;
-    REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib));
+    REQUIRE(clingo_lib_new(0, &lib));
     clingo_control_t *ctl = nullptr;
-    REQUIRE(clingo_control_new(lib, nullptr, 0, &ctl));
+    REQUIRE(clingo_control_new(lib, nullptr, 0, nullptr, nullptr, &ctl));
     clingo_backend_t *bck = nullptr;
     REQUIRE(failed_invalid(clingo_control_backend(nullptr, &bck), "clingo_control_backend"));
     REQUIRE(clingo_control_backend(ctl, &bck));
@@ -384,9 +416,9 @@ TEST_CASE("c-api-backend") {
 
 TEST_CASE("c-api-base") {
     clingo_lib_t *lib = nullptr;
-    REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib));
+    REQUIRE(clingo_lib_new(0, &lib));
     clingo_control_t *ctl = nullptr;
-    REQUIRE(clingo_control_new(lib, nullptr, 0, &ctl));
+    REQUIRE(clingo_control_new(lib, nullptr, 0, nullptr, nullptr, &ctl));
     REQUIRE(clingo_control_parse_string(ctl, "p(1). #show q(X) : p(X).", 24));
     auto part = clingo_part_t{"base", 4, nullptr, 0};
     auto ground_res = clingo_ground_result_t{};
@@ -414,9 +446,9 @@ TEST_CASE("c-api-base") {
 
 TEST_CASE("c-api-config") {
     clingo_lib_t *lib = nullptr;
-    REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib));
+    REQUIRE(clingo_lib_new(0, &lib));
     clingo_control_t *ctl = nullptr;
-    REQUIRE(clingo_control_new(lib, nullptr, 0, &ctl));
+    REQUIRE(clingo_control_new(lib, nullptr, 0, nullptr, nullptr, &ctl));
     clingo_config_t *cfg = nullptr;
     REQUIRE(clingo_control_config(ctl, &cfg));
     auto root = clingo_id_t{0};
@@ -438,9 +470,9 @@ TEST_CASE("c-api-config") {
 
 TEST_CASE("c-api-stats") {
     clingo_lib_t *lib = nullptr;
-    REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib));
+    REQUIRE(clingo_lib_new(0, &lib));
     clingo_control_t *ctl = nullptr;
-    REQUIRE(clingo_control_new(lib, nullptr, 0, &ctl));
+    REQUIRE(clingo_control_new(lib, nullptr, 0, nullptr, nullptr, &ctl));
     clingo_stats_t const *stats = nullptr;
     REQUIRE(clingo_control_stats(ctl, &stats));
     auto root = uint64_t{0};
@@ -456,9 +488,9 @@ TEST_CASE("c-api-stats") {
 
 TEST_CASE("c-api-extend") {
     clingo_lib_t *lib = nullptr;
-    REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib));
+    REQUIRE(clingo_lib_new(0, &lib));
     clingo_control_t *ctl = nullptr;
-    REQUIRE(clingo_control_new(lib, nullptr, 0, &ctl));
+    REQUIRE(clingo_control_new(lib, nullptr, 0, nullptr, nullptr, &ctl));
     auto freed = 0;
     SECTION("propagator") {
         auto prop = clingo_propagator_t{};
@@ -493,9 +525,9 @@ TEST_CASE("c-api-lifetime") {
         // the control holds the last reference to the library and releases it
         // after symbols referenced by the control have been released
         clingo_lib_t *lib = nullptr;
-        REQUIRE(clingo_lib_new(clingo_lib_flags_fast_release, clingo_log_level_info, nullptr, nullptr, 0, &lib));
+        REQUIRE(clingo_lib_new(clingo_lib_flags_fast_release, &lib));
         clingo_control_t *ctl = nullptr;
-        REQUIRE(clingo_control_new(lib, nullptr, 0, &ctl));
+        REQUIRE(clingo_control_new(lib, nullptr, 0, nullptr, nullptr, &ctl));
         clingo_lib_release(lib);
         auto prg = std::string_view{R"({ p("a long string") }. #show r("another long string") : p(_). #show p/1.)"};
         REQUIRE(clingo_control_parse_string(ctl, prg.data(), prg.size()));
@@ -522,8 +554,8 @@ TEST_CASE("c-api-import") {
     };
     clingo_lib_t *lib_a = nullptr;
     clingo_lib_t *lib_b = nullptr;
-    REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib_a));
-    REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib_b));
+    REQUIRE(clingo_lib_new(0, &lib_a));
+    REQUIRE(clingo_lib_new(0, &lib_b));
 
     SECTION("symbol") {
         auto make = [](clingo_lib_t *lib) {
@@ -589,11 +621,11 @@ TEST_CASE("c-api-import") {
             return clingo_ast_copy(ast, &dat.asts.back());
         };
         auto imported = Data{lib_b, {}};
-        REQUIRE(clingo_ast_parse_string(lib_a, prg, std::strlen(prg), nullptr, import, &imported));
+        REQUIRE(clingo_ast_parse_string(lib_a, prg, std::strlen(prg), nullptr, nullptr, nullptr, import, &imported));
         clingo_lib_release(lib_a);
         // the imported ASTs are equal to the ASTs parsed with the target library
         auto parsed = Data{lib_b, {}};
-        REQUIRE(clingo_ast_parse_string(lib_b, prg, std::strlen(prg), nullptr, copy, &parsed));
+        REQUIRE(clingo_ast_parse_string(lib_b, prg, std::strlen(prg), nullptr, nullptr, nullptr, copy, &parsed));
         REQUIRE(imported.asts.size() == parsed.asts.size());
         for (size_t i = 0; i < parsed.asts.size(); ++i) {
             REQUIRE(clingo_ast_equal(imported.asts[i], parsed.asts[i]));
@@ -630,7 +662,7 @@ TEST_CASE("c-api-file-names") {
         return std::string{str.data, str.size};
     };
     clingo_lib_t *lib = nullptr;
-    REQUIRE(clingo_lib_new(0, clingo_log_level_info, nullptr, nullptr, 0, &lib));
+    REQUIRE(clingo_lib_new(0, &lib));
     clingo_position_t const *begin = nullptr;
     clingo_position_t const *end = nullptr;
     REQUIRE(clingo_position_new(lib, "a.lp", 4, 1, 2, &begin));

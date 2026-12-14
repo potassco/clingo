@@ -29,7 +29,7 @@ import enum
 import typing
 from collections.abc import Sequence
 
-from clingo.core import Library
+from clingo.core import Library, Logger
 
 __all__: list[str] = [
     "Function",
@@ -121,7 +121,7 @@ def import_symbol(lib: Library, symbol: Symbol, /) -> Symbol:
         The imported symbol.
     """
 
-def parse_term(lib: Library, string: str, /) -> Symbol:
+def parse_term(lib: Library, string: str, /, logger: Logger | None = None) -> Symbol:
     """
     Parse the given string using clingo's term parser for ground terms.
 
@@ -130,6 +130,8 @@ def parse_term(lib: Library, string: str, /) -> Symbol:
     Args:
         lib: A library object to store parsed symbols in.
         string: The string to be parsed.
+        logger: A logger to report messages. If omitted, messages are printed
+            to stderr.
 
     Returns:
         The parsed symbol.

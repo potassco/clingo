@@ -17,10 +17,11 @@
 
 using namespace CppClingo::CAPI;
 
-clingo_control::clingo_control(clingo_lib_t *lib, std::unique_ptr<CppClingo::Control::Solver> slv,
-                               std::unique_ptr<Clasp::ClaspConfig> cfg, std::unique_ptr<Clasp::ClaspFacade> clasp)
-    : lib{lib}, slv{slv.release()}, cfg{cfg.release()}, clasp{clasp.release()}, own{true} {
-    assert(lib != nullptr);
+clingo_control::clingo_control(clingo_lib_t *lib, std::unique_ptr<CppClingo::Logger> log,
+                               std::unique_ptr<CppClingo::Control::Solver> slv, std::unique_ptr<Clasp::ClaspConfig> cfg,
+                               std::unique_ptr<Clasp::ClaspFacade> clasp)
+    : lib{lib}, log{std::move(log)}, slv{slv.release()}, cfg{cfg.release()}, clasp{clasp.release()}, own{true} {
+    assert(lib != nullptr && this->log != nullptr);
     clingo_lib_acquire(lib);
     // NOTE: we set the user data of the solver to this to allow for
     // obtaining this control object when mapping callbacks where the
@@ -42,6 +43,8 @@ clingo_control::~clingo_control() {
     // NOTE: the symbol table references symbols, which have to be released
     // before the library.
     sym_tab = {};
+    // NOTE: the user data of the logger might belong to the library
+    log.reset();
     clingo_lib_release(lib);
 }
 
@@ -62,12 +65,16 @@ auto cpp_cast(clingo_const_map_t const *map) {
 } // namespace CppClingo::CAPI
 
 extern "C" auto clingo_control_new(clingo_lib_t *lib, clingo_string_t const *arguments, size_t size,
-                                   clingo_control_t **control) -> bool {
+                                   clingo_logger_t const *logger, void *logger_data, clingo_control_t **control)
+    -> bool {
+    // NOTE: the logger data is owned also if the function fails
+    auto own = CppClingo::CAPI::LoggerHandler{logger, logger_data};
     CLINGO_TRY {
         using namespace Potassco::ProgramOptions;
         require(not_null(lib, control) && valid_strings(arguments, size));
 
-        auto opts = CppClingo::CAPI::ClingoOptions{lib->log, *lib->store};
+        auto log = CppClingo::CAPI::make_logger(std::move(own));
+        auto opts = CppClingo::CAPI::ClingoOptions{*log, *lib->store};
         auto slv_cfg = std::make_unique<Clasp::Cli::ClaspCliConfig>();
         auto clasp = std::make_unique<Clasp::ClaspFacade>();
 
@@ -108,11 +115,11 @@ extern "C" auto clingo_control_new(clingo_lib_t *lib, clingo_string_t const *arg
         slv_cfg->finalize(pc.parsed(), Clasp::ProblemType::asp, true);
 
         // setup control
-        auto slv = std::make_unique<CppClingo::Control::Solver>(*clasp, *slv_cfg, lib->log, *lib->store, lib->scripts,
+        auto slv = std::make_unique<CppClingo::Control::Solver>(*clasp, *slv_cfg, *log, *lib->store, lib->scripts,
                                                                 opts.solver_options(),
                                                                 !opts.solver_options().single_shot, nullptr);
         opts.apply(*slv);
-        *control = new clingo_control{lib, std::move(slv), std::move(slv_cfg), std::move(clasp)};
+        *control = new clingo_control{lib, std::move(log), std::move(slv), std::move(slv_cfg), std::move(clasp)};
     }
     CLINGO_CATCH;
 }

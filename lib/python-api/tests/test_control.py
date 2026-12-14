@@ -13,7 +13,7 @@ from clingo.control import Control
 from clingo.core import Library
 from clingo.ground import GroundResult
 from clingo.symbol import Function, Number
-from util import MCB, needs_processes, needs_threads
+from util import MCB, FunctionLogger, needs_processes, needs_threads
 
 
 class Context:
@@ -259,8 +259,10 @@ class TestControl:
         """
 
         msgs = []
-        lib = Library(logger=lambda code, msg: msgs.append(msg))
-        ctl = Control(lib, ["--convert=text"])
+        lib = Library()
+        ctl = Control(
+            lib, ["--convert=text"], FunctionLogger(lambda code, msg: msgs.append(msg))
+        )
 
         ctl.parse_string("p(@fun(1)). q(@hun(2)). #show.")
         ctl.ground([("base", [])], context=Context(lib))
@@ -277,8 +279,8 @@ class TestControl:
         Test that include errors are reported at the include directive.
         """
         msgs = []
-        lib = Library(logger=lambda code, msg: msgs.append(msg))
-        ctl = Control(lib)
+        lib = Library()
+        ctl = Control(lib, logger=FunctionLogger(lambda code, msg: msgs.append(msg)))
         (tmp_path / "dir").mkdir()
         missing = tmp_path / "missing.lp"
         with pytest.raises(RuntimeError):

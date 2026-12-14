@@ -3,8 +3,10 @@ Utilities for testing.
 """
 
 import sys
+from collections.abc import Callable
 
 import pytest
+from clingo.core import Logger, MessageType
 from clingo.solve import Model
 from clingo.symbol import Symbol
 
@@ -13,6 +15,19 @@ WASM = sys.platform in ("emscripten", "wasi")
 
 needs_threads = pytest.mark.skipif(WASM, reason="threads are not supported")
 needs_processes = pytest.mark.skipif(WASM, reason="processes are not supported")
+
+
+class FunctionLogger(Logger):
+    """
+    Logger forwarding messages to a function.
+    """
+
+    def __init__(self, fun: Callable[[MessageType, str], object]) -> None:
+        super().__init__()
+        self._fun = fun
+
+    def log(self, message_type: MessageType, message: str) -> None:
+        self._fun(message_type, message)
 
 
 class MCB:

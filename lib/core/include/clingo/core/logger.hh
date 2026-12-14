@@ -1,11 +1,11 @@
 #pragma once
 
+#include <atomic>
 #include <bitset>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <limits>
-#include <mutex>
 #include <sstream>
 #include <stdexcept>
 #ifndef _WIN32
@@ -67,73 +67,71 @@ class ground_error : public std::runtime_error {
     ground_error() : std::runtime_error{"grounding failed"} {}
 };
 
-//! Simple logger to report message to stderr or via a callback.
+//! Logger to report messages to stderr or via callbacks.
 //!
-//! The member functions of the logger can be called concurrently. The lock
-//! only protects the state of the logger; the printer is called without it and
-//! has to take care of concurrent calls itself. Moving a logger is not
-//! thread-safe.
+//! Without callbacks, messages are printed to stderr. At most the given limit
+//! of info messages and warnings is printed; trace and debug messages and
+//! errors do not count.
+//!
+//! With callbacks, the checker decides which messages are reported. Without a
+//! checker, all messages are reported.
+//!
+//! In both cases, the log level and disabled message codes are applied first,
+//! and errors are always reported.
+//!
+//! Checking and printing messages can happen concurrently. The callbacks have
+//! to take care of concurrent calls themselves. Configuring the logger must
+//! not happen concurrently with reporting messages.
 class Logger {
   public:
     //! Callback to report messages.
     using Printer = std::function<void(MessageCode, std::string_view)>;
+    //! Callback to decide whether a message is reported.
+    using Checker = std::function<bool(MessageCode)>;
     //! Construct a logger reporting messages to stderr.
-    explicit Logger(size_t limit = default_message_limit) : Logger{nullptr, limit} {}
-    //! Construct a logger reporting messages via the given callback.
-    explicit Logger(Printer p, size_t limit = default_message_limit)
-        : p_(std::move(p)), limit_{limit}, cur_limit_(limit), color_{p_ == nullptr && isatty(fileno(stderr)) == 1} {}
-    //! Move constructor.
-    Logger(Logger &&other) noexcept
-        : p_{std::move(other.p_)}, level_{other.level_}, limit_{other.limit_}, cur_limit_{other.cur_limit_},
-          disabled_{other.disabled_}, color_{other.color_} {}
+    explicit Logger(size_t limit = default_message_limit) : remaining_{limit}, color_{isatty(fileno(stderr)) == 1} {}
+    //! Construct a logger reporting messages via the given callbacks.
+    //!
+    //! @param p the printer, which must not be empty
+    //! @param c the optional checker
+    explicit Logger(Printer p, Checker c = nullptr) : p_{std::move(p)}, c_{std::move(c)} {}
     Logger(Logger const &other) = delete;
-    //! Move assignment.
-    auto operator=(Logger &&other) noexcept -> Logger & {
-        p_ = std::move(other.p_);
-        level_ = other.level_;
-        limit_ = other.limit_;
-        cur_limit_ = other.cur_limit_;
-        disabled_ = other.disabled_;
-        color_ = other.color_;
-        return *this;
-    }
+    Logger(Logger &&other) = delete;
     auto operator=(Logger const &other) -> Logger & = delete;
+    auto operator=(Logger &&other) -> Logger & = delete;
     ~Logger() = default;
 
     //! Check if a message with the given code should be reported.
+    //!
+    //! If this function returns true, the message has to be printed.
     [[nodiscard]] auto check(MessageCode code) -> bool;
     //! Enable or disable a message code.
     //!
     //! Note that errors cannot be disabled and are always reported.
-    void enable(MessageCode code, bool enable);
-    //! Check if the given message code is enabled.
+    void enable(MessageCode code, bool enable) { disabled_[static_cast<int>(code)] = !enable; }
+    //! Check if messages with the given code might be reported.
+    //!
+    //! Unlike check(), this function only takes the log level and disabled
+    //! message codes into account.
     [[nodiscard]] auto enabled(MessageCode code) const -> bool;
     //! Unconditionally output a message with a given code.
     void print(MessageCode code, std::string_view msg);
     //! Set the log level.
-    void set_level(LogLevel level);
+    void set_level(LogLevel level) { level_ = level; }
     //! Get a string representation of the message category.
     [[nodiscard]] auto message_prefix(MessageCode code) const -> std::string_view;
-    //! Reset the logger to the constructed state.
-    //!
-    //! This keeps all settings but resets the error flag and message limit.
-    void reset();
     //! Explicitly enable or disable coloring.
     //!
     //! Messages reported via a callback are never colored.
-    void enable_color(bool color) {
-        auto guard = std::scoped_lock{mut_};
-        color_ = color && p_ == nullptr;
-    };
+    void enable_color(bool color) { color_ = color && p_ == nullptr; }
 
   private:
     Printer p_;
+    Checker c_;
+    std::atomic<size_t> remaining_ = 0;
     LogLevel level_ = LogLevel::info;
-    size_t limit_;
-    size_t cur_limit_;
     std::bitset<static_cast<int>(MessageCode::error) + 1> disabled_;
-    bool color_;
-    mutable std::mutex mut_;
+    bool color_ = false;
 };
 
 //! Helper class to ease logging.
@@ -160,54 +158,51 @@ class Report {
 };
 
 inline auto Logger::check(MessageCode code) -> bool {
-    auto guard = std::scoped_lock{mut_};
     // report errors unconditionally
     if (code >= MessageCode::error) {
         return true;
     }
-    // ignore the message
-    if (static_cast<uint8_t>(code) < static_cast<uint8_t>(level_) || disabled_[static_cast<int>(code)]) {
+    if (!enabled(code)) {
+        return false;
+    }
+    if (p_ != nullptr) {
+        if (c_ == nullptr) {
+            return true;
+        }
+        try {
+            return c_(code);
+        } catch (std::exception const &e) {
+            fprintf(stderr, "checking message failed: %s\n", e.what());
+            fflush(stderr);
+        } catch (...) {
+            fprintf(stderr, "checking message failed\n");
+            fflush(stderr);
+        }
         return false;
     }
     // report trace and debug messages without reducing the limit
     if (code < MessageCode::info) {
         return true;
     }
-    // report the message
-    if (cur_limit_ > 0) {
-        if (cur_limit_ != std::numeric_limits<size_t>::max()) {
-            --cur_limit_;
+    auto cur = remaining_.load(std::memory_order_relaxed);
+    while (cur > 0) {
+        if (cur == std::numeric_limits<size_t>::max() ||
+            remaining_.compare_exchange_weak(cur, cur - 1, std::memory_order_relaxed)) {
+            return true;
         }
-        return true;
     }
     // ignore the message due to limit
     return false;
 }
 
 inline auto Logger::enabled(MessageCode code) const -> bool {
-    auto guard = std::scoped_lock{mut_};
     if (code >= MessageCode::error) {
         return true;
     }
-    if (code < static_cast<MessageCode>(level_) || disabled_[static_cast<int>(code)]) {
-        return false;
-    }
-    return code < MessageCode::info || cur_limit_ > 0;
-}
-
-inline void Logger::enable(MessageCode code, bool enabled) {
-    auto guard = std::scoped_lock{mut_};
-    disabled_[static_cast<int>(code)] = !enabled;
-}
-
-inline void Logger::set_level(LogLevel level) {
-    auto guard = std::scoped_lock{mut_};
-    level_ = level;
+    return code >= static_cast<MessageCode>(level_) && !disabled_[static_cast<int>(code)];
 }
 
 inline void Logger::print(MessageCode code, std::string_view msg) {
-    // NOTE: the printer is called without the lock because it might wait for
-    // locks of its own, like the GIL of Python
     if (p_ != nullptr) {
         try {
             p_(code, msg);
@@ -225,13 +220,7 @@ inline void Logger::print(MessageCode code, std::string_view msg) {
     }
 }
 
-inline void Logger::reset() {
-    auto guard = std::scoped_lock{mut_};
-    cur_limit_ = limit_;
-}
-
 inline auto Logger::message_prefix(MessageCode code) const -> std::string_view {
-    auto guard = std::scoped_lock{mut_};
     auto const *prefix = color_ ? "\033[31m"
                                   "error"
                                   "\033[0m"

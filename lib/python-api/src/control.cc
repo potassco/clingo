@@ -91,6 +91,8 @@ struct PyControlObject {
     PyObject *library;
     //! Objects that have to live as long as the clingo control object (e.g., propagators).
     PyObject *keep;
+    //! The logger data owned by the clingo control object (borrowed, nullptr if there is none).
+    PyObject *logger;
     //! Whether the object holds a reference to its clingo control object.
     bool owns;
 };
@@ -195,6 +197,7 @@ auto control_owner(ControlModuleState *state, clingo_control_t *ctl) -> PyObject
 void control_invalidate(PyObject *self) noexcept {
     auto *c = control_cast(self);
     auto *ctl = std::exchange(c->ctl, nullptr);
+    c->logger = nullptr;
     if (ctl == nullptr) {
         return;
     }
@@ -455,10 +458,11 @@ auto profile_leaf(size_t depth, clingo_profile_data_t *values, clingo_profile_ty
 // Control
 
 auto py_control_tp_new(PyTypeObject *type, PyObject *args, PyObject *kwargs) -> PyObject * {
-    static constexpr auto kwlist = std::array<char const *, 3>{"lib", "options", nullptr};
+    static constexpr auto kwlist = std::array<char const *, 4>{"lib", "options", "logger", nullptr};
     PyObject *lib_obj = nullptr;
     PyObject *options = nullptr;
-    if (PyArg_ParseTupleAndKeywords(args, kwargs, "O|O:Control", cast_kw(kwlist), &lib_obj, &options) == 0) {
+    PyObject *logger = Py_None;
+    if (PyArg_ParseTupleAndKeywords(args, kwargs, "O|OO:Control", cast_kw(kwlist), &lib_obj, &options, &logger) == 0) {
         return nullptr;
     }
     auto *state = get_state_from_type(type);
@@ -474,11 +478,23 @@ auto py_control_tp_new(PyTypeObject *type, PyObject *args, PyObject *kwargs) -> 
     if (lib == nullptr) {
         return nullptr;
     }
+    auto data = steal(py_logger_data(state->lib_type, logger));
+    if (data.get() == nullptr) {
+        return nullptr;
+    }
+    // NOTE: the clingo control object takes over the reference to the logger
+    // data (also on failure)
+    auto *logger_data = data.get() != Py_None ? data.release() : nullptr;
     clingo_control_t *ctl = nullptr;
-    if (!clingo_control_new(lib, opts.data(), opts.size(), &ctl)) {
+    if (!clingo_control_new(lib, opts.data(), opts.size(), logger_data != nullptr ? py_logger_c(true) : nullptr,
+                            logger_data, &ctl)) {
         return py_handle_error();
     }
-    return control_new(state, lib_obj, ctl, true);
+    auto obj = steal(control_new(state, lib_obj, ctl, true));
+    if (obj.get() != nullptr) {
+        control_cast(obj.get())->logger = logger_data;
+    }
+    return obj.release();
 }
 
 auto py_control_traverse(PyObject *self, visitproc visit, void *arg) -> int {
@@ -486,6 +502,10 @@ auto py_control_traverse(PyObject *self, visitproc visit, void *arg) -> int {
     Py_VISIT(Py_TYPE(self));
     Py_VISIT(c->library);
     Py_VISIT(c->keep);
+    if (c->owns && c->ctl != nullptr) {
+        // NOTE: the logger is reachable via the owned clingo control object
+        Py_VISIT(c->logger);
+    }
     return 0;
 }
 

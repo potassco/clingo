@@ -76,10 +76,7 @@ class ParseHelper {
 
     auto messages() -> std::span<std::pair<MessageCode, std::string>> { return messages_; }
 
-    void reset() {
-        log_.reset();
-        messages_.clear();
-    }
+    void reset() { messages_.clear(); }
 
     void check() {
         if (ctx_.has_error() || parser_.has_error()) {

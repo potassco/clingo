@@ -20,7 +20,7 @@ from typing_extensions import CapsuleType
 __all__: list[str] = [
     "Library",
     "Location",
-    "LogLevel",
+    "Logger",
     "MessageType",
     "Position",
     "version",
@@ -32,32 +32,6 @@ def version() -> tuple[int, int, int]:
 
     Returns:
         A tuple (major, minor, revision) representing the Clingo version.
-    """
-
-class LogLevel(IntEnum):
-    """
-    The available log levels.
-    """
-
-    Debug = 1
-    """
-    The debug level.
-    """
-    Error = 8
-    """
-    The error level (least verbose).
-    """
-    Info = 2
-    """
-    The info level.
-    """
-    Trace = 0
-    """
-    The trace level (most verbose).
-    """
-    Warn = 7
-    """
-    The warning level.
     """
 
 class MessageType(IntEnum):
@@ -102,11 +76,47 @@ class MessageType(IntEnum):
     A warning message.
     """
 
+class Logger:
+    """
+    Interface to report messages.
+
+    Subclasses must implement `log` and may implement `check`. Loggers can be
+    passed to control objects, rewrite contexts, programs, applications, and
+    the parse functions.
+
+    Messages of type `MessageType.Error` are always passed to `log` without
+    calling `check`. Exceptions raised by `log` or `check` are printed as
+    unraisable exceptions; a failing `check` drops the message.
+    """
+
+    def log(self, message_type: MessageType, message: str) -> None:
+        """
+        Report a message.
+
+        Args:
+            message_type: The type of the message.
+            message: The message.
+        """
+
+    def check(self, message_type: MessageType) -> bool:
+        """
+        Decide whether a message with the given type is reported.
+
+        The function is called before a message is formatted. If it returns
+        true, a call to `log` follows. The default implementation returns true.
+
+        Args:
+            message_type: The type of the message.
+
+        Returns:
+            Whether to report the message.
+        """
+
 class Library:
     """
     A library object that manages Clingo's core resources.
 
-    This object is responsible for storing the logger, symbols, strings, and scripts.
+    This object is responsible for storing symbols, strings, and scripts.
     Functions and classes that need to create symbols require an instance of this class.
 
     This class implements the `ContextManager` interface.
@@ -117,9 +127,6 @@ class Library:
         shared: bool = True,
         slotted: bool = True,
         fast_release: bool = False,
-        log_level: LogLevel = LogLevel.Info,
-        logger: Callable[[MessageType, str], None] | None = None,
-        message_limit: int = 25,
     ) -> None:
         """
         Create a library object.
@@ -132,25 +139,11 @@ class Library:
                 improves performance.
             fast_release: Release stored symbols without checking for references. Leads
                 to crashes if symbols are still referenced. Use with care.
-            log_level: The log level.
-            logger: A logger to emit/intercept messages.
-            message_limit: The maximum number of messages to emit.
         """
 
     def _capsule(self) -> CapsuleType:
         """
         Get a capsule holding the underlying C library object.
-        """
-
-    def report(self, message_type: MessageType, message: str) -> None:
-        """
-        Report a message via the logger of the library.
-
-        The message is dropped if the log level excludes it.
-
-        Args:
-            message_type: The type of the message.
-            message: The message.
         """
 
     def collect_symbols(self) -> bool:

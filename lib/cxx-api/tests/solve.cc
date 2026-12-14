@@ -187,23 +187,25 @@ TEST_CASE("solve warnings", "[cxx][solve][warn]") {
     auto warnings = std::vector<std::string>{};
     auto outside = std::atomic<bool>{false};
     auto unlocked = std::atomic<int>{0};
-    auto logger = [&](MessageCode code, std::string_view msg) {
-        if (code == MessageCode::warn) {
-            unlocked += outside ? 1 : 0;
-            warnings.emplace_back(msg);
-        }
+    auto logger = [&] {
+        return FunctionLogger::make([&](MessageCode code, std::string_view msg) {
+            if (code == MessageCode::warn) {
+                unlocked += outside ? 1 : 0;
+                warnings.emplace_back(msg);
+            }
+        });
     };
-    auto lib = Library{LibraryFlags::slotted, logger};
+    auto lib = Library{};
     SECTION("configuration") {
         // clasp warns while the control object is configured
-        auto ctl = Control{lib, {"--enum-mode=domRec"}};
+        auto ctl = Control{lib, {"--enum-mode=domRec"}, logger()};
         REQUIRE(warnings ==
                 std::vector<std::string>{"warning: Reasoning mode requires domain heuristic and is ignored."});
     }
     SECTION("after lock-step") {
         // between calls, the caller holds the lock but warnings come from its
         // own calls
-        auto ctl = Control{lib, {"0"}};
+        auto ctl = Control{lib, {"0"}, logger()};
         ctl.parse_string("{ a }. #program p. b.");
         ctl.ground({{"base", {}}});
         REQUIRE(ctl.start_solve({}, SolveFlags::lock).get().satisfiable());
@@ -215,7 +217,7 @@ TEST_CASE("solve warnings", "[cxx][solve][warn]") {
     SECTION("solve") {
         // clasp warns while preparing the search, also in lock-step mode
         auto flags = GENERATE(SolveFlags::empty, SolveFlags::async | SolveFlags::lock);
-        auto ctl = Control{lib, {"--enum-mode=cautious", "0"}};
+        auto ctl = Control{lib, {"--enum-mode=cautious", "0"}, logger()};
         ctl.parse_string("{ a; b }. #minimize { 1: a }.");
         ctl.ground({{"base", {}}});
         REQUIRE(warnings.empty());
@@ -227,7 +229,7 @@ TEST_CASE("solve warnings", "[cxx][solve][warn]") {
     SECTION("solver threads") {
         // solver threads warn during the search; in lock-step mode, a warning
         // that cannot get the lock goes to stderr instead of the logger
-        auto ctl = Control{lib, {"--parallel-mode=2,split", "--opt-strategy=usc", "0"}};
+        auto ctl = Control{lib, {"--parallel-mode=2,split", "--opt-strategy=usc", "0"}, logger()};
         ctl.parse_string("{ a; b; c }. #minimize { 1: a; 1: b }. :- not a, not b.");
         ctl.ground({{"base", {}}});
         for (auto i = 0; i < 5; ++i) {

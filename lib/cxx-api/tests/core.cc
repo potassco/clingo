@@ -1,7 +1,13 @@
 #include <clingo/core.hh>
 
+#include <clingo/control.hh>
+#include <clingo/symbol.hh>
+
 #include <catch2/catch_test_macros.hpp>
 
+#include "cbs.hh"
+
+#include <stdexcept>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -26,16 +32,39 @@ TEST_CASE("core location", "[cxx][core][location]") {
     REQUIRE(std::hash<Location>{}(Location{a, b}) == Location{a, b}.hash());
 }
 
-TEST_CASE("core report", "[cxx][core][report]") {
+TEST_CASE("core logger", "[cxx][core][logger]") {
+    auto lib = Library{};
     auto msgs = std::vector<std::pair<MessageCode, std::string>>{};
-    auto logger = [&](MessageCode code, std::string_view msg) { msgs.emplace_back(code, msg); };
-    auto lib = Library{LibraryFlags::none, logger, LogLevel::warn};
-    lib.report(MessageCode::warn, "test");
-    lib.report(MessageCode::info, "test");
-    REQUIRE(msgs == std::vector<std::pair<MessageCode, std::string>>{{MessageCode::warn, "warning: test"}});
-    // invalid message codes are written to stderr
-    lib.report(static_cast<MessageCode>(42), "test");
-    REQUIRE(msgs.size() == 1);
+    auto checked = std::vector<MessageCode>{};
+    auto log = [&](MessageCode code, std::string_view msg) { msgs.emplace_back(code, msg); };
+    auto check = [&](MessageCode code) {
+        checked.emplace_back(code);
+        return code != MessageCode::operation_undefined;
+    };
+    SECTION("check") {
+        // the check decides about messages before they are formatted
+        auto ctl = Control{lib, {}, FunctionLogger::make(log, check)};
+        ctl.parse_string("p(1/0). q :- r.");
+        ctl.ground();
+        REQUIRE(checked == std::vector{MessageCode::operation_undefined, MessageCode::atom_undefined});
+        REQUIRE(msgs.size() == 1);
+        REQUIRE(msgs.front().first == MessageCode::atom_undefined);
+    }
+    SECTION("default") {
+        // without a check, all messages are reported
+        auto ctl = Control{lib, {}, FunctionLogger::make(log)};
+        ctl.parse_string("p(1/0). q :- r.");
+        ctl.ground();
+        REQUIRE(msgs.size() == 2);
+    }
+    SECTION("error") {
+        // errors are reported without asking
+        auto logger = FunctionLogger{log, check};
+        REQUIRE_THROWS_AS(parse_term(lib, "f(", &logger), std::runtime_error);
+        REQUIRE(checked.empty());
+        REQUIRE(msgs.size() == 1);
+        REQUIRE(msgs.front().first == MessageCode::error);
+    }
 }
 
 } // namespace Clingo::Test

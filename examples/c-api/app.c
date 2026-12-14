@@ -86,12 +86,10 @@ int main(int argc, char *argv[]) {
     app_data_t app = {NULL, 0};
     clingo_lib_t *lib = NULL;
     clingo_application_t application = {
-        program_name, version, NULL, run, print_model, register_options, validate_options,
+        program_name, version, NULL, run, print_model, register_options, validate_options, NULL, NULL,
     };
     clingo_lib_flags_t flags = clingo_lib_flags_fast_release | clingo_lib_flags_slotted;
-    clingo_log_level_t level = clingo_log_level_info;
     int code = EXIT_FAILURE;
-    size_t const limit = 20;
 
     clingo_string_t *clingo_argv = malloc((argc - 1) * sizeof(clingo_string_t));
     if (clingo_argv == NULL) {
@@ -103,7 +101,7 @@ int main(int argc, char *argv[]) {
         clingo_argv[i - 1].size = strlen(argv[i]);
     }
 
-    if (!clingo_lib_new(flags, level, NULL, NULL, limit, &lib)) {
+    if (!clingo_lib_new(flags, &lib)) {
         fprintf(stderr, "failed to create library\n");
         goto cleanup;
     };

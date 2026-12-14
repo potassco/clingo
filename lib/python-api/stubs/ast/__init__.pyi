@@ -116,7 +116,7 @@ from clingo.ast.statements import Statement, StatementTheory
 from clingo.ast.terms import Term
 from clingo.ast.theory import TheoryTerm
 from clingo.control import Control
-from clingo.core import Library
+from clingo.core import Library, Logger
 
 __all__: list[str] = [
     "AST",
@@ -289,12 +289,14 @@ class Program:
     The program keeps its library alive.
     """
 
-    def __init__(self, lib: Library) -> None:
+    def __init__(self, lib: Library, logger: Logger | None = None) -> None:
         """
         Create an empty non-ground program.
 
         Args:
             lib: A library object to store symbols.
+            logger: A logger to report messages. If omitted, messages are printed
+                to stderr.
         """
 
     def add(self, statement: Statement) -> None:
@@ -312,12 +314,14 @@ class RewriteContext:
     The context keeps its library alive.
     """
 
-    def __init__(self, lib: Library) -> None:
+    def __init__(self, lib: Library, logger: Logger | None = None) -> None:
         """
         Create a context to rewrite statements.
 
         Args:
             lib: A library object to store symbols.
+            logger: A logger to report messages. If omitted, messages are printed
+                to stderr.
         """
 
     def add_param(self, name: str) -> None:
@@ -362,73 +366,93 @@ class RewriteContext:
     @project_mode.setter
     def project_mode(self, value: ProjectionMode) -> None: ...
 
-def parse_term(lib: Library, string: str) -> Term:
+def parse_term(lib: Library, string: str, logger: Logger | None = None) -> Term:
     """
     Parse a term.
 
     Args:
         lib: The library object for storing symbols.
         string: The string to parse.
+        logger: A logger to report messages. If omitted, messages are printed
+            to stderr.
 
     Returns:
         The parsed term.
     """
 
-def parse_theory_term(lib: Library, string: str) -> TheoryTerm:
+def parse_theory_term(
+    lib: Library, string: str, logger: Logger | None = None
+) -> TheoryTerm:
     """
     Parse a theory term.
 
     Args:
         lib: The library object for storing symbols.
         string: The string to parse.
+        logger: A logger to report messages. If omitted, messages are printed
+            to stderr.
 
     Returns:
         The parsed theory term.
     """
 
-def parse_literal(lib: Library, string: str) -> Literal:
+def parse_literal(lib: Library, string: str, logger: Logger | None = None) -> Literal:
     """
     Parse a literal.
 
     Args:
         lib: The library object for storing symbols.
         string: The string to parse.
+        logger: A logger to report messages. If omitted, messages are printed
+            to stderr.
 
     Returns:
         The parsed literal.
     """
 
-def parse_head_literal(lib: Library, string: str) -> HeadLiteral:
+def parse_head_literal(
+    lib: Library, string: str, logger: Logger | None = None
+) -> HeadLiteral:
     """
     Parse a head literal.
 
     Args:
         lib: The library object for storing symbols.
         string: The string to parse.
+        logger: A logger to report messages. If omitted, messages are printed
+            to stderr.
 
     Returns:
         The parsed head literal.
     """
 
-def parse_body_literal(lib: Library, string: str) -> BodyLiteral:
+def parse_body_literal(
+    lib: Library, string: str, logger: Logger | None = None
+) -> BodyLiteral:
     """
     Parse a body literal.
 
     Args:
         lib: The library object for storing symbols.
         string: The string to parse.
+        logger: A logger to report messages. If omitted, messages are printed
+            to stderr.
 
     Returns:
         The parsed body literal.
     """
 
-def parse_statement(lib: Library, string: str) -> Statement:
+def parse_statement(
+    lib: Library, string: str, logger: Logger | None = None
+) -> Statement:
     """
     Parse a statement.
 
     Args:
         lib: The library object for storing symbols.
         string: The string to parse.
+        logger: A logger to report messages. If omitted, messages are printed
+            to stderr.
 
     Returns:
         The parsed statement.
@@ -439,6 +463,7 @@ def parse_string(
     program: str,
     callback: Callable[[Statement], object],
     control: Control | None = None,
+    logger: Logger | None = None,
 ) -> None:
     """
     Parse the program in the given string.
@@ -448,6 +473,8 @@ def parse_string(
         program: The program to parse.
         callback: Function to report statements.
         control: Optional control object to handle ASPIF.
+        logger: A logger to report messages. If omitted, messages are printed
+            to stderr.
     """
 
 def parse_files(
@@ -455,6 +482,7 @@ def parse_files(
     files: Sequence[str],
     callback: Callable[[Statement], object],
     control: Control | None = None,
+    logger: Logger | None = None,
 ) -> None:
     """
     Parse the program in the given files.
@@ -468,6 +496,8 @@ def parse_files(
         files: The files to parse.
         callback: Function to report statements.
         control: Optional control object to handle ASPIF.
+        logger: A logger to report messages. If omitted, messages are printed
+            to stderr.
     """
 
 def import_ast(lib: Library, ast: _AST) -> _AST:

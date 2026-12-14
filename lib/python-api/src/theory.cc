@@ -126,6 +126,31 @@ auto library_arg(PyObject *self, PyObject *obj) -> clingo_lib_t * {
     return py_library_get(state->lib_type, obj);
 }
 
+//! Get the logger data of a `clingo.core.Logger` argument (see py_logger_data()).
+//!
+//! On success, data holds a new reference to the logger data or nullptr if the
+//! logger is None.
+auto logger_arg(PyObject *self, PyObject *obj, PyGuard &data) -> bool {
+    auto *state = get_state_from_self(self);
+    if (state == nullptr) {
+        return false;
+    }
+    data.get() = py_logger_data(state->lib_type, obj);
+    if (data.get() == nullptr) {
+        return false;
+    }
+    if (data.get() == Py_None) {
+        Py_CLEAR(data.get());
+    }
+    return true;
+}
+
+//! Create a program reporting messages via the given logger data.
+auto program_new(clingo_lib_t *lib, PyObject *log, clingo_program_t **prg) -> bool {
+    // NOTE: the program takes over a reference to the logger data
+    return clingo_program_new(lib, log != nullptr ? py_logger_c(true) : nullptr, Py_XNewRef(log), prg);
+}
+
 auto py_theory_cast(PyObject *obj) -> PyTheoryObject * {
     return reinterpret_cast<PyTheoryObject *>(obj);
 }
@@ -603,7 +628,9 @@ auto py_theory_rewrite_string(PyObject *self, PyObject *const *args, Py_ssize_t 
     PyObject *lib_obj = unset_arg();
     PyObject *ctl_obj = unset_arg();
     PyObject *prg_obj = unset_arg();
-    if (!parse_args("rewrite_string", {"lib", "control", "program"}, {}, args, nargs, {&lib_obj, &ctl_obj, &prg_obj})) {
+    PyObject *logger = Py_None;
+    if (!parse_args("rewrite_string", {"lib", "control", "program"}, {"logger"}, args, nargs,
+                    {&lib_obj, &ctl_obj, &prg_obj, &logger})) {
         return nullptr;
     }
     std::string_view text;
@@ -624,14 +651,20 @@ auto py_theory_rewrite_string(PyObject *self, PyObject *const *args, Py_ssize_t 
         return nullptr;
     }
 
+    auto log = PyGuard{nullptr};
+    if (!logger_arg(self, logger, log)) {
+        return nullptr;
+    }
     clingo_program_t *prg = nullptr;
-    if (!clingo_program_new(lib, &prg)) {
+    if (!program_new(lib, log.get(), &prg)) {
         return py_handle_error();
     }
     auto guard = Guard<clingo_program_t *, clingo_program_free>(prg);
 
     ParseData data{prg, &o->theory};
-    if (!clingo_ast_parse_string(lib, text.data(), text.size(), ctl, parse_rewrite_cb, &data)) {
+    if (!clingo_ast_parse_string(lib, text.data(), text.size(), ctl,
+                                 log.get() != nullptr ? py_logger_c(false) : nullptr, log.get(), parse_rewrite_cb,
+                                 &data)) {
         return py_handle_error();
     }
     if (!clingo_control_join(ctl, prg)) {
@@ -645,7 +678,9 @@ auto py_theory_rewrite_files(PyObject *self, PyObject *const *args, Py_ssize_t n
     PyObject *lib_obj = unset_arg();
     PyObject *ctl_obj = unset_arg();
     PyObject *files_obj = unset_arg();
-    if (!parse_args("rewrite_files", {"lib", "control", "files"}, {}, args, nargs, {&lib_obj, &ctl_obj, &files_obj})) {
+    PyObject *logger = Py_None;
+    if (!parse_args("rewrite_files", {"lib", "control", "files"}, {"logger"}, args, nargs,
+                    {&lib_obj, &ctl_obj, &files_obj, &logger})) {
         return nullptr;
     }
     auto *o = py_theory_check(self);
@@ -668,14 +703,20 @@ auto py_theory_rewrite_files(PyObject *self, PyObject *const *args, Py_ssize_t n
         return nullptr;
     }
 
+    auto log = PyGuard{nullptr};
+    if (!logger_arg(self, logger, log)) {
+        return nullptr;
+    }
     clingo_program_t *prg = nullptr;
-    if (!clingo_program_new(lib, &prg)) {
+    if (!program_new(lib, log.get(), &prg)) {
         return py_handle_error();
     }
     auto guard = Guard<clingo_program_t *, clingo_program_free>(prg);
 
     ParseData data{prg, &o->theory};
-    if (!clingo_ast_parse_files(lib, files.data(), files.size(), ctl, parse_rewrite_cb, &data)) {
+    if (!clingo_ast_parse_files(lib, files.data(), files.size(), ctl,
+                                log.get() != nullptr ? py_logger_c(false) : nullptr, log.get(), parse_rewrite_cb,
+                                &data)) {
         return py_handle_error();
     }
     if (!clingo_control_join(ctl, prg)) {

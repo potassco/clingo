@@ -72,8 +72,6 @@ bool init(int argc, char const **argv, clingo_lib_t **lib, clingo_control_t **ct
     bool status = true;
 
     clingo_lib_flags_t flags = clingo_lib_flags_fast_release | clingo_lib_flags_slotted;
-    clingo_log_level_t level = clingo_log_level_info;
-    size_t const limit = 20;
 
     char const *part_name = "base";
     clingo_part_t part = {part_name, strlen(part_name), NULL, 0};
@@ -87,8 +85,8 @@ bool init(int argc, char const **argv, clingo_lib_t **lib, clingo_control_t **ct
         clingo_argv[i - 1].size = strlen(argv[i]);
     }
 
-    CHECK(out, clingo_lib_new(flags, level, NULL, NULL, limit, lib));
-    CHECK(out, clingo_control_new(*lib, clingo_argv, argc - 1, ctl));
+    CHECK(out, clingo_lib_new(flags, lib));
+    CHECK(out, clingo_control_new(*lib, clingo_argv, argc - 1, NULL, NULL, ctl));
     CHECK(out, clingo_control_parse_string(*ctl, prg, strlen(prg)));
     clingo_ground_result_t ground_res = clingo_ground_result_ok;
     CHECK(out, clingo_control_ground(*ctl, &part, 1, NULL, NULL, &ground_res));

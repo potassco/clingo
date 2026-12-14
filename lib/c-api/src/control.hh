@@ -56,13 +56,16 @@ struct clingo_control {
     //! Construct a control object that is bound later.
     //!
     //! See bind().
-    explicit clingo_control(clingo_lib_t *lib) : lib{lib} {
-        assert(lib != nullptr);
+    clingo_control(clingo_lib_t *lib, std::unique_ptr<CppClingo::Logger> log) : lib{lib}, log{std::move(log)} {
+        assert(lib != nullptr && this->log != nullptr);
         clingo_lib_acquire(lib);
     }
     //! Construct a control that owns the given clasp and clingo objects.
-    clingo_control(clingo_lib_t *lib, std::unique_ptr<CppClingo::Control::Solver> slv,
-                   std::unique_ptr<Clasp::ClaspConfig> cfg, std::unique_ptr<Clasp::ClaspFacade> clasp);
+    //!
+    //! The solver has to use the given logger.
+    clingo_control(clingo_lib_t *lib, std::unique_ptr<CppClingo::Logger> log,
+                   std::unique_ptr<CppClingo::Control::Solver> slv, std::unique_ptr<Clasp::ClaspConfig> cfg,
+                   std::unique_ptr<Clasp::ClaspFacade> clasp);
     clingo_control(clingo_control const &other) = delete;
     clingo_control(clingo_control &&other) noexcept = delete;
     auto operator=(clingo_control const &other) -> clingo_control & = delete;
@@ -82,6 +85,8 @@ struct clingo_control {
         own = false;
     }
     clingo_lib_t *lib;
+    //! The logger of the control, which outlives the solver.
+    std::unique_ptr<CppClingo::Logger> log;
     CppClingo::Control::Solver *slv = nullptr;
     Clasp::ClaspConfig *cfg = nullptr;
     Clasp::ClaspFacade *clasp = nullptr;

@@ -71,8 +71,7 @@ class TestFormat:
         Create lib.
         """
         assert method is not None
-        self.messages: list[str] = []
-        self._lib = Library(logger=lambda _, msg: self.messages.append(msg))
+        self._lib = Library()
 
     def teardown_method(self, method):
         """

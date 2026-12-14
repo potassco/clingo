@@ -8,7 +8,7 @@ from typing import TypeAlias
 from clingo.app import AppOptions
 from clingo.ast.statements import Statement
 from clingo.control import Control
-from clingo.core import Library
+from clingo.core import Library, Logger
 from clingo.solve import Model
 from clingo.stats import Stats
 from clingo.symbol import Symbol
@@ -159,7 +159,12 @@ class Theory:
         """
 
     def rewrite_files(
-        self, lib: Library, control: Control, files: Sequence[str], /
+        self,
+        lib: Library,
+        control: Control,
+        files: Sequence[str],
+        /,
+        logger: Logger | None = None,
     ) -> None:
         """
         Rewrite the program in the given files and add it to the control.
@@ -168,9 +173,18 @@ class Theory:
             lib: The library to store symbols.
             control: The target control.
             files: The files to parse.
+            logger: A logger to report messages. If omitted, messages are
+                printed to stderr.
         """
 
-    def rewrite_string(self, lib: Library, control: Control, program: str, /) -> None:
+    def rewrite_string(
+        self,
+        lib: Library,
+        control: Control,
+        program: str,
+        /,
+        logger: Logger | None = None,
+    ) -> None:
         """
         Rewrite the given program adding it to the control object.
 
@@ -178,6 +192,8 @@ class Theory:
             lib: The library to store symbols.
             control: The target control.
             program: The program to parse.
+            logger: A logger to report messages. If omitted, messages are
+                printed to stderr.
         """
 
     def validate_options(self) -> None:

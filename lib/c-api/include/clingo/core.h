@@ -134,33 +134,42 @@ enum clingo_message_e {
 //! Corresponding type to ::clingo_message_e.
 typedef int clingo_message_t;
 
-//! Enumeration of log levels.
-enum clingo_log_level_e {
-    clingo_log_level_trace = clingo_message_trace, //!< the trace level (most verbose)
-    clingo_log_level_debug = clingo_message_debug, //!< the debug level
-    clingo_log_level_info = clingo_message_info,   //!< the info level
-    clingo_log_level_warn = clingo_message_warn,   //!< the warning level
-    clingo_log_level_error = clingo_message_error, //!< the error level (least verbose)
-};
-//! Corresponding type to ::clingo_log_level_e.
-typedef int clingo_log_level_t;
-
 //! The clingo logger.
+//!
+//! Functions that report messages take a logger together with user data for
+//! its callbacks. Passing NULL selects the default logger, which prints
+//! messages to stderr and stops printing info messages and warnings after a
+//! fixed limit.
+//!
+//! Objects that keep reporting messages, like control objects, take ownership
+//! of the user data and free it via the free callback (if not NULL) once they
+//! are destroyed, also if their creation fails. Other functions only use the
+//! logger during the call and never free its data.
+//!
+//! The callbacks can be called concurrently, for example, from solver
+//! threads.
 typedef struct clingo_logger {
-    //! Callback to intercept messages.
+    //! Callback to report messages.
     //!
     //! @param[in] code associated code
     //! @param[in] message the message
     //! @param[in] size the size of the message
     //! @param[in] data user data for callback
-    //!
-    //! @see clingo_lib_new()
     void (*log)(clingo_message_t code, char const *message, size_t size, void *data);
-    //! Free the logger.
+    //! Callback to decide whether a message is reported (may be NULL).
+    //!
+    //! The callback is called before a message is formatted. If it returns
+    //! true, the log callback is called with the message. Without this
+    //! callback, all messages are reported. Errors are always reported without
+    //! calling this function.
+    //!
+    //! @param[in] code associated code
+    //! @param[in] data user data for callback
+    //! @return whether to report the message
+    bool (*check)(clingo_message_t code, void *data);
+    //! Callback to free the user data (may be NULL).
     //!
     //! @param[in] data user data for callback
-    //!
-    //! @see clingo_lib_new()
     void (*free)(void *data);
 } clingo_logger_t;
 
@@ -207,23 +216,12 @@ CLINGO_VISIBILITY_DEFAULT void clingo_message_string(clingo_message_t code, clin
 //! locations, and ASTs, must not be mixed. Doing so results in undefined
 //! behavior.
 //!
-//! If the logger is NULL, the default logger printing messages to stderr is
-//! used. Otherwise, its log callback must not be NULL. The library takes
-//! ownership of the user data of the logger, which is freed via the free
-//! callback of the logger (if not NULL) also if the function fails.
-//!
 //! @param[in] flags construction flags (a bitset of ::clingo_lib_flags_e)
-//! @param[in] level the log level for the message logger
-//! @param[in] logger callback functions for warnings and info messages (may be NULL)
-//! @param[in] data user data for the logger callback
-//! @param[in] limit the message limit
 //! @param[out] lib the resulting library object
 //! @return whether the call was successful; might set one of the following error codes:
 //! - ::clingo_result_invalid
 //! - ::clingo_result_bad_alloc
-CLINGO_VISIBILITY_DEFAULT bool clingo_lib_new(clingo_lib_flags_t flags, clingo_log_level_t level,
-                                              clingo_logger_t const *logger, void *data, size_t limit,
-                                              clingo_lib_t **lib);
+CLINGO_VISIBILITY_DEFAULT bool clingo_lib_new(clingo_lib_flags_t flags, clingo_lib_t **lib);
 
 //! Get the serial number of the given library.
 //!
@@ -332,18 +330,6 @@ typedef void (*clingo_finalizer_t)(void *data);
 //! - ::clingo_result_invalid
 //! - ::clingo_result_bad_alloc
 CLINGO_VISIBILITY_DEFAULT bool clingo_lib_add_finalizer(clingo_lib_t *lib, clingo_finalizer_t finalizer, void *data);
-
-//! Report a message via the library’s logger.
-//!
-//! Reporting does not fail. Messages with invalid codes and errors while
-//! reporting are written to stderr.
-//!
-//! @param[in] lib the library (may be NULL to ignore the message)
-//! @param[in] code associated code
-//! @param[in] message the message
-//! @param[in] size the size of the message
-CLINGO_VISIBILITY_DEFAULT void clingo_lib_report(clingo_lib_t *lib, clingo_message_t code, char const *message,
-                                                 size_t size);
 
 //! A builder for strings.
 typedef struct clingo_string_builder clingo_string_builder_t;

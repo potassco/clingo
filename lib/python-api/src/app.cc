@@ -42,6 +42,7 @@ using PyAppObject = struct {
     PyObject *program_name;
     PyObject *version;
     PyObject *commit_hash;
+    PyObject *logger;
 };
 
 //! The state of an application while it is run by clingo_main.
@@ -54,6 +55,8 @@ using PyAppRunObject = struct {
     PyObject *keep;
     //! The default printer passed to print_model.
     PyObject *printer_fn;
+    //! The logger data of the application (see py_logger_data()).
+    PyObject *logger_data;
     AppModuleState *state;
     clingo_default_model_printer_t printer;
     void *printer_data;
@@ -397,11 +400,13 @@ void set_opt_str(PyObject **slot, PyObject *value) {
 }
 
 auto py_app_init(PyObject *self, PyObject *args, PyObject *kwargs) -> int {
-    static constexpr auto kwlist = std::array<char const *, 4>{"program_name", "version", "commit_hash", nullptr};
+    static constexpr auto kwlist =
+        std::array<char const *, 5>{"program_name", "version", "commit_hash", "logger", nullptr};
     PyObject *name = Py_None;
     PyObject *version = Py_None;
     PyObject *hash = Py_None;
-    if (PyArg_ParseTupleAndKeywords(args, kwargs, "|OOO:App", cast_kw(kwlist), &name, &version, &hash) == 0) {
+    PyObject *logger = Py_None;
+    if (PyArg_ParseTupleAndKeywords(args, kwargs, "|OOOO:App", cast_kw(kwlist), &name, &version, &hash, &logger) == 0) {
         return -1;
     }
     if (!set_opt_str_ok(name, "program_name") || !set_opt_str_ok(version, "version") ||
@@ -412,6 +417,9 @@ auto py_app_init(PyObject *self, PyObject *args, PyObject *kwargs) -> int {
     set_opt_str(&a->program_name, name);
     set_opt_str(&a->version, version);
     set_opt_str(&a->commit_hash, hash);
+    // NOTE: the logger is checked when the application is run
+    auto *old = std::exchange(a->logger, logger != Py_None ? Py_NewRef(logger) : nullptr);
+    Py_XDECREF(old);
     return 0;
 }
 
@@ -421,6 +429,7 @@ auto py_app_traverse(PyObject *self, visitproc visit, void *arg) -> int {
     Py_VISIT(a->program_name);
     Py_VISIT(a->version);
     Py_VISIT(a->commit_hash);
+    Py_VISIT(a->logger);
     return 0;
 }
 
@@ -429,6 +438,7 @@ auto py_app_clear(PyObject *self) -> int {
     Py_CLEAR(a->program_name);
     Py_CLEAR(a->version);
     Py_CLEAR(a->commit_hash);
+    Py_CLEAR(a->logger);
     return 0;
 }
 
@@ -483,6 +493,7 @@ auto py_run_traverse(PyObject *self, visitproc visit, void *arg) -> int {
     Py_VISIT(r->library);
     Py_VISIT(r->keep);
     Py_VISIT(r->printer_fn);
+    Py_VISIT(r->logger_data);
     return 0;
 }
 
@@ -492,6 +503,7 @@ auto py_run_clear(PyObject *self) -> int {
     Py_CLEAR(r->library);
     Py_CLEAR(r->keep);
     Py_CLEAR(r->printer_fn);
+    Py_CLEAR(r->logger_data);
     r->printer = nullptr;
     r->printer_data = nullptr;
     return 0;
@@ -627,6 +639,14 @@ auto app_validate_options_cb(void *data) -> bool {
     return false;
 }
 
+void app_log_cb(clingo_message_t code, char const *message, size_t size, void *data) {
+    py_logger_c(false)->log(code, message, size, py_run_cast(static_cast<PyObject *>(data))->logger_data);
+}
+
+auto app_check_cb(clingo_message_t code, void *data) -> bool {
+    return py_logger_c(false)->check(code, py_run_cast(static_cast<PyObject *>(data))->logger_data);
+}
+
 auto has_override(PyObject *self, PyObject *base_type, char const *name) -> int {
     auto cur = steal(PyObject_GetAttrString(reinterpret_cast<PyObject *>(Py_TYPE(self)), name));
     if (cur.get() == nullptr) {
@@ -669,6 +689,15 @@ auto app_run_new(PyObject *self, AppModuleState *state, PyObject *lib, clingo_ap
             return nullptr;
         }
     }
+    if (app->logger != nullptr) {
+        auto data = steal(py_logger_data(state->lib_type, app->logger));
+        if (data.get() == nullptr) {
+            return nullptr;
+        }
+        if (data.get() != Py_None) {
+            run->logger_data = data.release();
+        }
+    }
     *out = clingo_application_t{
         app->program_name != nullptr ? app_get_program_name_cb : nullptr,
         app->version != nullptr ? app_get_version_cb : nullptr,
@@ -677,6 +706,8 @@ auto app_run_new(PyObject *self, AppModuleState *state, PyObject *lib, clingo_ap
         has_print_model != 0 ? app_print_model_cb : nullptr,
         has_register_options != 0 ? app_register_options_cb : nullptr,
         has_validate_options != 0 ? app_validate_options_cb : nullptr,
+        run->logger_data != nullptr ? app_log_cb : nullptr,
+        run->logger_data != nullptr ? app_check_cb : nullptr,
     };
     return obj.release();
 }

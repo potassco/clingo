@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <source_location>
 #include <span>
 #include <stdexcept> // IWYU pragma: keep
@@ -60,16 +61,14 @@ inline auto next_lib_serial() -> uint64_t {
 } // namespace CppClingo::CAPI
 
 struct clingo_lib {
-    clingo_lib(CppClingo::Logger log, std::unique_ptr<CppClingo::SymbolStore> store, void *data, bool fast_release)
-        : store{std::move(store)}, log{std::move(log)}, data{data}, fast_release{fast_release} {}
+    clingo_lib(std::unique_ptr<CppClingo::SymbolStore> store, bool fast_release)
+        : store{std::move(store)}, fast_release{fast_release} {}
     //! The unique serial number of the library.
     uint64_t serial = CppClingo::CAPI::next_lib_serial();
     std::unique_ptr<CppClingo::SymbolStore> store;
-    CppClingo::Logger log;
     CppClingo::Control::Scripts scripts;
     CppClingo::CAPI::Owners owners;
     std::vector<std::pair<clingo_finalizer_t, void *>> finalizers;
-    void *data;
     clingo_lib_t *next_ = nullptr;
     std::atomic<size_t> ref_count = 1;
     //! The number of objects handed out via the API that refer to the
@@ -199,6 +198,54 @@ inline void require(bool cond, std::source_location loc = std::source_location::
     if (!cond) [[unlikely]] {
         fail_invalid(loc);
     }
+}
+
+//! Owner of the user data of a C logger.
+using LoggerHandler = CHandler<clingo_logger_t>;
+
+//! Create a logger taking ownership of the user data of the given C logger.
+//!
+//! Without a C logger, the default logger is created.
+inline auto make_logger(LoggerHandler hnd, std::source_location loc = std::source_location::current())
+    -> std::unique_ptr<Logger> {
+    if (!hnd) {
+        return std::make_unique<Logger>();
+    }
+    require(hnd->log != nullptr, loc);
+    auto ptr = std::make_shared<LoggerHandler>(std::move(hnd));
+    auto chk = Logger::Checker{};
+    if (ptr->handler()->check != nullptr) {
+        chk = [ptr](MessageCode code) {
+            return ptr->handler()->check(static_cast<clingo_message_t>(code), ptr->data());
+        };
+    }
+    return std::make_unique<Logger>(
+        [ptr](MessageCode code, std::string_view msg) {
+            ptr->handler()->log(static_cast<clingo_message_t>(code), msg.data(), msg.size(), ptr->data());
+        },
+        std::move(chk));
+}
+
+//! Create a logger borrowing the user data of the given C logger.
+//!
+//! Without a C logger, the default logger is created.
+inline auto make_logger(clingo_logger_t const *logger, void *data,
+                        std::source_location loc = std::source_location::current()) -> std::unique_ptr<Logger> {
+    if (logger == nullptr) {
+        return std::make_unique<Logger>();
+    }
+    require(logger->log != nullptr, loc);
+    auto chk = Logger::Checker{};
+    if (logger->check != nullptr) {
+        chk = [check = logger->check, data](MessageCode code) {
+            return check(static_cast<clingo_message_t>(code), data);
+        };
+    }
+    return std::make_unique<Logger>(
+        [log = logger->log, data](MessageCode code, std::string_view msg) {
+            log(static_cast<clingo_message_t>(code), msg.data(), msg.size(), data);
+        },
+        std::move(chk));
 }
 
 //! Check that an index passed to a C API function is in range.

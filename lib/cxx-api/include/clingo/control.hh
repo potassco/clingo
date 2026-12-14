@@ -202,12 +202,17 @@ class Control {
     //!
     //! @param lib the library to store symbols
     //! @param arguments the command-line arguments to pass to the control object
-    explicit Control(Library const &lib, StringList arguments) : Clingo::Control{lib, StringSpan{arguments}} {}
+    //! @param logger the logger for messages (nullptr for the default logger)
+    explicit Control(Library const &lib, StringList arguments, std::unique_ptr<Logger> logger = nullptr)
+        : Clingo::Control{lib, StringSpan{arguments}, std::move(logger)} {}
 
-    //! @copydoc Control(Library const &, StringList)
-    explicit Control(Library const &lib, StringSpan arguments = {}) {
+    //! @copydoc Control(Library const &, StringList, std::unique_ptr<Logger>)
+    explicit Control(Library const &lib, StringSpan arguments = {}, std::unique_ptr<Logger> logger = nullptr) {
         auto cstrs = Detail::transform(arguments, [](auto const &x) { return clingo_string_t{x.data(), x.size()}; });
-        ctl_.reset(Detail::call<clingo_control_new>(c_cast(lib), cstrs.data(), arguments.size()), false);
+        auto const *c_log = Detail::c_logger(logger);
+        ctl_.reset(Detail::call<clingo_control_new>(c_cast(lib), cstrs.data(), arguments.size(), c_log,
+                                                    static_cast<void *>(logger.release())),
+                   false);
     }
 
     //! Constructs a control object from an existing C representation.

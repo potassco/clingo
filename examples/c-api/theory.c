@@ -172,9 +172,8 @@ int main(void) {
     printf("theory %.*s version %d.%d.%d\n", (int)name.size, name.data, major, minor, revision);
 
     // register the theory, ground, and prepare the theory for solving
-    CHECK(clingo_lib_new(clingo_lib_flags_fast_release | clingo_lib_flags_slotted, clingo_log_level_info, NULL, NULL,
-                         20, &lib));
-    CHECK(clingo_control_new(lib, args, 2, &ctl));
+    CHECK(clingo_lib_new(clingo_lib_flags_fast_release | clingo_lib_flags_slotted, &lib));
+    CHECK(clingo_control_new(lib, args, 2, NULL, NULL, &ctl));
     CHECK(theory.register_theory(theory.self, ctl));
     CHECK(clingo_control_parse_string(ctl, prg, strlen(prg)));
     clingo_ground_result_t ground_res = clingo_ground_result_ok;

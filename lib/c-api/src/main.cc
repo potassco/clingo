@@ -79,6 +79,15 @@ class AppAdapter {
   public:
     AppAdapter(clingo_application_t const *app, void *data) : app_(app), data_(data) {}
 
+    //! Create the logger of the application borrowing its data.
+    static auto make_logger(clingo_application_t const *app, void *data) -> std::unique_ptr<Logger> {
+        if (app == nullptr || app->log == nullptr) {
+            return CppClingo::CAPI::make_logger(nullptr, nullptr);
+        }
+        auto logger = clingo_logger_t{app->log, app->check, nullptr};
+        return CppClingo::CAPI::make_logger(&logger, data);
+    }
+
     [[nodiscard]] auto get_name() const -> std::string_view {
         if (app_ != nullptr && app_->program_name != nullptr) {
             clingo_string_t str;
@@ -155,7 +164,8 @@ class AppAdapter {
 class ClingoApp : public Clasp::Cli::ClaspAppBase {
   public:
     explicit ClingoApp(clingo_lib_t &lib, clingo_application_t const *app = nullptr, void *data = nullptr)
-        : ctl_{new clingo_control_t{&lib}}, app_{app, data}, opts_{ctl_->lib->log, *ctl_->lib->store} {}
+        : ctl_{new clingo_control_t{&lib, AppAdapter::make_logger(app, data)}}, app_{app, data},
+          opts_{*ctl_->log, *ctl_->lib->store} {}
 
     [[nodiscard]] auto getName() const -> std::string_view override { return app_.get_name(); }
     [[nodiscard]] auto getVersion() const -> std::string_view override { return app_.get_version(); }
@@ -195,7 +205,7 @@ class ClingoApp : public Clasp::Cli::ClaspAppBase {
     void setup() override {
         BaseType::setup();
         // NOTE: color messages like clasp (see option --out-color)
-        ctl_->lib->log.enable_color(hasColoredMessages());
+        ctl_->log->enable_color(hasColoredMessages());
     }
 
     auto onEvent(const Clasp::Event &ev) -> void override {
@@ -271,7 +281,7 @@ class ClingoApp : public Clasp::Cli::ClaspAppBase {
     void run(Clasp::ClaspFacade &clasp) override {
         if (!clasp_mode_) {
             auto slv = CppClingo::Control::Solver{
-                clasp, config(), ctl_->lib->log, *ctl_->lib->store, ctl_->lib->scripts, opts_.solver_options(),
+                clasp, config(), *ctl_->log, *ctl_->lib->store, ctl_->lib->scripts, opts_.solver_options(),
                 false, stdout};
             opts_.apply(slv);
             // NOTE: member for createTextOutput

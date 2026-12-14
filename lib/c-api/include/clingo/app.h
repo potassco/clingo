@@ -78,6 +78,15 @@ typedef struct clingo_application {
     clingo_model_printer_t print_model;                              //!< callback to override default model printing
     bool (*register_options)(clingo_options_t *options, void *data); //!< callback to register options
     bool (*validate_options)(void *data);                            //!< callback validate options
+    //! Callback to report messages (NULL for the default logger).
+    //!
+    //! See the log callback of ::clingo_logger_t.
+    void (*log)(clingo_message_t code, char const *message, size_t size, void *data);
+    //! Callback to decide whether a message is reported (may be NULL).
+    //!
+    //! See the check callback of ::clingo_logger_t. The callback is ignored
+    //! without a log callback.
+    bool (*check)(clingo_message_t code, void *data);
 } clingo_application_t;
 
 //! Callback to parse the value of a command-line option.
@@ -162,7 +171,8 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_options_set_default_value(clingo_options_t
 //! @param[in] arguments the command line arguments
 //! @param[in] size the number of command line arguments
 //! @param[in] app struct with callbacks to override default clingo functionality
-//! @param[in] data user data for callbacks in app
+//! @param[in] data user data for callbacks in app; it must outlive the
+//!            control object passed to the main callback
 //! @param[out] code the exit code
 //! @return whether the call was successful
 CLINGO_VISIBILITY_DEFAULT bool clingo_main(clingo_lib_t *lib, clingo_string_t const *arguments, size_t size,

@@ -92,43 +92,14 @@ extern "C" void clingo_message_string(clingo_message_t code, clingo_string_t *va
     value->size = str.size();
 }
 
-extern "C" auto clingo_lib_new(clingo_lib_flags_t flags, clingo_log_level_t level, clingo_logger_t const *logger,
-                               void *data, size_t limit, clingo_lib_t **lib) -> bool {
-    //! Owner of the logger data freeing it unless moved.
-    struct LH {
-        LH(clingo_logger_t const *log, void *data) noexcept
-            : log{log != nullptr ? *log : clingo_logger_t{nullptr, nullptr}}, data{data} {}
-        LH(LH &&other) noexcept : log{std::exchange(other.log, clingo_logger_t{nullptr, nullptr})}, data{other.data} {}
-        LH(LH const &other) = delete;
-        auto operator=(LH const &other) -> LH & = delete;
-        auto operator=(LH &&other) -> LH & = delete;
-        ~LH() {
-            if (log.free != nullptr) {
-                log.free(data);
-            }
-        }
-        clingo_logger_t log;
-        void *data;
-    };
-    // NOTE: the logger data is owned also if the function fails
-    auto own = LH{logger, data};
+extern "C" auto clingo_lib_new(clingo_lib_flags_t flags, clingo_lib_t **lib) -> bool {
     CLINGO_TRY {
-        require(lib != nullptr && (logger == nullptr || logger->log != nullptr));
-        require(clingo_log_level_trace <= level && level <= clingo_log_level_error);
+        require(lib != nullptr);
         require((flags & ~(clingo_lib_flags_slotted | clingo_lib_flags_shared | clingo_lib_flags_fast_release)) == 0);
-        *lib = nullptr;
-        CppClingo::Logger::Printer prt = nullptr;
-        if (logger != nullptr) {
-            prt = [lh = std::make_shared<LH>(std::move(own))](CppClingo::MessageCode code, std::string_view msg) {
-                lh->log.log(static_cast<clingo_message_t>(code), msg.data(), msg.size(), lh->data);
-            };
-        }
-        *lib = std::make_unique<clingo_lib>(CppClingo::Logger{std::move(prt), limit},
-                                            CppClingo::make_symbol_store((flags & clingo_lib_flags_slotted) != 0,
+        *lib = std::make_unique<clingo_lib>(CppClingo::make_symbol_store((flags & clingo_lib_flags_slotted) != 0,
                                                                          (flags & clingo_lib_flags_shared) != 0),
-                                            data, (flags & clingo_lib_flags_fast_release) != 0)
+                                            (flags & clingo_lib_flags_fast_release) != 0)
                    .release();
-        (*lib)->log.set_level(static_cast<CppClingo::LogLevel>(level));
     }
     CLINGO_CATCH;
 }
@@ -182,14 +153,13 @@ extern "C" void clingo_lib_acquire(clingo_lib_t *lib) {
     }
 }
 
-//! Run the finalizers and release the logger and scripts.
+//! Run the finalizers and release the scripts.
 static void release_resources(clingo_lib_t *lib) {
     while (!lib->finalizers.empty()) {
         auto [finalizer, data] = lib->finalizers.back();
         lib->finalizers.pop_back();
         finalizer(data);
     }
-    lib->log = CppClingo::Logger{};
     lib->scripts = CppClingo::Control::Scripts{};
 }
 
@@ -263,28 +233,6 @@ extern "C" void clingo_lib_release(clingo_lib_t *lib) {
         }
     }
 #endif
-}
-
-extern "C" void clingo_lib_report(clingo_lib_t *lib, clingo_message_t code, char const *message, size_t size) {
-    if (lib == nullptr) {
-        return;
-    }
-    auto msg = message != nullptr ? std::string_view{message, size} : std::string_view{};
-    // NOTE: reporting cannot fail, so problems are written to stderr instead
-    if (code < clingo_message_trace || code > clingo_message_error) {
-        fprintf(stderr, "error: invalid message code %d: %.*s\n", code, static_cast<int>(msg.size()), msg.data());
-        return;
-    }
-    try {
-        auto c = static_cast<CppClingo::MessageCode>(code);
-        if (lib->log.check(c)) {
-            CppClingo::Report(lib->log, c).out() << msg;
-        }
-    } catch (std::exception const &e) {
-        fprintf(stderr, "error: failed to report message: %s\n", e.what());
-    } catch (...) {
-        fprintf(stderr, "error: failed to report message\n");
-    }
 }
 
 // definition of position

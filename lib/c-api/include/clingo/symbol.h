@@ -156,11 +156,14 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_symbol_import(clingo_lib_t *lib, clingo_sy
 //! @param[in] lib library object storing the symbol
 //! @param[in] string the string to parse
 //! @param[in] size the size of the string
+//! @param[in] logger the logger (NULL for the default logger)
+//! @param[in] logger_data user data for the logger
 //! @param[out] symbol the resulting symbol
 //! @return whether the call was successful; might set one of the following error codes:
 //! - ::clingo_result_bad_alloc
 //! - ::clingo_result_runtime if parsing fails
 CLINGO_VISIBILITY_DEFAULT bool clingo_parse_term(clingo_lib_t *lib, char const *string, size_t size,
+                                                 clingo_logger_t const *logger, void *logger_data,
                                                  clingo_symbol_t *symbol);
 
 //! Acquire ownership of the given symbol.
