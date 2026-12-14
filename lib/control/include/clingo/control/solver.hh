@@ -109,13 +109,13 @@ class Grounded : public Clasp::Event {
 
 //! This callback interface provides grounding events.
 //!
-//! It extends the script callback interface with n callback that is called
+//! It extends the script callback interface with a callback that is called
 //! when grounding has finished.
 class GroundEventHandler : public Ground::ScriptCallback {
   public:
     //! Callback to inform that the grounding has finished.
     //!
-    //! Note that this function is not called from the main thread when solving
+    //! Note that this function is not called from the main thread when grounding
     //! asynchronously to allow for thread synchronization.
     //!
     //! @param result the result of the ground call
@@ -232,6 +232,10 @@ class Solver {
         -> GroundResult;
     //! Solve the program.
     //!
+    //! A search is active until it has delivered its finish event. While a
+    //! search is active, the program cannot be parsed, grounded, extended via
+    //! the backend, or solved again.
+    //!
     //! @param handler optional event handler
     //! @param assumptions assumptions for solving
     //! @param mode mode for solving
@@ -265,13 +269,13 @@ class Solver {
     //! It can be seen like an active ground call.
     [[nodiscard]] auto backend() -> UBackendHandle;
 
-    //! Get a pointer to the underlying clasp facade.
+    //! Get the underlying clasp facade.
     [[nodiscard]] auto clasp_facade() -> Clasp::ClaspFacade &;
 
-    //! Get a pointer to the underlying clasp facade.
+    //! Get the underlying clasp facade.
     [[nodiscard]] auto clasp_facade() const -> Clasp::ClaspFacade const &;
 
-    //! Only non-null in solving mode.
+    //! Get the configuration of clingo and clasp.
     [[nodiscard]] auto config() -> ClingoConfig &;
 
     //! Get the statistics.
@@ -282,7 +286,7 @@ class Solver {
     //! @param propagator the propagator
     void register_propagator(UPropagator propagator);
 
-    //! Get the solvers callback lock.
+    //! Get the solver's callback lock.
     auto get_lock() -> CallbackLock &;
 
     //! Block execution of the main function in scripts.

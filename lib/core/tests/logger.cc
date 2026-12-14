@@ -2,6 +2,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -75,18 +76,18 @@ TEST_CASE("logger threads") {
     static constexpr size_t limit = 1000;
     static constexpr int per_thread = 400;
     auto msgs = std::vector<std::string>{};
-    auto active = 0;
-    auto overlap = false;
+    auto mut = std::mutex{};
     Logger *self = nullptr;
     auto log = Logger{[&](MessageCode code, std::string_view msg) {
-                          overlap = overlap || active > 0;
-                          ++active;
-                          msgs.emplace_back(msg);
+                          // NOTE: the printer has to serialize concurrent calls itself
+                          {
+                              auto guard = std::scoped_lock{mut};
+                              msgs.emplace_back(msg);
+                          }
                           if (code == MessageCode::warn && self->check(MessageCode::info)) {
-                              // the printer may use the logger on the same thread
+                              // the printer may use the logger again
                               self->print(MessageCode::info, "nested");
                           }
-                          --active;
                       },
                       limit};
     self = &log;
@@ -109,9 +110,8 @@ TEST_CASE("logger threads") {
         for (auto &thread : threads) {
             thread.join();
         }
-        // the limit is respected and messages are printed one at a time
+        // the limit is respected
         REQUIRE(msgs.size() == limit);
-        REQUIRE(!overlap);
     }
 #endif
 }

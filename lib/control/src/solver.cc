@@ -17,6 +17,7 @@
 #include <potassco/smodels.h>
 #include <potassco/theory_data.h>
 
+#include <atomic>
 #include <cstdio>
 #include <format>
 #include <future>
@@ -613,10 +614,10 @@ class SolveEventHandlerAdapter : public Clasp::EventHandler {
   public:
     //! Construct a solve event handler adapter.
     //!
-    //! This initializes the underlying solve handle, which in turn starts
-    //! solving.
-    SolveEventHandlerAdapter(CallbackLock &lock, ModelImpl &mdl, Control::USolveEventHandler eh)
-        : lock_{&lock}, mdl_{&mdl}, eh_{std::move(eh)} {}
+    //! @param searching flag cleared once the finish event has been delivered
+    SolveEventHandlerAdapter(CallbackLock &lock, std::atomic<bool> &searching, ModelImpl &mdl,
+                             Control::USolveEventHandler eh)
+        : lock_{&lock}, searching_{&searching}, mdl_{&mdl}, eh_{std::move(eh)} {}
 
     //! Intercept and report models.
     auto onModel([[maybe_unused]] Clasp::Solver const &slv, Clasp::Model const &mdl) -> bool override {
@@ -625,15 +626,20 @@ class SolveEventHandlerAdapter : public Clasp::EventHandler {
             mdl_->set_model(&mdl);
             return eh_->on_model(*mdl_);
         }
+        // NOTE: symbols added to a previous model must not carry over
+        mdl_->set_model(&mdl);
         return true;
     }
     //! Intercept finish events and pass them on as on_stats and on_finish events.
     //!
+    //! Once the finish event has been delivered, the search is no longer
+    //! active.
+    //!
     //! @note Log events only go to the event handler of the shared context.
     void onEvent(Clasp::Event const &event) override {
         using namespace Clasp;
-        if (eh_) {
-            if (auto const *res = event_cast<ClaspFacade::StepReady>(event); res != nullptr) {
+        if (auto const *res = event_cast<ClaspFacade::StepReady>(event); res != nullptr) {
+            if (eh_) {
                 try {
                     auto guard = std::scoped_lock{*lock_};
                     if (auto *stats = mdl_->clasp().getStats(); stats != nullptr) {
@@ -646,6 +652,9 @@ class SolveEventHandlerAdapter : public Clasp::EventHandler {
                     ptr_ = std::current_exception();
                 }
             }
+            // NOTE: only cleared after the lock has been released because a
+            // new search may disable the lock
+            searching_->store(false);
         }
     }
 
@@ -686,6 +695,7 @@ class SolveEventHandlerAdapter : public Clasp::EventHandler {
 
   private:
     CallbackLock *lock_;
+    std::atomic<bool> *searching_;
     ModelImpl *mdl_;
     Clasp::SumVec bound_;
     Control::USolveEventHandler eh_;
@@ -725,9 +735,9 @@ constexpr int kill_signal = 9;
 //! The solve handle implementation.
 class SolveHandleImpl : public SolveHandle {
   public:
-    SolveHandleImpl(CallbackLock &lock, ModelImpl &mdl, SolveMode mode, USolveEventHandler eh,
-                    std::function<void()> simplify)
-        : eh_{lock, mdl, std::move(eh)}, hnd_{mdl.clasp().solve(convert(mode), {}, &eh_)},
+    SolveHandleImpl(CallbackLock &lock, std::atomic<bool> &searching, ModelImpl &mdl, SolveMode mode,
+                    USolveEventHandler eh, std::function<void()> simplify)
+        : eh_{lock, searching, mdl, std::move(eh)}, hnd_{mdl.clasp().solve(convert(mode), {}, &eh_)},
           simplify_{std::move(simplify)} {}
 
     ~SolveHandleImpl() override {
@@ -798,25 +808,21 @@ class SolveHandleImpl : public SolveHandle {
     Potassco::LitVec mutable core_;
 };
 
-//! A propagator calling the callbacks of another one while holding the
-//! callback lock.
-//!
-//! In lock-step mode, this serializes the callbacks of all propagators with
-//! each other and with the event handlers of the search. The lock is free
-//! whenever clasp calls a callback because the callbacks only run during
-//! solve calls, which release it.
 //! Forward the warnings of clasp to the logger.
 //!
 //! The handler is only installed if clasp has no event handler yet; the clingo
 //! application, for example, prints clasp's warnings itself.
 //!
-//! Warnings are reported in lock-step with the other callbacks. Because they
-//! can come from any thread, including one holding the callback or logger
-//! lock, waiting for a lock could deadlock. If one of the locks is taken, the
-//! warning is printed to stderr instead.
+//! Warnings are reported in lock-step with the other callbacks. Without an
+//! active search, there are no solver threads, so warnings come from the
+//! caller inside a function of the solver and are passed on directly. During a
+//! search, they can come from any thread, including one holding the callback
+//! lock, so waiting for it could deadlock. If the lock is taken, the warning is
+//! printed to stderr instead.
 class WarningHandler : public Clasp::EventHandler {
   public:
-    WarningHandler(CallbackLock &lock, Logger &log) : lock_{&lock}, log_{&log} {}
+    WarningHandler(CallbackLock &lock, std::atomic<bool> const &searching, Logger &log)
+        : lock_{&lock}, searching_{&searching}, log_{&log} {}
     WarningHandler(WarningHandler const &other) = delete;
     WarningHandler(WarningHandler &&other) = delete;
     auto operator=(WarningHandler const &other) -> WarningHandler & = delete;
@@ -840,26 +846,37 @@ class WarningHandler : public Clasp::EventHandler {
         if (log == nullptr || !log->isWarning()) {
             return;
         }
-        auto callback = std::unique_lock{*lock_, std::try_to_lock};
-        auto logger = std::unique_lock{*log_, std::defer_lock};
-        if (callback.owns_lock() && logger.try_lock()) {
-            if (log_->check(MessageCode::warn)) {
-                log_->print(MessageCode::warn,
-                            std::format("{}: {}", log_->message_prefix(MessageCode::warn), log->msg));
-            }
-        } else {
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-            fprintf(stderr, "warning: %s\n", log->msg);
-            fflush(stderr);
+        if (!log_->check(MessageCode::warn)) {
+            return;
         }
+        auto msg = std::format("{}: {}", log_->message_prefix(MessageCode::warn), log->msg);
+        if (!searching_->load()) {
+            log_->print(MessageCode::warn, msg);
+            return;
+        }
+        if (auto callback = std::unique_lock{*lock_, std::try_to_lock}; callback.owns_lock()) {
+            log_->print(MessageCode::warn, msg);
+            return;
+        }
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+        fprintf(stderr, "%s\n", msg.c_str());
+        fflush(stderr);
     }
 
   private:
     CallbackLock *lock_;
+    std::atomic<bool> const *searching_;
     Logger *log_;
     Clasp::SharedContext *ctx_ = nullptr;
 };
 
+//! A propagator calling the callbacks of another one while holding the
+//! callback lock.
+//!
+//! In lock-step mode, this serializes the callbacks of all propagators with
+//! each other and with the event handlers of the search. The lock is free
+//! whenever clasp calls a callback because the callbacks only run during
+//! solve calls, which release it.
 class LockedPropagator : public Propagator {
   public:
     LockedPropagator(CallbackLock &lock, UPropagator prop) : lock_{&lock}, prop_{std::move(prop)} {}
@@ -978,15 +995,12 @@ class BackendHandleImpl : public BackendHandle {
 struct Solver::Impl : BaseView {
     //! States for step transitions.
     //!
-    //! The initial state is special and is only entered initially. The prepared
-    //! state is entered after some API functions. For example, when
-    //! information about literals is requested that needs help of the solver.
-    //! The grounded and solved states are entered after grounding and
-    //! solving, respectively.
+    //! The initial state is special and is only entered initially. The
+    //! grounded and solved states are entered after grounding and solving,
+    //! respectively.
     enum class State : uint8_t {
         initial,  //< initial step
         grounded, //< step has been grounded
-        prepared, //< step is prepared for solving
         solved,   //< step has been solved
     };
 
@@ -994,8 +1008,8 @@ struct Solver::Impl : BaseView {
 
     Impl(Clasp::ClaspFacade &clasp, Clasp::Cli::ClaspCliConfig &clasp_config, Logger &log, SymbolStore &store,
          Scripts &scripts, SolverOptions opts, bool incremental, FILE *out)
-        : warnings_{lock_, log}, clasp_{start_(clasp, clasp_config, opts.mode, incremental)}, config_{clasp_config},
-          stream_{out}, opts_{std::move(opts)},
+        : warnings_{lock_, searching_, log}, clasp_{start_(clasp, clasp_config, opts.mode, incremental)},
+          config_{clasp_config}, stream_{out}, opts_{std::move(opts)},
           out_{make_output_(store, opts_.mode, opts_.backend_type, opts_.reify_flags)},
           grd_{log, store, opts_.ropts, opts_.gopts, *out_}, scripts_{&scripts} {}
 
@@ -1022,6 +1036,13 @@ struct Solver::Impl : BaseView {
         return &clasp;
     }
 
+    //! Throw if a search is active.
+    void check_idle_() const {
+        if (searching_.load()) {
+            throw std::logic_error("cannot modify or solve the program while a search is active");
+        }
+    }
+
     //! Prepare the solver for grounding.
     void prepare_();
 
@@ -1040,6 +1061,9 @@ struct Solver::Impl : BaseView {
     }
 
     CallbackLock lock_;
+    //! Whether a search has been started and not yet delivered its finish
+    //! event.
+    std::atomic<bool> searching_ = false;
     WarningHandler warnings_;
     std::vector<UPropagator> propagators_;
     TermBaseMap terms_;
@@ -1056,6 +1080,8 @@ struct Solver::Impl : BaseView {
     Grounder grd_;
     Scripts *scripts_;
     State state_ = State::initial;
+    //! Counts the steps to detect solve handles of earlier steps.
+    size_t step_ = 0;
     BuiltinIncludes includes_ = BuiltinIncludes::empty;
     void *data_ = nullptr;
     bool block_main_ = false;
@@ -1448,9 +1474,7 @@ auto Solver::map_model(Clasp::Model const &mdl) -> Model & {
 
 auto Solver::solve(USolveEventHandler handler, PrgLitSpan assumptions, SolveMode mode) -> USolveHandle {
     // NOTE: solver threads of an active search may wait for the lock
-    if (impl_->clasp_->solving()) {
-        throw std::logic_error("cannot solve while a search is active");
-    }
+    impl_->check_idle_();
     impl_->lock_.enable(intersects(mode, SolveMode::lock));
     auto guard = unlock_guard{impl_->lock_};
     impl_->grd_.check_usable();
@@ -1486,8 +1510,20 @@ auto Solver::solve(USolveEventHandler handler, PrgLitSpan assumptions, SolveMode
             }
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
             auto &mdl = static_cast<ModelImpl &>(*impl_->mdl_);
-            return std::make_unique<SolveHandleImpl>(impl_->lock_, mdl, mode, std::move(handler),
-                                                     [impl = impl_.get()] { impl->simplify_(); });
+            // NOTE: the search may finish before the handle is constructed
+            impl_->searching_ = true;
+            try {
+                return std::make_unique<SolveHandleImpl>(impl_->lock_, impl_->searching_, mdl, mode, std::move(handler),
+                                                         [impl = impl_.get(), step = impl_->step_] {
+                                                             // NOTE: the program of a later step is not frozen
+                                                             if (impl->step_ == step) {
+                                                                 impl->simplify_();
+                                                             }
+                                                         });
+            } catch (...) {
+                impl_->searching_ = false;
+                throw;
+            }
         }
     }
     buf().flush();
@@ -1500,6 +1536,7 @@ void Solver::join_includes(BuiltinIncludes includes) {
 
 void Solver::parse_with(std::function<BuiltinIncludes(ProgramBackend *, TheoryBackend *)> const &cb) {
     if (impl_->opts_.mode == AppMode::solve) {
+        impl_->check_idle_();
         auto bck = Impl::AspifBackend{*this};
         impl_->includes_ |= std::invoke(cb, &bck, &bck);
         bck.end_parse();
@@ -1627,6 +1664,7 @@ auto Solver::ground(Input::ProgramParamVec const &params, Ground::ScriptCallback
     -> GroundResult {
     auto res = GroundResult::ok;
     if (impl_->opts_.mode >= AppMode::ground) {
+        impl_->check_idle_();
         impl_->grd_.check_usable();
         impl_->prepare_();
         res = impl_->grd_.ground(params, ctx != nullptr ? ctx : impl_->scripts_, stop);
@@ -1668,6 +1706,7 @@ void Solver::register_propagator(UPropagator propagator) {
 
 auto Solver::backend() -> UBackendHandle {
     if (impl_->backend_ != nullptr && impl_->clasp_->asp() != nullptr && impl_->theory_ != nullptr) {
+        impl_->check_idle_();
         impl_->grd_.check_usable();
         impl_->prepare_();
         return std::make_unique<BackendHandleImpl>(impl_->grd_, *impl_->backend_, *impl_->clasp_->asp(),
@@ -1720,6 +1759,7 @@ void Solver::Impl::prepare_() {
             backend_->begin_step();
         }
         if (state_ == State::solved) {
+            ++step_;
             backend_->begin_step();
             grd_.begin_step();
         }

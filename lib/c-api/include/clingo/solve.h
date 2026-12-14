@@ -56,8 +56,8 @@ typedef unsigned clingo_solve_result_bitset_t;
 //! time and only while the caller is inside a function of the control object
 //! or the solve handle. This is meant for language bindings that do not
 //! support multiple threads. Warnings of the solver are passed to the logger
-//! under the same rule; if that is not possible without waiting, they are
-//! printed to stderr instead.
+//! under the same rule; if that is not possible without waiting during a
+//! search, they are printed to stderr instead.
 enum clingo_solve_mode_e {
     clingo_solve_mode_default = 0, //!< The default solve mode.
     clingo_solve_mode_async = 1,   //!< Enable non-blocking search.
@@ -212,7 +212,8 @@ CLINGO_VISIBILITY_DEFAULT void clingo_solve_handle_close(clingo_solve_handle_t *
 //! @param[out] handle handle to the current search to enumerate models
 //! @return whether the call was successful; might set one of the following error codes:
 //! - ::clingo_result_logic if an earlier grounding was interrupted or failed or
-//!   a search is still active
+//!   a search is still active, that is, it has not yet reported that it
+//!   finished
 CLINGO_VISIBILITY_DEFAULT bool clingo_control_solve(clingo_control_t *control, clingo_solve_mode_bitset_t mode,
                                                     clingo_literal_t const *assumptions, size_t assumptions_size,
                                                     clingo_solve_event_handler_t const *handler, void *data,

@@ -69,9 +69,10 @@ class ground_error : public std::runtime_error {
 
 //! Simple logger to report message to stderr or via a callback.
 //!
-//! The member functions of the logger can be called concurrently; messages
-//! are printed one at a time. The printer may use the logger again on the same
-//! thread. Moving a logger is not thread-safe.
+//! The member functions of the logger can be called concurrently. The lock
+//! only protects the state of the logger; the printer is called without it and
+//! has to take care of concurrent calls itself. Moving a logger is not
+//! thread-safe.
 class Logger {
   public:
     //! Callback to report messages.
@@ -117,12 +118,6 @@ class Logger {
     //!
     //! This keeps all settings but resets the error flag and message limit.
     void reset();
-    //! Lock the logger to print several messages without interruption.
-    void lock() { mut_.lock(); }
-    //! Try to lock the logger without waiting.
-    [[nodiscard]] auto try_lock() -> bool { return mut_.try_lock(); }
-    //! Unlock the logger.
-    void unlock() { mut_.unlock(); }
     //! Explicitly enable or disable coloring.
     //!
     //! Messages reported via a callback are never colored.
@@ -138,7 +133,7 @@ class Logger {
     size_t cur_limit_;
     std::bitset<static_cast<int>(MessageCode::error) + 1> disabled_;
     bool color_;
-    mutable std::recursive_mutex mut_;
+    mutable std::mutex mut_;
 };
 
 //! Helper class to ease logging.
@@ -211,12 +206,16 @@ inline void Logger::set_level(LogLevel level) {
 }
 
 inline void Logger::print(MessageCode code, std::string_view msg) {
-    auto guard = std::scoped_lock{mut_};
+    // NOTE: the printer is called without the lock because it might wait for
+    // locks of its own, like the GIL of Python
     if (p_ != nullptr) {
         try {
             p_(code, msg);
         } catch (std::exception const &e) {
             fprintf(stderr, "logging failed: %s\n", e.what());
+            fflush(stderr);
+        } catch (...) {
+            fprintf(stderr, "logging failed\n");
             fflush(stderr);
         }
     } else {

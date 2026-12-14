@@ -168,13 +168,17 @@ TEST_CASE("solve lock", "[cxx][solve][async]") {
     SECTION("active") {
         // the lock cannot change while a search may wait for it
         auto big = Control{lib, {"0", threads}};
-        big.parse_string("{ a(1..64) }.");
+        big.parse_string("{ a(1..64) }. #program p. c.");
         big.ground({{"base", {}}});
         auto hnd = big.start_solve({}, SolveFlags::async | SolveFlags::lock, MCB{models});
         auto other = std::vector<std::vector<std::string>>{};
         REQUIRE_THROWS_AS(big.start_solve({}, SolveFlags::async, MCB{other}), std::logic_error);
+        REQUIRE_THROWS_AS(big.ground({{"p", {}}}), std::logic_error);
+        REQUIRE_THROWS_AS(big.backend(), std::logic_error);
+        REQUIRE_THROWS_AS(big.parse_string("d."), std::logic_error);
         hnd.cancel();
         REQUIRE(hnd.get().interrupted());
+        big.ground({{"p", {}}});
     }
 }
 #endif
@@ -193,6 +197,18 @@ TEST_CASE("solve warnings", "[cxx][solve][warn]") {
     SECTION("configuration") {
         // clasp warns while the control object is configured
         auto ctl = Control{lib, {"--enum-mode=domRec"}};
+        REQUIRE(warnings ==
+                std::vector<std::string>{"warning: Reasoning mode requires domain heuristic and is ignored."});
+    }
+    SECTION("after lock-step") {
+        // between calls, the caller holds the lock but warnings come from its
+        // own calls
+        auto ctl = Control{lib, {"0"}};
+        ctl.parse_string("{ a }. #program p. b.");
+        ctl.ground({{"base", {}}});
+        REQUIRE(ctl.start_solve({}, SolveFlags::lock).get().satisfiable());
+        ctl.config()["solve"]["enum_mode"] = "domRec";
+        ctl.ground({{"p", {}}});
         REQUIRE(warnings ==
                 std::vector<std::string>{"warning: Reasoning mode requires domain heuristic and is ignored."});
     }
@@ -282,6 +298,72 @@ TEST_CASE("solve extend yield", "[cxx][solve][extend][yield]") {
         REQUIRE(hnd.get().satisfiable());
     }
     REQUIRE(models == std::vector<std::vector<std::string>>{{"a", "b", "c"}});
+}
+
+TEST_CASE("solve extend yield without handler", "[cxx][solve][extend][yield]") {
+    auto lib = Library{};
+    auto ctl = Control{lib, {"0"}};
+    ctl.parse_string("{ a; b }.");
+    ctl.ground({{"base", {}}});
+    auto hnd = ctl.start_solve({}, SolveFlags::yield);
+    auto num = 0;
+    for (auto mdl = hnd.model(); mdl.has_value(); hnd.resume(), mdl = hnd.model()) {
+        // symbols added to a previous model do not carry over
+        REQUIRE(mdl->symbols(ShowFlags::theory).empty());
+        mdl->extend(std::array{Function(lib, "x", {})});
+        ++num;
+    }
+    REQUIRE(num == 4);
+}
+
+TEST_CASE("solve active", "[cxx][solve][active]") {
+    auto lib = Library{};
+    auto ctl = Control{lib, {"0"}};
+    ctl.parse_string("{ a }. #program p. b.");
+    ctl.ground({{"base", {}}});
+    SECTION("finish") {
+        // a search is active until it has delivered its finish event
+        class Nested : public SolveEventHandler {
+          public:
+            explicit Nested(Control &ctl, int &rejected) : ctl_{&ctl}, rejected_{&rejected} {}
+
+          private:
+            void do_finish([[maybe_unused]] SolveResult result) noexcept override {
+                try {
+                    std::ignore = ctl_->start_solve({}, SolveFlags::empty);
+                } catch (std::logic_error const &) {
+                    ++*rejected_;
+                } catch (...) {
+                    // NOTE: any other error fails the test
+                    *rejected_ -= 2;
+                }
+                try {
+                    ctl_->ground({{"p", {}}});
+                } catch (std::logic_error const &) {
+                    ++*rejected_;
+                } catch (...) {
+                    // NOTE: any other error fails the test
+                    *rejected_ -= 2;
+                }
+            }
+            Control *ctl_;
+            int *rejected_;
+        };
+        auto flags = GENERATE(SolveFlags::empty, SolveFlags::async);
+        auto rejected = 0;
+        REQUIRE(ctl.start_solve({}, flags, Nested{ctl, rejected}).get().satisfiable());
+        REQUIRE(rejected == 2);
+    }
+    SECTION("old handle") {
+        // a finished handle can be closed after the next step
+        auto hnd = ctl.start_solve({}, SolveFlags::empty);
+        REQUIRE(hnd.get().satisfiable());
+        ctl.ground({{"p", {}}});
+        auto models = std::vector<std::vector<std::string>>{};
+        REQUIRE(ctl.solve({}, MCB{models}).satisfiable());
+        std::ranges::sort(models);
+        REQUIRE(models == std::vector<std::vector<std::string>>{{"a", "b"}, {"b"}});
+    }
 }
 
 TEST_CASE("solve unsat", "[cxx][solve][unsat]") {
