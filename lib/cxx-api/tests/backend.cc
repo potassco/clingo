@@ -45,6 +45,7 @@ TEST_CASE_METHOD(Fixture, "backend rule", "[cxx][backend][rule]") {
         bck.rule(std::array{a2}, {}, true);
         bck.rule(std::array{a3}, std::array{lit(a2)});
         bck.weight_rule(std::array{a4}, 4, std::to_array<WeightedLiteral>({{lit(a1), 2}, {lit(a2), 1}, {lit(a3), 1}}));
+        bck.close();
     }
     std::vector<std::vector<std::string>> models;
     REQUIRE(ctl.solve({}, MCB{models}).satisfiable());
@@ -60,6 +61,7 @@ TEST_CASE_METHOD(Fixture, "backend edge", "[cxx][backend][edge]") {
         bck.rule(std::array{a, b}, {}, true);
         bck.edge(1, 2, std::array{lit(a)});
         bck.edge(2, 1, std::array{lit(b)});
+        bck.close();
     }
     std::vector<std::vector<std::string>> models;
     REQUIRE(ctl.solve({}, MCB{models}).satisfiable());
@@ -73,6 +75,7 @@ TEST_CASE_METHOD(Fixture, "backend external", "[cxx][backend][external]") {
             auto bck = ctl.backend();
             auto a = bck.atom(fun("a", {}));
             bck.external(a, t);
+            bck.close();
         }
         std::vector<std::vector<std::string>> models;
         REQUIRE(ctl.solve({}, MCB{models}).satisfiable());
@@ -91,6 +94,7 @@ TEST_CASE_METHOD(Fixture, "backend assume", "[cxx][backend][assume]") {
         auto bck = ctl.backend();
         auto a = bck.atom(fun("a", {}));
         bck.rule(std::array{a}, {}, true);
+        bck.close();
     }
 
     auto run = [&](bool t) -> std::vector<std::vector<std::string>> {
@@ -99,6 +103,7 @@ TEST_CASE_METHOD(Fixture, "backend assume", "[cxx][backend][assume]") {
             auto bck = ctl.backend();
             auto a = bck.atom(fun("a", {}));
             bck.assume(std::array{t ? lit(a) : lit(-a)});
+            bck.close();
         }
         std::vector<std::vector<std::string>> models;
         REQUIRE(ctl.solve({}, MCB{models}).satisfiable());
@@ -121,6 +126,7 @@ TEST_CASE_METHOD(Fixture, "backend project", "[cxx][backend][project]") {
         auto d = bck.atom(fun("d"));
         bck.rule(std::array{a, b, c, d});
         bck.project(std::array{a, b});
+        bck.close();
     }
     std::vector<std::vector<std::string>> models;
     REQUIRE(ctl.solve({}, MCB{models}).satisfiable());
@@ -137,6 +143,7 @@ TEST_CASE_METHOD(Fixture, "backend minimize", "[cxx][backend][minimize]") {
         auto d = bck.atom(fun("d"));
         bck.rule(std::array{a, b, c, d}, {}, true);
         bck.minimize(std::to_array<WeightedLiteral>({{lit(a), 1}, {lit(b), -1}, {lit(c), 1}, {lit(d), -1}}));
+        bck.close();
     }
     std::optional<std::vector<std::string>> model;
     {
@@ -178,6 +185,7 @@ TEST_CASE_METHOD(Fixture, "backend heuristic", "[cxx][backend][heuristic]") {
         bck.heuristic(b, HeuristicType::false_, 1);
         bck.heuristic(c, HeuristicType::true_, 1);
         bck.heuristic(d, HeuristicType::false_, 1);
+        bck.close();
     }
     std::vector<std::vector<std::string>> models;
     REQUIRE(ctl.solve({}, MCB{models}).satisfiable());
@@ -199,6 +207,7 @@ TEST_CASE_METHOD(Fixture, "backend theory", "[cxx][backend][theory]") {
         auto fun_term = thy.function("f", std::vector{sym, txt, num});
         auto e = thy.element(std::vector{fun_term, lst, lot, tup}, {});
         std::ignore = thy.atom(0, n, std::vector{e});
+        bck.close();
     }
     REQUIRE(ctl.base().theory().at(0).to_string() == "&p(2) { f(p(2),a,1),[a,1],{1,p(2)},(p(2),a) }");
     REQUIRE(ctl.solve().satisfiable());
@@ -210,9 +219,29 @@ TEST_CASE_METHOD(Fixture, "backend theory", "[cxx][backend][theory]") {
         auto n = fun("p", {});
         auto num = thy.number(1);
         std::ignore = thy.atom(0, n, {}, std::make_pair(std::string("<="), num));
+        bck.close();
     }
     REQUIRE(ctl.base().theory().at(0).to_string() == "&p { } <= 1");
     REQUIRE(ctl.solve().satisfiable());
+}
+
+TEST_CASE_METHOD(Fixture, "backend close", "[cxx][backend][close]") {
+    ctl.ground();
+    SECTION("closed") {
+        auto bck = ctl.backend();
+        bck.close();
+        bck.close();
+        REQUIRE_THROWS_AS(bck.atom(fun("a")), std::logic_error);
+    }
+    SECTION("unclosed") {
+        {
+            auto bck = ctl.backend();
+            bck.rule(std::array{bck.atom(fun("a"))});
+        }
+        std::vector<std::vector<std::string>> models;
+        REQUIRE(ctl.solve({}, MCB{models}).satisfiable());
+        REQUIRE(models == std::vector<std::vector<std::string>>{{}});
+    }
 }
 
 } // namespace Clingo::Test

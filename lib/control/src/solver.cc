@@ -941,19 +941,31 @@ class BackendHandleImpl : public BackendHandle {
             discarded_ = static_cast<prg_lit_t>(prg.endAtom());
         }
     }
-    ~BackendHandleImpl() override { close(); }
 
   private:
-    auto do_program() -> Clasp::Asp::LogicProgram * override { return discarded_ == 0 ? prg_ : nullptr; }
+    auto do_program() -> Clasp::Asp::LogicProgram * override {
+        check_open_();
+        return discarded_ == 0 ? prg_ : nullptr;
+    }
 
-    auto do_theory() -> Output::TheoryData & override { return *theory_; }
+    auto do_theory() -> Output::TheoryData & override {
+        check_open_();
+        return *theory_;
+    }
 
-    auto do_store() -> SymbolStore & override { return grd_->store(); }
+    auto do_store() -> SymbolStore & override {
+        check_open_();
+        return grd_->store();
+    }
 
-    auto do_new_atom() -> prg_lit_t override { return discarded_ == 0 ? backend_->next_lit() : discarded_++; }
+    auto do_new_atom() -> prg_lit_t override {
+        check_open_();
+        return discarded_ == 0 ? backend_->next_lit() : discarded_++;
+    }
 
     auto do_add_atom(Symbol atom) -> prg_lit_t override {
-        if (auto sig = atom.signature(); sig && grd_ != nullptr) {
+        check_open_();
+        if (auto sig = atom.signature(); sig) {
             if (discarded_ != 0) {
                 auto *base = grd_->base().get_base(*sig);
                 auto it = base != nullptr ? base->find(atom) : std::nullopt;
@@ -977,6 +989,12 @@ class BackendHandleImpl : public BackendHandle {
         if (auto *grd = std::exchange(grd_, nullptr); grd != nullptr) {
             end_ground_(added_, *prg_, *grd);
             backend_->end_ground();
+        }
+    }
+
+    void check_open_() const {
+        if (grd_ == nullptr) {
+            throw std::logic_error("backend is closed");
         }
     }
 

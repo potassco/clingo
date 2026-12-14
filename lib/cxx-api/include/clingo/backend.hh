@@ -123,24 +123,16 @@ class TheoryBackend {
         Ptr(Ptr &&other) noexcept : ptr_{std::exchange(other.ptr_, nullptr)} {}
         auto operator=(Ptr const &other) -> Ptr & = delete;
         auto operator=(Ptr &&other) noexcept -> Ptr & {
-            // NOTE: we ensure moves are noexcept and do not throw each object
-            // will be freed in its exception context.
             std::swap(ptr_, other.ptr_);
             return *this;
         }
-        // NOLINTNEXTLINE
-        ~Ptr() noexcept(false) {
-            if (std::uncaught_exceptions() == uncaught_) {
-                close();
-            }
-        }
+        ~Ptr() noexcept { clingo_backend_free(ptr_); }
 
         [[nodiscard]] auto get() const -> clingo_backend_t * { return ptr_; }
-        void close() { Detail::handle_error(clingo_backend_close(std::exchange(ptr_, nullptr))); }
+        void close() const { Detail::handle_error(clingo_backend_close(ptr_)); }
 
       private:
         clingo_backend_t *ptr_ = nullptr;
-        int uncaught_ = std::uncaught_exceptions();
     };
 
     explicit TheoryBackend(clingo_backend_t *backend) : backend_{backend} {}
@@ -152,8 +144,9 @@ class TheoryBackend {
 
 //! Program backend to add atoms and statements.
 //!
-//! The program backend must not be stored. Its destructor finalizes the added
-//! statements.
+//! The program backend must not be stored. It has to be closed with close()
+//! before the control object is used again. Its destructor does not close
+//! it.
 class ProgramBackend : private TheoryBackend {
   public:
     //! Construct a program backend from its C representation.
@@ -165,9 +158,13 @@ class ProgramBackend : private TheoryBackend {
 
     //! Finalize the backend.
     //!
-    //! After closing the backend, it must no longer be used. If this function
-    //! is called, the destructor is guaranteed to not throw.
-    void close() { backend_.close(); }
+    //! After closing the backend, it must no longer be used. Closing an
+    //! already closed backend has no effect.
+    //!
+    //! If the backend is destroyed without closing it, the added statements
+    //! remain in the program but grounding is not finalized. The grounder does
+    //! not know about added facts and added atoms do not appear in models.
+    void close() const { backend_.close(); }
 
     //! Create a fresh program atom.
     //!

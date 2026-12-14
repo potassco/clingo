@@ -1261,10 +1261,7 @@ auto py_backend_manager_traverse(PyObject *self, visitproc visit, void *arg) -> 
 
 auto py_backend_manager_clear(PyObject *self) -> int {
     auto *mgr = py_backend_manager_cast(self);
-    if (mgr->backend != nullptr) {
-        clingo_backend_close(mgr->backend);
-        mgr->backend = nullptr;
-    }
+    clingo_backend_free(std::exchange(mgr->backend, nullptr));
     py_backend_manager_invalidate(mgr);
     Py_CLEAR(mgr->owner);
     return 0;
@@ -1286,8 +1283,7 @@ auto py_backend_manager_enter(PyObject *self, [[maybe_unused]] PyObject *args) -
     }
     auto obj = steal(py_backend_new(state->backend_type, mgr->serial, mgr->backend, self));
     if (obj.get() == nullptr) {
-        clingo_backend_close(mgr->backend);
-        mgr->backend = nullptr;
+        clingo_backend_free(std::exchange(mgr->backend, nullptr));
         return nullptr;
     }
 
@@ -1305,7 +1301,9 @@ auto py_backend_manager_exit(PyObject *self, PyObject *const *args, Py_ssize_t n
     auto *mgr = py_backend_manager_cast(self);
     auto *old = std::exchange(mgr->backend, nullptr);
     py_backend_manager_invalidate(mgr);
-    if (old != nullptr && !clingo_backend_close(old)) {
+    auto closed = clingo_backend_close(old);
+    clingo_backend_free(old);
+    if (!closed) {
         return py_handle_error();
     }
     Py_RETURN_FALSE;

@@ -110,12 +110,14 @@ extern "C" auto clingo_control_backend(clingo_control_t *control, clingo_backend
 extern "C" auto clingo_backend_close(clingo_backend_t *backend) -> bool {
     CLINGO_TRY {
         if (backend != nullptr) {
-            // NOTE: closing can throw and must not happen in the destructor
-            auto handle = std::unique_ptr<CppClingo::Control::BackendHandle>{cpp_cast(backend)};
-            handle->close();
+            cpp_cast(backend)->close();
         }
     }
     CLINGO_CATCH;
+}
+
+extern "C" void clingo_backend_free(clingo_backend_t *backend) {
+    delete cpp_cast(backend); // NOLINT(cppcoreguidelines-owning-memory)
 }
 
 extern "C" auto clingo_backend_rule(clingo_backend_t *backend, bool choice, clingo_atom_t const *head, size_t head_size,

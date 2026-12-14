@@ -42,7 +42,7 @@ namespace CppClingo::Control {
 //!
 //! Logically, adding a block of rules via the backend can be seen like a call
 //! to ground. In fact, ground is called with an empty part list when the
-//! handle is destroyed to run the required finalization logic (grounding
+//! handle is closed to run the required finalization logic (grounding
 //! currently does not involve dedicated initialization).
 //!
 //! Note that symbols added via the backend are not added to the domains of
@@ -79,10 +79,16 @@ class BackendHandle {
     [[nodiscard]] auto new_atom() -> prg_lit_t { return do_new_atom(); }
     //! Close the handle.
     //!
-    //! This functions must be called before continuing to use the associated
-    //! solver.
+    //! This function must be called before continuing to use the associated
+    //! solver. Closing an already closed handle has no effect. All other
+    //! functions throw a logic error once the handle is closed.
     void close() { do_close(); }
     //! Destroy the handle.
+    //!
+    //! The destructor does not close the handle. If the handle is destroyed
+    //! without closing it, the added rules remain in the program but
+    //! grounding is not finalized. The grounder does not know about added
+    //! facts and added atoms do not appear in models.
     virtual ~BackendHandle() = default;
 
   private:

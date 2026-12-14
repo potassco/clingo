@@ -369,7 +369,14 @@ TEST_CASE("c-api-backend") {
                            "clingo_backend_theory_atom"));
     REQUIRE(failed_invalid(clingo_backend_rule(bck, false, nullptr, 1, nullptr, 0), "clingo_backend_rule"));
     REQUIRE(clingo_backend_close(bck));
+    REQUIRE(clingo_backend_close(bck));
     REQUIRE(clingo_backend_close(nullptr));
+    REQUIRE(!clingo_backend_rule(bck, false, nullptr, 0, nullptr, 0));
+    REQUIRE(error_code() == clingo_result_logic);
+    REQUIRE(error_message() == "backend is closed");
+    clingo_clear_error();
+    clingo_backend_free(bck);
+    clingo_backend_free(nullptr);
     clingo_symbol_release(sym);
     clingo_control_release(ctl);
     clingo_lib_release(lib);

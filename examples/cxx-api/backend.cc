@@ -66,6 +66,7 @@ auto main(int argc, char const *argv[]) -> int {
             backend.rule(std::array{atom_d}, std::array{lit_a, lit_b});
             // add rule: :- not d, c.
             backend.rule({}, std::array{-lit_d, lit_c});
+            backend.close();
         }
 
         std::ignore = ctl.solve({}, ModelPrinter{});

@@ -58,9 +58,24 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_control_backend(clingo_control_t *control,
 
 //! Finalize the backend after using it.
 //!
+//! This function must be called before the control object is used again.
+//! The backend must still be freed with clingo_backend_free(). Closing an
+//! already closed backend has no effect. All other backend functions fail
+//! once the backend is closed.
+//!
 //! @param[in] backend the target backend (may be NULL)
 //! @return whether the call was successful
 CLINGO_VISIBILITY_DEFAULT bool clingo_backend_close(clingo_backend_t *backend);
+
+//! Free the backend.
+//!
+//! The function does not close the backend. If it is freed without closing
+//! it, the added statements remain in the program but grounding is not
+//! finalized. The grounder does not know about added facts and added atoms do
+//! not appear in models.
+//!
+//! @param[in] backend the target backend (may be NULL)
+CLINGO_VISIBILITY_DEFAULT void clingo_backend_free(clingo_backend_t *backend);
 
 //! Add a rule to the program.
 //!

@@ -144,6 +144,7 @@ TEST_CASE_METHOD(Fixture, "observe", "[cxx][observe]") {
         auto b = backend.atom(Function(lib, "b"));
         auto c = backend.atom(Function(lib, "c"));
         backend.assume(std::array{lit(a), lit(b), lit(c)});
+        backend.close();
     }
     ctl.observe(obs);
     REQUIRE(obs.begin_steps == 4);

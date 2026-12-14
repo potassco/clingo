@@ -167,6 +167,7 @@ out:
         fprintf(stderr, "Error: %.*s\n", (int)err_msg.size, err_msg.data);
     }
 
+    clingo_backend_free(backend);
     clingo_control_release(ctl);
     clingo_lib_release(lib);
 
