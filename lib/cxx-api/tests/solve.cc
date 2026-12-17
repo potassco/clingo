@@ -351,7 +351,8 @@ TEST_CASE("solve warnings", "[cxx][solve][warn]") {
 
 TEST_CASE("solve assume", "[cxx][solve][assume]") {
     auto lib = Library{};
-    auto ctl = Control{lib, {"0"}};
+    auto threads = GENERATE(std::string_view{"--parallel-mode=1"}, std::string_view{"--parallel-mode=2"});
+    auto ctl = Control{lib, {"0", threads}};
     ctl.parse_string("{a; b; c}. :- a, b.");
     ctl.ground({{"base", {}}});
 
@@ -372,6 +373,12 @@ TEST_CASE("solve assume", "[cxx][solve][assume]") {
         auto models = std::vector<std::vector<std::string>>{};
         REQUIRE(ctl.solve(assumptions, MCB{models}).satisfiable());
         REQUIRE(models == std::vector<std::vector<std::string>>{{"a", "c"}});
+    }
+    // assumptions only apply to the solve call they are passed to
+    {
+        auto models = std::vector<std::vector<std::string>>{};
+        REQUIRE(ctl.solve({}, MCB{models}).satisfiable());
+        REQUIRE(models.size() == 6);
     }
 }
 
