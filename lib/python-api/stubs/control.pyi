@@ -328,6 +328,9 @@ class Control:
         """
         Inspect the ground program of the current step.
 
+        The program has to be solved; if it is converted, a `RuntimeError` is
+        raised.
+
         Args:
             observer: The program observer to inspect the program.
             preprocess: Whether the program should be preprocessed first.
@@ -533,6 +536,9 @@ class Control:
     ) -> None:
         """
         Write the current logic program in aspif format.
+
+        The program has to be solved; if it is converted, a `RuntimeError` is
+        raised.
 
         If `path` is `None`, the program is written to clingo's internal output
         buffer, which is available via `clingo.control.Control.buffer`. Otherwise,

@@ -449,8 +449,12 @@ auto atom_is_fact(Clasp::Asp::LogicProgram const &prg, Clasp::Solver const *slv,
 //! Implementation of the model interface.
 class ModelImpl : public Model, private SolveControl {
   public:
-    ModelImpl(Ground::Bases const &bases, TermBaseMap &terms, Clasp::ClaspFacade &clasp)
-        : bases_{&bases}, terms_{&terms}, clasp_{&clasp} {
+    //! Construct a model.
+    //!
+    //! The bases and the program passed to clasp are taken from the given
+    //! view. If the program is converted instead of solved, clasp solves an
+    //! empty program and models contain no atoms.
+    ModelImpl(BaseView const &base, Clasp::ClaspFacade &clasp) : base_{&base}, clasp_{&clasp} {
         clasp_->ctx.output.add(extend_);
     }
     ~ModelImpl() override { clasp_->ctx.output.remove(extend_); }
@@ -485,7 +489,7 @@ class ModelImpl : public Model, private SolveControl {
         if (auto show_a = intersects(type, SymbolSelectFlags::atoms),
             show_s = intersects(type, SymbolSelectFlags::shown);
             show_a || show_s) {
-            for (auto const &base : bases_->atoms()) {
+            for (auto const &base : base_->bases().atoms()) {
                 for (size_t i = 0, e = show_a ? base.second->size() : base.second->num_shown(); i != e; ++i) {
                     auto [sym, state] = *base.second->nth(i);
                     if (mdl_->isTrue(solver_literal(state.id))) {
@@ -494,9 +498,10 @@ class ModelImpl : public Model, private SolveControl {
                 }
             }
         }
-        if (intersects(type, SymbolSelectFlags::terms | SymbolSelectFlags::shown)) {
-            for (auto const &[term, term_id] : *terms_) {
-                if (clasp_program().isShowTermTrue(*mdl_, term_id)) {
+        if (auto const *prg = clasp_program();
+            prg != nullptr && intersects(type, SymbolSelectFlags::terms | SymbolSelectFlags::shown)) {
+            for (auto const &[term, term_id] : base_->term_base()) {
+                if (prg->isShowTermTrue(*mdl_, term_id)) {
                     res.emplace_back(*term);
                 }
             }
@@ -528,7 +533,7 @@ class ModelImpl : public Model, private SolveControl {
         if (sym.type() != SymbolType::function) {
             return false;
         }
-        auto *base = bases_->get_base(std::tuple{sym.name(), sym.args().size(), sym.has_classical_sign()});
+        auto *base = base_->bases().get_base(std::tuple{sym.name(), sym.args().size(), sym.has_classical_sign()});
         if (base == nullptr) {
             return false;
         }
@@ -548,7 +553,11 @@ class ModelImpl : public Model, private SolveControl {
 
     [[nodiscard]] auto do_is_consequence(prg_lit_t lit) const -> ConsequenceType override {
         assert(mdl_ != nullptr);
-        switch (Clasp::Asp::isConsequence(clasp_program(), lit, *mdl_)) {
+        auto const *prg = clasp_program();
+        if (prg == nullptr) {
+            return mdl_->isTrue(solver_literal(lit)) ? ConsequenceType::true_ : ConsequenceType::false_;
+        }
+        switch (Clasp::Asp::isConsequence(*prg, lit, *mdl_)) {
             case Clasp::value_true: {
                 return ConsequenceType::true_;
             }
@@ -597,26 +606,31 @@ class ModelImpl : public Model, private SolveControl {
         std::ignore = mdl_->ctx->commitClause(lits_);
     }
 
-    [[nodiscard]] auto do_bases() const -> Ground::Bases const & override { return *bases_; }
+    [[nodiscard]] auto do_bases() const -> Ground::Bases const & override { return base_->bases(); }
 
-    [[nodiscard]] auto do_term_base() const -> TermBaseMap const & override { return *terms_; }
+    [[nodiscard]] auto do_term_base() const -> TermBaseMap const & override { return base_->term_base(); }
 
-    [[nodiscard]] auto do_clasp_program() const -> Clasp::Asp::LogicProgram const & override {
-        return clasp_->asp() != nullptr ? *clasp_->asp() : throw std::runtime_error("not in solving mode");
+    [[nodiscard]] auto do_clasp_program() const -> Clasp::Asp::LogicProgram const * override {
+        return base_->clasp_program();
     }
 
     [[nodiscard]] auto do_is_fact(prg_lit_t atom) const -> bool override {
         // NOTE: the search is active while the model is inspected
-        return atom_is_fact(clasp_program(), nullptr, atom);
+        auto const *prg = clasp_program();
+        return prg != nullptr && atom_is_fact(*prg, nullptr, atom);
     }
 
     //! Map the given program literal to its solver literal.
+    //!
+    //! Atoms of converted programs are false.
     [[nodiscard]] auto solver_literal(std::integral auto lit) const -> Clasp::Literal {
-        return Clasp::Asp::solverLiteral(clasp_program(), static_cast<prg_lit_t>(lit));
+        if (auto const *prg = clasp_program(); prg != nullptr) {
+            return Clasp::Asp::solverLiteral(*prg, static_cast<prg_lit_t>(lit));
+        }
+        return lit < 0 ? Clasp::lit_true : Clasp::lit_false;
     }
 
-    Ground::Bases const *bases_;
-    TermBaseMap *terms_;
+    BaseView const *base_;
     Clasp::ClaspFacade *clasp_;
     Clasp::Model const *mdl_ = nullptr;
     std::vector<Clasp::Literal> lits_;
@@ -1177,16 +1191,21 @@ struct Solver::Impl : BaseView {
 
     [[nodiscard]] auto do_term_base() const -> TermBaseMap const & override { return terms_; }
 
-    [[nodiscard]] auto do_clasp_program() const -> Clasp::Asp::LogicProgram const & override {
-        return clasp_->asp() != nullptr ? *clasp_->asp() : throw std::runtime_error("not in solving mode");
+    // NOTE: in convert modes, clasp only solves an empty stand-in program,
+    // whose atoms are unrelated to the converted ones
+    [[nodiscard]] auto do_clasp_program() const -> Clasp::Asp::LogicProgram const * override {
+        return opts_.mode == AppMode::solve && opts_.backend_type == BackendType::clasp ? clasp_->asp() : nullptr;
     }
 
     [[nodiscard]] auto do_is_fact(prg_lit_t atom) const -> bool override {
+        auto const *prg = clasp_program();
+        if (prg == nullptr) {
+            return false;
+        }
         // NOTE: the solver must not be inspected while it is searching or if
         // a search left it broken
-        auto use_solver = opts_.mode == AppMode::solve && opts_.backend_type == BackendType::clasp &&
-                          handle_.top_level && clasp_->ctx.ok();
-        return atom_is_fact(clasp_program(), use_solver ? clasp_->ctx.master() : nullptr, atom);
+        auto use_solver = handle_.top_level && clasp_->ctx.ok();
+        return atom_is_fact(*prg, use_solver ? clasp_->ctx.master() : nullptr, atom);
     }
 
     CallbackLock lock_;
@@ -1631,7 +1650,7 @@ auto Solver::solve(USolveEventHandler handler, PrgLitSpan assumptions, SolveMode
 
         if (prepared) {
             if (impl_->mdl_ == nullptr) {
-                impl_->mdl_ = std::make_unique<ModelImpl>(impl_->grd_.base(), impl_->terms_, *impl_->clasp_);
+                impl_->mdl_ = std::make_unique<ModelImpl>(*impl_, *impl_->clasp_);
             } else {
                 // NOLINTNEXTLINE
                 static_cast<ModelImpl *>(impl_->mdl_.get())->set_model(nullptr);
@@ -1929,7 +1948,11 @@ void Solver::Impl::prepare_() {
 }
 
 auto BaseView::clasp_theory() const -> Potassco::TheoryData const & {
-    return clasp_program().theoryData();
+    if (auto const *prg = clasp_program(); prg != nullptr) {
+        return prg->theoryData();
+    }
+    static auto const empty = Potassco::TheoryData{};
+    return empty;
 }
 
 auto Solver::buf() -> Util::OutputBuffer & {

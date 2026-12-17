@@ -252,6 +252,9 @@ class Control {
     //! each major operation like grounding, so the preamble flag should be set
     //! explicitly in this case.
     //!
+    //! The program has to be solved; if it is converted, a std::runtime_error
+    //! is thrown.
+    //!
     //! @param path the path to the ASPIF file
     //! @param flags the flags to use when writing the ASPIF file
     void write_aspif(std::optional<std::string_view> path, WriteAspifFlags flags = WriteAspifFlags::none) const {
@@ -625,6 +628,9 @@ class Control {
     }
 
     //! Inspect the current ground program held by the control object.
+    //!
+    //! The program has to be solved; if it is converted, a std::runtime_error
+    //! is thrown.
     //!
     //! @param obs the observer to use for inspecting the program
     //! @param preprocess whether to preprocess the program before observing

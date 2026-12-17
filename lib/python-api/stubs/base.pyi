@@ -827,7 +827,7 @@ class Base(Mapping[tuple[str, int, bool], AtomBase]):
         Check whether the atom of a literal has been introduced in the current step.
 
         Note that all literals introduced before the last solve call are considered
-        from a previous step.
+        from a previous step. If the program is converted instead of solved, the answer is false.
 
         Args:
             literal: The literal to check (its sign is ignored, it must not be zero).
@@ -839,6 +839,8 @@ class Base(Mapping[tuple[str, int, bool], AtomBase]):
     def is_external(self, literal: int, /) -> bool:
         """
         Check whether the atom of the given program literal is an external.
+
+        If the program is converted instead of solved, the answer is false.
 
         Args:
             literal: The literal to check (its sign is ignored, it must not be zero).
@@ -869,6 +871,8 @@ class Base(Mapping[tuple[str, int, bool], AtomBase]):
         """
         Check whether the atom of the literal is part of a `#project` directive.
 
+        If the program is converted instead of solved, the answer is false.
+
         Args:
             literal: The literal to check (its sign is ignored, it must not be zero).
 
@@ -879,6 +883,8 @@ class Base(Mapping[tuple[str, int, bool], AtomBase]):
     def is_shown(self, literal: int, /) -> bool:
         """
         Check whether the atom of the literal is shown via a `#show` directive.
+
+        If the program is converted instead of solved, the answer is false.
 
         Args:
             literal: The literal to check (its sign is ignored, it must not be zero).

@@ -111,7 +111,7 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_base_is_fact(clingo_base_t const *atoms, c
 //!
 //! The sign of the literal is ignored. An atom is external if it has been
 //! defined using an external directive and has not been released or defined
-//! by a rule.
+//! by a rule. If the program is converted instead of solved, the answer is false.
 //!
 //! @param[in] atoms the target
 //! @param[in] literal the literal (must not be zero)
@@ -123,7 +123,7 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_base_is_external(clingo_base_t const *atom
 //! Check whether the atom of the given literal is shown.
 //!
 //! The sign of the literal is ignored. An atom is shown if it has been shown
-//! by a show directive.
+//! by a show directive. If the program is converted instead of solved, the answer is false.
 //!
 //! @param[in] atoms the target
 //! @param[in] literal the literal (must not be zero)
@@ -135,7 +135,7 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_base_is_shown(clingo_base_t const *atoms, 
 //! Check whether the atom of the given literal is subject to projection.
 //!
 //! The sign of the literal is ignored. An atom is subject to projection if it
-//! occurred in a project directive.
+//! occurred in a project directive. If the program is converted instead of solved, the answer is false.
 //!
 //! @param[in] atoms the target
 //! @param[in] literal the literal (must not be zero)
@@ -147,7 +147,7 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_base_is_projected(clingo_base_t const *ato
 //! Check whether the atom of a literal has been introduced in the current step.
 //!
 //! Note that all literals introduced before the last solve call are considered
-//! from a previous step.
+//! from a previous step. If the program is converted instead of solved, the answer is false.
 //!
 //! @param[in] atoms the target
 //! @param[in] literal the literal (its sign is ignored, it must not be zero)

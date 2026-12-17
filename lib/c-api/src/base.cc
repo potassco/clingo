@@ -49,7 +49,8 @@ auto atom_of(clingo_literal_t lit, std::source_location loc = std::source_locati
     return std::abs(lit);
 }
 
-auto get_program(clingo_base_t const *base) -> Clasp::Asp::LogicProgram const & {
+//! Get the program passed to clasp or nullptr if the program is converted.
+auto get_program(clingo_base_t const *base) -> Clasp::Asp::LogicProgram const * {
     return cpp_cast(base)->clasp_program();
 }
 
@@ -57,8 +58,13 @@ auto get_theory(clingo_theory_base_t const *theory) -> Potassco::TheoryData cons
     return cpp_cast(theory)->clasp_theory();
 }
 
+//! Get the program passed to clasp.
+//!
+//! The theory data of a converted program is empty, so there are no theory
+//! elements whose conditions could be extracted.
 auto get_program(clingo_theory_base_t const *theory) -> Clasp::Asp::LogicProgram const & {
-    return cpp_cast(theory)->clasp_program();
+    auto const *prg = cpp_cast(theory)->clasp_program();
+    return prg != nullptr ? *prg : throw std::runtime_error("not in solving mode");
 }
 
 [[nodiscard]] auto element_condition(clingo_theory_base_t const *theory, clingo_id_t id)
@@ -226,7 +232,9 @@ extern "C" auto clingo_base_is_fact(clingo_base_t const *atoms, clingo_literal_t
 extern "C" auto clingo_base_is_shown(clingo_base_t const *atoms, clingo_literal_t literal, bool *is_shown) -> bool {
     CLINGO_TRY {
         require(not_null(atoms, is_shown));
-        *is_shown = get_program(atoms).isShown(atom_of(literal));
+        auto atom = atom_of(literal);
+        auto const *prg = get_program(atoms);
+        *is_shown = prg != nullptr && prg->isShown(atom);
     }
     CLINGO_CATCH;
 }
@@ -235,7 +243,9 @@ extern "C" auto clingo_base_is_projected(clingo_base_t const *atoms, clingo_lite
     -> bool {
     CLINGO_TRY {
         require(not_null(atoms, is_projected));
-        *is_projected = get_program(atoms).isProjected(atom_of(literal));
+        auto atom = atom_of(literal);
+        auto const *prg = get_program(atoms);
+        *is_projected = prg != nullptr && prg->isProjected(atom);
     }
     CLINGO_CATCH;
 }
@@ -244,7 +254,9 @@ extern "C" auto clingo_base_is_external(clingo_base_t const *atoms, clingo_liter
     -> bool {
     CLINGO_TRY {
         require(not_null(atoms, is_external));
-        *is_external = get_program(atoms).isExternal(atom_of(literal));
+        auto atom = atom_of(literal);
+        auto const *prg = get_program(atoms);
+        *is_external = prg != nullptr && prg->isExternal(atom);
     }
     CLINGO_CATCH;
 }
@@ -252,7 +264,9 @@ extern "C" auto clingo_base_is_external(clingo_base_t const *atoms, clingo_liter
 extern "C" auto clingo_base_is_current(clingo_base_t const *atoms, clingo_literal_t literal, bool *is_current) -> bool {
     CLINGO_TRY {
         require(not_null(atoms, is_current));
-        *is_current = get_program(atoms).isNew(atom_of(literal));
+        auto atom = atom_of(literal);
+        auto const *prg = get_program(atoms);
+        *is_current = prg != nullptr && prg->isNew(atom);
     }
     CLINGO_CATCH;
 }
@@ -322,11 +336,14 @@ extern "C" auto clingo_term_base_condition(clingo_term_base_t const *terms, size
         res_lits.clear();
         res_sizes.clear();
         uint32_t sz = 0;
-        for (auto cond : cpp_cast(terms)->clasp_program().getShowTerm(term_id).conditions()) {
-            // NOLINTNEXTLINE(bugprone-bitwise-pointer-cast)
-            res_lits.emplace_back(std::bit_cast<clingo_literal_t const *>(cond.data()));
-            res_sizes.emplace_back(cond.size());
-            ++sz;
+        // NOTE: the conditions of converted programs are unknown
+        if (auto const *prg = cpp_cast(terms)->clasp_program(); prg != nullptr) {
+            for (auto cond : prg->getShowTerm(term_id).conditions()) {
+                // NOLINTNEXTLINE(bugprone-bitwise-pointer-cast)
+                res_lits.emplace_back(std::bit_cast<clingo_literal_t const *>(cond.data()));
+                res_sizes.emplace_back(cond.size());
+                ++sz;
+            }
         }
         set_opt(literals, res_lits.data());
         set_opt(sizes, res_sizes.data());

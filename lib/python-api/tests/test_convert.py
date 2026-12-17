@@ -8,6 +8,7 @@ import pytest
 from clingo.backend import ExternalType
 from clingo.control import Control
 from clingo.core import Library
+from clingo.solve import Model
 from clingo.symbol import Function
 
 
@@ -163,6 +164,27 @@ class TestConvert:
             0
             """)
 
+    @pytest.mark.parametrize(
+        "ctl", ["text", "aspif", "smodels", "reify"], indirect=True
+    )
+    def test_base(self, lib: Library, ctl: Control) -> None:
+        """
+        Test that base queries know nothing about converted programs.
+        """
+        ctl.parse_string("a. #external e. #show e/0.")
+        ctl.ground()
+        for name in ["a", "e"]:
+            atom = ctl.base.get(Function(lib, name))
+            assert atom is not None
+            lit = atom.literal
+            assert not ctl.base.is_fact(lit)
+            assert not ctl.base.is_external(lit)
+            assert not ctl.base.is_shown(lit)
+            assert not ctl.base.is_projected(lit)
+            assert not ctl.base.is_current(lit)
+        with pytest.raises(RuntimeError, match="not in solving mode"):
+            ctl.write_aspif()
+
     def test_aspif_single_shot(self, lib: Library) -> None:
         """
         Test that single-shot aspif conversion omits the incremental tag.
@@ -172,6 +194,33 @@ class TestConvert:
         ctl.ground()
         ctl.solve()
         assert ctl.buffer.splitlines()[0] == "asp 2 0 0"
+
+    @pytest.mark.parametrize("ctl", ["aspif", "smodels", "reify"], indirect=True)
+    def test_empty_model(self, lib: Library, ctl: Control) -> None:
+        """
+        Test that converted programs have one empty model.
+        """
+        ctl.parse_string("a. {b}. #show a/0. #show b/0.")
+        ctl.ground()
+        lit = ctl.base.get(Function(lib, "a")).literal
+        found: list[tuple[list[str], list[str], bool, bool, bool]] = []
+        consequences: list[tuple[bool | None, bool | None]] = []
+
+        def on_model(m: Model) -> None:
+            found.append(
+                (
+                    [str(sym) for sym in m.symbols(shown=True)],
+                    [str(sym) for sym in m.symbols(atoms=True)],
+                    m.contains(Function(lib, "a")),
+                    m.is_true(lit),
+                    m.is_true(-lit),
+                )
+            )
+            consequences.append((m.is_consequence(lit), m.is_consequence(-lit)))
+
+        assert ctl.solve(on_model=on_model).satisfiable
+        assert found == [([], [], False, False, True)]
+        assert consequences == [(False, True)]
 
     @param("reify")
     def test_reify(self, ctl: Control) -> None:

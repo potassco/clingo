@@ -117,9 +117,15 @@ class BaseView {
     [[nodiscard]] auto bases() const -> Ground::Bases const & { return do_bases(); }
     //! Get a reference to the underlying term bases.
     [[nodiscard]] auto term_base() const -> TermBaseMap const & { return do_term_base(); }
-    //! Get a reference to the underlying clasp program.
-    [[nodiscard]] auto clasp_program() const -> Clasp::Asp::LogicProgram const & { return do_clasp_program(); }
-    //! Get a reference to the theory data of the underlying clasp program.
+    //! Get the program passed to clasp.
+    //!
+    //! @return the program or nullptr if the program is converted instead of
+    //! solved
+    [[nodiscard]] auto clasp_program() const -> Clasp::Asp::LogicProgram const * { return do_clasp_program(); }
+    //! Get the theory data of the program passed to clasp.
+    //!
+    //! @return the theory data, which is empty if the program is converted
+    //! instead of solved
     [[nodiscard]] auto clasp_theory() const -> Potassco::TheoryData const &;
     //! Check whether the given atom is a fact.
     //!
@@ -138,7 +144,7 @@ class BaseView {
   private:
     [[nodiscard]] virtual auto do_bases() const -> Ground::Bases const & = 0;
     [[nodiscard]] virtual auto do_term_base() const -> TermBaseMap const & = 0;
-    [[nodiscard]] virtual auto do_clasp_program() const -> Clasp::Asp::LogicProgram const & = 0;
+    [[nodiscard]] virtual auto do_clasp_program() const -> Clasp::Asp::LogicProgram const * = 0;
     [[nodiscard]] virtual auto do_is_fact(prg_lit_t atom) const -> bool = 0;
 };
 

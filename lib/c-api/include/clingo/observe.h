@@ -172,6 +172,9 @@ typedef struct clingo_observer {
 //! grounding step. Ground programs from previous steps are discarded when
 //! calling clingo_control_solve().
 //!
+//! The program has to be solved; if it is converted, the call fails with
+//! ::clingo_result_runtime.
+//!
 //! @param[in] control the control object
 //! @param[in] observer the observer to use
 //! @param[in] data user data for the observer
@@ -188,6 +191,9 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_control_observe(clingo_control_t *control,
 //! buffer is currently empty. In application mode, the buffer is printed to
 //! stdout and cleared after each major operation like grounding, so the
 //! preamble flag should be set explicitly in this case.
+//!
+//! The program has to be solved; if it is converted, the call fails with
+//! ::clingo_result_runtime.
 //!
 //! @param[in] control the target control
 //! @param[in] path the path to the file to write to

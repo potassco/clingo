@@ -659,6 +659,8 @@ class Base {
 
     //! Check whether the atom of the given program literal is external.
     //!
+    //! If the program is converted instead of solved, the answer is false.
+    //!
     //! @param lit the program literal to check (its sign is ignored, it must not be zero)
     //! @return whether the atom of the literal is external
     [[nodiscard]] auto is_external(ProgramLiteral lit) const -> bool {
@@ -678,6 +680,8 @@ class Base {
 
     //! Check whether the atom of the given program literal is shown.
     //!
+    //! If the program is converted instead of solved, the answer is false.
+    //!
     //! @param lit the program literal to check (its sign is ignored, it must not be zero)
     //! @return whether the atom of the literal is shown
     [[nodiscard]] auto is_shown(ProgramLiteral lit) const -> bool {
@@ -686,6 +690,8 @@ class Base {
 
     //! Check whether the atom of the given program literal is projected.
     //!
+    //! If the program is converted instead of solved, the answer is false.
+    //!
     //! @param lit the program literal to check (its sign is ignored, it must not be zero)
     //! @return whether the atom of the literal is projected
     [[nodiscard]] auto is_projected(ProgramLiteral lit) const -> bool {
@@ -693,6 +699,8 @@ class Base {
     }
 
     //! Check whether the atom of the program literal belongs to the current solving step.
+    //!
+    //! If the program is converted instead of solved, the answer is false.
     //!
     //! @param lit the program literal to check (its sign is ignored, it must not be zero)
     //! @return whether the atom of the literal belongs to the current step

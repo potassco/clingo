@@ -21,6 +21,16 @@ using namespace CppClingo::CAPI;
 namespace CppClingo::CAPI {
 namespace {
 
+//! Get the program passed to clasp, which does not exist if the program is converted.
+auto solver_program(clingo_control_t *control) -> Clasp::Asp::LogicProgram & {
+    auto const *prg = control->slv->base().clasp_program();
+    if (prg == nullptr) {
+        throw std::runtime_error("not in solving mode");
+    }
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+    return const_cast<Clasp::Asp::LogicProgram &>(*prg);
+}
+
 auto map(Potassco::WeightLitSpan lits) -> clingo_weighted_literal_t * {
     // NOTE: a reinterpret_cast should be safe as well
     thread_local auto ret = std::vector<clingo_weighted_literal_t>{};
@@ -304,8 +314,7 @@ extern "C" auto clingo_control_observe(clingo_control_t *control, clingo_observe
                                        bool preprocess) -> bool {
     CLINGO_TRY {
         require(not_null(control, observer));
-        // NOLINTNEXTLINE
-        auto &prg = const_cast<Clasp::Asp::LogicProgram &>(control->slv->base().clasp_program());
+        auto &prg = solver_program(control);
         if (preprocess) {
             prg.endProgram();
         }
@@ -325,8 +334,7 @@ extern "C" auto clingo_control_write_aspif(clingo_control_t *control, char const
             clingo_write_aspif_mode_preamble | clingo_write_aspif_mode_preamble_auto | clingo_write_aspif_mode_append |
             clingo_write_aspif_mode_preprocess | clingo_write_aspif_mode_symbols;
         require(control != nullptr && valid_span(path, size) && (mode & ~modes) == 0);
-        // NOLINTNEXTLINE
-        auto &prg = const_cast<Clasp::Asp::LogicProgram &>(control->slv->base().clasp_program());
+        auto &prg = solver_program(control);
         if ((mode & clingo_write_aspif_mode_preprocess) != 0) {
             prg.endProgram();
         }
