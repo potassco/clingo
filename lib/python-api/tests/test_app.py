@@ -7,7 +7,7 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from tempfile import NamedTemporaryFile
 from typing import Any
 
@@ -15,6 +15,7 @@ import pytest
 from clingo.app import App, AppOptions, Flag, clingo_main
 from clingo.control import Control
 from clingo.core import Library, Logger, MessageType
+from clingo.solve import Model
 from util import MCB, FunctionLogger, needs_processes
 
 # prefix of output lines reporting test events
@@ -97,6 +98,21 @@ class SingleShotApp(App):
         control.solve()
 
 
+class PrintModelApp(App):
+    """
+    Application without a main function that prints models itself.
+    """
+
+    def __init__(self, logger: Logger):
+        super().__init__("test", logger=logger)
+
+    def print_model(self, model: Model, default_printer: Callable[[], None]) -> None:
+        """
+        Report the shown symbols of the model.
+        """
+        emit("model", sorted(str(sym) for sym in model.symbols(shown=True)))
+
+
 def app_main(name: str, args: list[str]) -> int:
     """
     Run the given application; arguments before -- are passed to it.
@@ -108,7 +124,8 @@ def app_main(name: str, args: list[str]) -> int:
         emit("message", code.name, re.sub("^.*:(?=[0-9]+:)", "", msg))
 
     logger = FunctionLogger(log)
-    app: App = AppTest(*app_args, logger) if name == "test" else SingleShotApp(logger)
+    apps = {"test": AppTest, "single-shot": SingleShotApp, "print-model": PrintModelApp}
+    app: App = apps[name](*app_args, logger)
     return int(clingo_main(Library(), args, app))
 
 
@@ -199,6 +216,16 @@ class TestApplication:
         """
         _, _, output = run_app("single-shot", "a.", "--convert=aspif", *args)
         assert output[:1] == [header]
+
+    @needs_processes
+    @pytest.mark.parametrize("args", [[], ["--single-shot"]])
+    def test_app_print_model(self, args: list[str]):
+        """
+        Test that models can be inspected when printing them without a main function.
+        """
+        ret, events, _ = run_app("print-model", "{ a }. b :- a.", "0", *args)
+        assert ret == 30
+        assert sorted(events) == [["model", []], ["model", ["a", "b"]]]
 
 
 if __name__ == "__main__" and len(sys.argv) >= 3 and sys.argv[1] == "run-app":

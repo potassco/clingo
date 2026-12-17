@@ -119,6 +119,8 @@ extern "C" auto clingo_control_new(clingo_lib_t *lib, clingo_string_t const *arg
                                                                 opts.solver_options(),
                                                                 !opts.solver_options().single_shot, nullptr);
         opts.apply(*slv);
+        // NOTE: in single-shot mode, the program is kept to inspect models
+        slv->enable_updates();
         *control = new clingo_control{lib, std::move(log), std::move(slv), std::move(slv_cfg), std::move(clasp)};
     }
     CLINGO_CATCH;

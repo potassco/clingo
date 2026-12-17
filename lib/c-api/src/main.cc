@@ -293,6 +293,10 @@ class ClingoApp : public Clasp::Cli::ClaspAppBase {
                 slv.enable_updates();
                 app_.main(ctl_.get(), in);
             } else {
+                // NOTE: models printed by the application need the program
+                if (app_.has_print_model()) {
+                    slv.keep_program();
+                }
                 ctl_->slv->main(std::vector<std::string_view>{in.begin(), in.end()});
             }
         } else {

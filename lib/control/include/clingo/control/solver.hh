@@ -218,7 +218,16 @@ class Solver {
     //! Prepare the solver for multi-shot solving.
     //!
     //! In single-shot mode, the program is only kept and not made updatable.
+    //! This keeps the mapping from program atoms to solver literals for
+    //! inspecting models and the program after the search.
     void enable_updates();
+
+    //! Keep the program after the search without making it updatable.
+    //!
+    //! This keeps the mapping from program atoms to solver literals for
+    //! inspecting models, which clasp otherwise releases when preparing the
+    //! search.
+    void keep_program();
 
     //! Enable the given includes.
     //!
@@ -246,7 +255,7 @@ class Solver {
     //!
     //! A control has at most one solve or ground handle. While it exists, the
     //! program cannot be parsed, grounded, extended via the backend, or solved
-    //! again.
+    //! again. In single-shot mode, this holds for good once solving started.
     //!
     //! @param handler optional event handler
     //! @param assumptions assumptions for solving

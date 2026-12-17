@@ -1176,6 +1176,9 @@ struct Solver::Impl : BaseView {
         if (handle_.open) {
             throw std::logic_error("cannot modify or solve the program while a solve or ground handle is open");
         }
+        if (single_shot_solved_) {
+            throw std::logic_error("cannot modify or solve a single-shot program after solving");
+        }
     }
 
     //! Prepare the solver for grounding.
@@ -1231,6 +1234,8 @@ struct Solver::Impl : BaseView {
     BuiltinIncludes includes_ = BuiltinIncludes::empty;
     void *data_ = nullptr;
     HandleState handle_;
+    //! Whether the single search of a single-shot program has been started.
+    bool single_shot_solved_ = false;
     bool block_main_ = false;
 };
 
@@ -1583,7 +1588,14 @@ void Solver::enable_updates() {
     }
 }
 
+void Solver::keep_program() {
+    if (impl_->opts_.mode == AppMode::solve) {
+        impl_->clasp_->keepProgram();
+    }
+}
+
 void Solver::main() {
+    impl_->check_no_handle_();
     if (!impl_->block_main_ && impl_->scripts_->callable("main", 0)) {
         enable_updates();
         impl_->scripts_->main(*this);
@@ -1632,6 +1644,8 @@ auto Solver::solve(USolveEventHandler handler, PrgLitSpan assumptions, SolveMode
     }
     auto prev_state = std::exchange(impl_->state_, Impl::State::solved);
     if (impl_->opts_.mode == AppMode::solve) {
+        // NOTE: clasp releases or freezes the program for the only search
+        impl_->single_shot_solved_ = impl_->opts_.single_shot;
         if (prev_state != Impl::State::solved) {
             if (!assumptions.empty()) {
                 impl_->backend_->assume(assumptions);

@@ -355,6 +355,36 @@ class TestSolve:
         assert ctl.solve(on_model=lambda m: models.append(str(m))).satisfiable
         assert sorted(models) == ["a, b", "b"]
 
+    def test_single_shot(self):
+        """
+        Test that a single-shot program can be inspected but not changed after solving.
+        """
+        ctl = Control(self.lib, ["0", "--single-shot"])
+        ctl.parse_string("a. { b }. #show a/0. #show b/0. #show 7 : b. #program p. c.")
+        ctl.ground()
+        lit_a = ctl.base.get(Function(self.lib, "a")).literal
+        lit_b = ctl.base.get(Function(self.lib, "b")).literal
+        models: list[tuple[str, bool]] = []
+
+        def on_model(m: Model) -> None:
+            models.append((str(m), m.is_true(lit_b)))
+            m.control.add_clause([lit_b])
+
+        assert ctl.solve(on_model=on_model).satisfiable
+        assert models == [("a", False), ("a, b, 7", True)]
+        assert ctl.base.is_fact(lit_a)
+        calls = [
+            lambda: ctl.solve(),
+            lambda: ctl.ground([("p", [])]),
+            lambda: ctl.start_ground([("p", [])]),
+            lambda: ctl.parse_string("d."),
+            lambda: ctl.backend.__enter__(),
+            lambda: ctl.register_propagator(Propagator()),
+        ]
+        for call in calls:
+            with pytest.raises(RuntimeError, match="single-shot program after solving"):
+                call()
+
     @pytest.mark.parametrize("async_", [False, pytest.param(True, marks=needs_threads)])
     def test_handle_cycle(self, async_: bool):
         """
