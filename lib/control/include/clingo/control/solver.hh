@@ -80,6 +80,16 @@ class BackendHandle {
     //!
     //! @return the literal of the atom
     [[nodiscard]] auto new_atom() -> prg_lit_t { return do_new_atom(); }
+    //! Add a rule.
+    //!
+    //! Unlike rules added via backend(), facts are also passed on to the
+    //! grounder when the handle is closed, which matters if the program is
+    //! converted instead of solved.
+    //!
+    //! @param head the head atoms
+    //! @param body the body literals
+    //! @param choice whether the head is a choice
+    void rule(PrgLitSpan head, PrgLitSpan body, bool choice) { do_rule(head, body, choice); }
     //! Close the handle.
     //!
     //! This function must be called before continuing to use the associated
@@ -100,6 +110,7 @@ class BackendHandle {
     virtual auto do_store() -> SymbolStore & = 0;
     virtual auto do_add_atom(Symbol atom) -> prg_lit_t = 0;
     virtual auto do_new_atom() -> prg_lit_t = 0;
+    virtual void do_rule(PrgLitSpan head, PrgLitSpan body, bool choice) = 0;
     virtual void do_close() = 0;
 };
 //! A unique pointer to a backend handle.

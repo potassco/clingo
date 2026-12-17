@@ -185,6 +185,37 @@ class TestConvert:
         with pytest.raises(RuntimeError, match="not in solving mode"):
             ctl.write_aspif()
 
+    @param("aspif")
+    def test_aspif_backend_facts(self, lib: Library, ctl: Control) -> None:
+        """
+        Test that facts added via the backend are facts for the grounder.
+        """
+        ctl.parse_string("#program p. q :- a. r :- b. s :- c.")
+        with ctl.backend as backend:
+            a = backend.atom(Function(lib, "a"))
+            b = backend.atom(Function(lib, "b"))
+            c = backend.atom(Function(lib, "c"))
+            backend.rule([a], [])
+            backend.weight_rule([b], 0, [(a, 1)])
+            backend.rule([c], [], choice=True)
+        ctl.ground([("p", [])])
+        ctl.solve()
+        assert ctl.buffer == dedent("""\
+            asp 2 0 0 incremental
+            1 0 1 1 0 0
+            1 0 1 2 0 0
+            1 1 1 3 0 0
+            4 0 1 1 a
+            4 0 2 1 b
+            4 0 3 1 c
+            1 0 1 4 0 0
+            1 0 1 5 0 1 3
+            4 0 4 1 q
+            4 0 4 1 r
+            4 0 5 1 s
+            0
+            """)
+
     def test_aspif_single_shot(self, lib: Library) -> None:
         """
         Test that single-shot aspif conversion omits the incremental tag.

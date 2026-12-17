@@ -1027,14 +1027,25 @@ class LockedPropagator : public Propagator {
     UPropagator prop_;
 };
 
+//! Check whether the given rule is a fact.
+auto is_fact_rule(PrgLitSpan head, PrgLitSpan body, bool choice) -> bool {
+    return !choice && head.size() == 1 && body.empty();
+}
+
 //! Integrate facts and inform the grounder about updated domains.
-void end_ground_(std::vector<std::pair<prg_lit_t, SharedSymbol>> &added, Clasp::Asp::LogicProgram &prg, Grounder &grd) {
+//!
+//! An added atom is a fact if clasp's program says so or if it is among the
+//! given facts, which are the heads of rules with empty bodies. The latter
+//! are needed if the program is not passed to clasp.
+void end_ground_(std::vector<std::pair<prg_lit_t, SharedSymbol>> &added, std::vector<prg_lit_t> &facts,
+                 Clasp::Asp::LogicProgram &prg, Grounder &grd) {
+    std::ranges::sort(facts);
     for (auto const &[lit, sym] : added) {
         assert(lit > 0);
         auto sig = sym->signature();
         assert(sig.has_value());
         grd.mark_sig(*sig);
-        if (prg.isFact(lit)) {
+        if (prg.isFact(lit) || std::ranges::binary_search(facts, lit)) {
             auto *base = grd.base().get_base(*sig);
             assert(base != nullptr);
             auto it = base->find(*sym);
@@ -1099,9 +1110,19 @@ class BackendHandleImpl : public BackendHandle {
         throw std::runtime_error("invalid atom");
     }
 
+    void do_rule(PrgLitSpan head, PrgLitSpan body, bool choice) override {
+        check_open_();
+        if (discarded_ == 0) {
+            backend_->rule(head, body, choice);
+            if (is_fact_rule(head, body, choice)) {
+                facts_.emplace_back(head.front());
+            }
+        }
+    }
+
     void do_close() override {
         if (auto *grd = std::exchange(grd_, nullptr); grd != nullptr) {
-            end_ground_(added_, *prg_, *grd);
+            end_ground_(added_, facts_, *prg_, *grd);
             backend_->end_ground();
         }
     }
@@ -1117,6 +1138,7 @@ class BackendHandleImpl : public BackendHandle {
     Clasp::Asp::LogicProgram *prg_;
     Output::TheoryData *theory_;
     std::vector<std::pair<prg_lit_t, SharedSymbol>> added_;
+    std::vector<prg_lit_t> facts_;
     //! The next unused literal if changes are discarded and zero otherwise.
     prg_lit_t discarded_ = 0;
 };
@@ -1291,8 +1313,9 @@ class Solver::Impl::AspifBackend : public ProgramBackend, public TheoryBackend {
         // NOTE: We integrate facts here but do not call end step. The program
         // parts in aspif files are thus merged and later solve calls introduce
         // the actual steps.
-        end_ground_(added_, *solver_->impl_->clasp_->asp(), solver_->impl_->grd_);
+        end_ground_(added_, facts_, *solver_->impl_->clasp_->asp(), solver_->impl_->grd_);
         added_.clear();
+        facts_.clear();
     }
 
     //! Show the atom with the given symbol and literal.
@@ -1325,6 +1348,9 @@ class Solver::Impl::AspifBackend : public ProgramBackend, public TheoryBackend {
 
     void do_rule(PrgLitSpan head, PrgLitSpan body, bool choice) override {
         solver_->impl_->backend_->rule(head, body, choice);
+        if (is_fact_rule(head, body, choice)) {
+            facts_.emplace_back(head.front());
+        }
     }
     void do_bd_aggr(PrgLitSpan head, WeightedPrgLitSpan body, int32_t bound, bool choice) override {
         solver_->impl_->backend_->bd_aggr(head, body, bound, choice);
@@ -1412,6 +1438,7 @@ class Solver::Impl::AspifBackend : public ProgramBackend, public TheoryBackend {
     SymbolStore *store_{&solver_->impl_->grd_.store()};
     Output::TheoryData *data_{solver_->impl_->theory_.get()};
     std::vector<std::pair<prg_lit_t, SharedSymbol>> added_;
+    std::vector<prg_lit_t> facts_;
     Util::unordered_map<prg_id_t, prg_id_t> term_map_;
     Util::unordered_map<prg_id_t, prg_id_t> elem_map_;
     PrgLitVec assumptions_;

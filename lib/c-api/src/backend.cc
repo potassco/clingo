@@ -159,9 +159,7 @@ extern "C" auto clingo_backend_rule(clingo_backend_t *backend, bool choice, clin
         require(backend != nullptr && valid_span(head, head_size) && valid_span(body, body_size));
         auto atoms = map_atoms(head, head_size);
         auto lits = map_lits(body, body_size);
-        if (auto *bck = get_backend(backend); bck != nullptr) {
-            bck->rule(atoms, lits, choice);
-        }
+        cpp_cast(backend)->rule(atoms, lits, choice);
     }
     CLINGO_CATCH;
 }
@@ -179,7 +177,7 @@ extern "C" auto clingo_backend_weight_rule(clingo_backend_t *backend, bool choic
             if (lower_bound > 0) {
                 bck->bd_aggr(atoms, wlits, lower_bound, choice);
             } else {
-                bck->rule(atoms, {}, choice);
+                cpp_cast(backend)->rule(atoms, {}, choice);
             }
         }
     }
