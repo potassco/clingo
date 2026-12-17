@@ -875,7 +875,10 @@ class SolveHandleImpl : public SolveHandle {
         auto guard = unlock_guard{eh_.get_lock()};
         return eh_.model().set_model(hnd_.model(), false) ? &eh_.model() : nullptr;
     }
-    auto do_last() -> Model const * override { return eh_.model().set_last() ? &eh_.model() : nullptr; }
+    auto do_last() -> Model const * override {
+        // NOTE: clasp marks the search as stopped only after the summary is complete
+        return !hnd_.running() && eh_.model().set_last() ? &eh_.model() : nullptr;
+    }
     auto do_core() -> PrgLitSpan override {
         // NOTE: getting the core waits for the search
         auto guard = unlock_guard{eh_.get_lock()};

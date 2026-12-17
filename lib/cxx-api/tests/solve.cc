@@ -515,8 +515,10 @@ TEST_CASE("solve last", "[cxx][solve][async]") {
     while (!entered) {
         std::this_thread::yield();
     }
-    REQUIRE(!hnd.last().has_value());
+    // NOTE: the callback is released before checking so that a failure cannot block the handle
+    auto last = hnd.last().has_value();
     go = true;
+    REQUIRE(!last);
     REQUIRE(hnd.get().satisfiable());
     REQUIRE(size == 1);
     REQUIRE(hnd.last().has_value());
