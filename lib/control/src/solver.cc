@@ -901,7 +901,8 @@ class SolveHandleImpl : public SolveHandle {
 //! caller inside a function of the solver and are passed on directly. During a
 //! search, they can come from any thread, including one holding the callback
 //! lock, so waiting for it could deadlock. If the lock is taken, the warning is
-//! printed to stderr instead.
+//! printed to stderr instead. The checker of the logger is user code too, so
+//! then only the log level and disabled messages are taken into account.
 class WarningHandler : public Clasp::EventHandler {
   public:
     WarningHandler(CallbackLock &lock, std::atomic<bool> const &searching, Logger &log)
@@ -929,24 +930,30 @@ class WarningHandler : public Clasp::EventHandler {
         if (log == nullptr || !log->isWarning()) {
             return;
         }
-        if (!log_->check(MessageCode::warn)) {
-            return;
-        }
-        auto msg = std::format("{}: {}", log_->message_prefix(MessageCode::warn), log->msg);
         if (!searching_->load()) {
-            log_->print(MessageCode::warn, msg);
+            print_(log->msg);
             return;
         }
         if (auto callback = std::unique_lock{*lock_, std::try_to_lock}; callback.owns_lock()) {
-            log_->print(MessageCode::warn, msg);
+            print_(log->msg);
             return;
         }
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-        fprintf(stderr, "%s\n", msg.c_str());
-        fflush(stderr);
+        if (log_->enabled(MessageCode::warn)) {
+            auto msg = std::format("{}: {}", log_->message_prefix(MessageCode::warn), log->msg);
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+            fprintf(stderr, "%s\n", msg.c_str());
+            fflush(stderr);
+        }
     }
 
   private:
+    //! Pass the warning to the logger.
+    void print_(char const *msg) {
+        if (log_->check(MessageCode::warn)) {
+            log_->print(MessageCode::warn, std::format("{}: {}", log_->message_prefix(MessageCode::warn), msg));
+        }
+    }
+
     CallbackLock *lock_;
     std::atomic<bool> const *searching_;
     Logger *log_;

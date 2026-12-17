@@ -242,13 +242,21 @@ TEST_CASE("solve warnings", "[cxx][solve][warn]") {
     auto warnings = std::vector<std::string>{};
     auto outside = std::atomic<bool>{false};
     auto unlocked = std::atomic<int>{0};
+    // NOTE: both the printer and the checker are user code
     auto logger = [&] {
-        return FunctionLogger::make([&](MessageCode code, std::string_view msg) {
-            if (code == MessageCode::warn) {
-                unlocked += outside ? 1 : 0;
-                warnings.emplace_back(msg);
-            }
-        });
+        return FunctionLogger::make(
+            [&](MessageCode code, std::string_view msg) {
+                if (code == MessageCode::warn) {
+                    unlocked += outside ? 1 : 0;
+                    warnings.emplace_back(msg);
+                }
+            },
+            [&](MessageCode code) {
+                if (code == MessageCode::warn) {
+                    unlocked += outside ? 1 : 0;
+                }
+                return true;
+            });
     };
     auto lib = Library{};
     SECTION("configuration") {
@@ -283,7 +291,7 @@ TEST_CASE("solve warnings", "[cxx][solve][warn]") {
 #ifndef __EMSCRIPTEN__
     SECTION("solver threads") {
         // solver threads warn during the search; in lock-step mode, a warning
-        // that cannot get the lock goes to stderr instead of the logger
+        // that cannot get the lock goes to stderr without calling the logger
         auto ctl = Control{lib, {"--parallel-mode=2,split", "--opt-strategy=usc", "0"}, logger()};
         ctl.parse_string("{ a; b; c }. #minimize { 1: a; 1: b }. :- not a, not b.");
         ctl.ground({{"base", {}}});
