@@ -135,7 +135,8 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_base_is_shown(clingo_base_t const *atoms, 
 //! Check whether the atom of the given literal is subject to projection.
 //!
 //! The sign of the literal is ignored. An atom is subject to projection if it
-//! occurred in a project directive. If the program is converted instead of solved, the answer is false.
+//! occurred in a project directive and projections have not been discarded
+//! since. If the program is converted instead of solved, the answer is false.
 //!
 //! @param[in] atoms the target
 //! @param[in] literal the literal (must not be zero)

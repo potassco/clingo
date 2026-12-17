@@ -140,12 +140,31 @@ class BaseView {
     //! @param atom the program atom
     //! @return whether the atom is known to be a fact
     [[nodiscard]] auto is_fact(prg_lit_t atom) const -> bool { return do_is_fact(atom); }
+    //! Check whether the given atom has been shown.
+    //!
+    //! An atom is shown once a show directive for it has been grounded. If
+    //! the program is converted instead of solved, no atom is shown.
+    //!
+    //! @param atom the program atom
+    //! @return whether the atom is shown
+    [[nodiscard]] auto is_shown(prg_lit_t atom) const -> bool { return do_is_shown(atom); }
+    //! Check whether the given atom is subject to projection.
+    //!
+    //! An atom is projected once a project directive for it has been
+    //! grounded, until projections are discarded. If the program is converted
+    //! instead of solved, no atom is projected.
+    //!
+    //! @param atom the program atom
+    //! @return whether the atom is projected
+    [[nodiscard]] auto is_projected(prg_lit_t atom) const -> bool { return do_is_projected(atom); }
 
   private:
     [[nodiscard]] virtual auto do_bases() const -> Ground::Bases const & = 0;
     [[nodiscard]] virtual auto do_term_base() const -> TermBaseMap const & = 0;
     [[nodiscard]] virtual auto do_clasp_program() const -> Clasp::Asp::LogicProgram const * = 0;
     [[nodiscard]] virtual auto do_is_fact(prg_lit_t atom) const -> bool = 0;
+    [[nodiscard]] virtual auto do_is_shown(prg_lit_t atom) const -> bool = 0;
+    [[nodiscard]] virtual auto do_is_projected(prg_lit_t atom) const -> bool = 0;
 };
 
 //! Simple control class to add clauses while enumerating models.

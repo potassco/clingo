@@ -871,7 +871,7 @@ class Base(Mapping[tuple[str, int, bool], AtomBase]):
         """
         Check whether the atom of the literal is part of a `#project` directive.
 
-        If the program is converted instead of solved, the answer is false.
+        Discarding projections resets this. If the program is converted instead of solved, the answer is false.
 
         Args:
             literal: The literal to check (its sign is ignored, it must not be zero).

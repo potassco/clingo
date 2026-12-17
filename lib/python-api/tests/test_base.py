@@ -113,6 +113,39 @@ class TestBase:
             with pytest.raises(ValueError):
                 query(0)
 
+    def test_shown_projected(self):
+        """
+        Test that shown and projected atoms are known right after grounding.
+        """
+        self.ctl.parse_string("{a; b; c}. #show a/0. #show b/0. #project a/0.")
+        self.ctl.ground()
+        base = self.ctl.base
+
+        def lit(name: str) -> int:
+            atom = base.get(Function(self.lib, name))
+            assert atom is not None
+            return atom.literal
+
+        def state(name: str) -> tuple[bool, bool]:
+            return base.is_shown(lit(name)), base.is_projected(lit(name))
+
+        assert [state(x) for x in "abc"] == [
+            (True, True),
+            (True, False),
+            (False, False),
+        ]
+        with self.ctl.backend as bck:
+            bck.project([lit("c")])
+        assert state("c") == (False, True)
+        self.ctl.solve()
+        assert [state(x) for x in "abc"] == [(True, True), (True, False), (False, True)]
+        self.ctl.discard(project=True)
+        assert [state(x) for x in "abc"] == [
+            (True, False),
+            (True, False),
+            (False, False),
+        ]
+
     def test_mapping_protocol(self):
         """
         Test the mapping protocol of atom and term bases.

@@ -345,12 +345,64 @@ class PotasscoBackend : public AbstractProgramBackendImpl {
     TermBaseMap *terms_;
 };
 
-class ProgramBackendImpl : public AbstractProgramBackendImpl {
+//! The atoms passed to clasp as shown or projected.
+//!
+//! clasp only marks these atoms when preparing a search, so the record answers
+//! base queries right after grounding.
+class OutputAtoms {
   public:
-    ProgramBackendImpl(Potassco::AbstractProgram &program, Clasp::Asp::LogicProgram &prg, TermBaseMap &terms)
-        : AbstractProgramBackendImpl{program}, prg_{&prg}, terms_{&terms} {}
+    //! Record a shown atom.
+    void show(prg_lit_t atom) { set_(shown_, atom); }
+    //! Record projected atoms.
+    void project(PrgLitSpan atoms) {
+        for (auto atom : atoms) {
+            set_(projected_, atom);
+        }
+    }
+    //! Forget the projected atoms.
+    void clear_projected() { projected_.clear(); }
+
+    //! Check whether the atom has been shown.
+    [[nodiscard]] auto is_shown(prg_lit_t atom) const -> bool { return test_(shown_, atom); }
+    //! Check whether the atom has been projected.
+    [[nodiscard]] auto is_projected(prg_lit_t atom) const -> bool { return test_(projected_, atom); }
 
   private:
+    static void set_(std::vector<bool> &atoms, prg_lit_t atom) {
+        assert(atom > 0);
+        auto idx = static_cast<size_t>(atom);
+        if (idx >= atoms.size()) {
+            atoms.resize(idx + 1);
+        }
+        atoms[idx] = true;
+    }
+
+    static auto test_(std::vector<bool> const &atoms, prg_lit_t atom) -> bool {
+        auto idx = static_cast<size_t>(atom);
+        return idx < atoms.size() && atoms[idx];
+    }
+
+    std::vector<bool> shown_;
+    std::vector<bool> projected_;
+};
+
+class ProgramBackendImpl : public AbstractProgramBackendImpl {
+  public:
+    ProgramBackendImpl(Potassco::AbstractProgram &program, Clasp::Asp::LogicProgram &prg, TermBaseMap &terms,
+                       OutputAtoms &outputs)
+        : AbstractProgramBackendImpl{program}, prg_{&prg}, terms_{&terms}, outputs_{&outputs} {}
+
+  private:
+    void do_show_atom(Symbol sym, prg_lit_t lit) override {
+        AbstractProgramBackendImpl::do_show_atom(sym, lit);
+        outputs_->show(lit);
+    }
+
+    void do_project(PrgLitSpan atoms) override {
+        AbstractProgramBackendImpl::do_project(atoms);
+        outputs_->project(atoms);
+    }
+
     auto do_next_lit() -> prg_lit_t override {
         if (auto lit = prg_->newAtom(); std::cmp_less_equal(lit, prg_lit_max)) {
             return static_cast<prg_lit_t>(lit);
@@ -373,6 +425,7 @@ class ProgramBackendImpl : public AbstractProgramBackendImpl {
 
     Clasp::Asp::LogicProgram *prg_;
     TermBaseMap *terms_;
+    OutputAtoms *outputs_;
 };
 
 //! The symbols added to a model by the user.
@@ -620,6 +673,10 @@ class ModelImpl : public Model, private SolveControl {
         auto const *prg = clasp_program();
         return prg != nullptr && atom_is_fact(*prg, nullptr, atom);
     }
+
+    [[nodiscard]] auto do_is_shown(prg_lit_t atom) const -> bool override { return base_->is_shown(atom); }
+
+    [[nodiscard]] auto do_is_projected(prg_lit_t atom) const -> bool override { return base_->is_projected(atom); }
 
     //! Map the given program literal to its solver literal.
     //!
@@ -1266,6 +1323,14 @@ struct Solver::Impl : BaseView {
         return atom_is_fact(*prg, use_solver ? clasp_->ctx.master() : nullptr, atom);
     }
 
+    [[nodiscard]] auto do_is_shown(prg_lit_t atom) const -> bool override {
+        return clasp_program() != nullptr && outputs_.is_shown(atom);
+    }
+
+    [[nodiscard]] auto do_is_projected(prg_lit_t atom) const -> bool override {
+        return clasp_program() != nullptr && outputs_.is_projected(atom);
+    }
+
     CallbackLock lock_;
     //! Whether a search has been started and not yet delivered its finish
     //! event.
@@ -1273,6 +1338,7 @@ struct Solver::Impl : BaseView {
     WarningHandler warnings_;
     std::vector<UPropagator> propagators_;
     TermBaseMap terms_;
+    OutputAtoms outputs_;
     Clasp::ClaspFacade *clasp_;
     ClingoConfig config_;
     Util::OutputStream stream_;
@@ -1563,7 +1629,7 @@ auto Solver::Impl::make_output_(SymbolStore &store, AppMode mode, BackendType ba
 
     std::unique_ptr<AbstractProgramBackendImpl> backend;
     if (backend_type == BackendType::clasp) {
-        backend = std::make_unique<ProgramBackendImpl>(*program_, *clasp_->asp(), terms_);
+        backend = std::make_unique<ProgramBackendImpl>(*program_, *clasp_->asp(), terms_, outputs_);
     } else {
         backend = std::make_unique<PotasscoBackend>(*program_, terms_);
     }
@@ -1954,6 +2020,7 @@ void Solver::discard(bool minimize, bool project) {
     }
     if (project) {
         prg->removeProject();
+        impl_->outputs_.clear_projected();
     }
 }
 

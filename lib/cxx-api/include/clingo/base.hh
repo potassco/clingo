@@ -690,7 +690,7 @@ class Base {
 
     //! Check whether the atom of the given program literal is projected.
     //!
-    //! If the program is converted instead of solved, the answer is false.
+    //! Discarding projections resets this. If the program is converted instead of solved, the answer is false.
     //!
     //! @param lit the program literal to check (its sign is ignored, it must not be zero)
     //! @return whether the atom of the literal is projected

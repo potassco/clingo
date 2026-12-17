@@ -232,9 +232,7 @@ extern "C" auto clingo_base_is_fact(clingo_base_t const *atoms, clingo_literal_t
 extern "C" auto clingo_base_is_shown(clingo_base_t const *atoms, clingo_literal_t literal, bool *is_shown) -> bool {
     CLINGO_TRY {
         require(not_null(atoms, is_shown));
-        auto atom = atom_of(literal);
-        auto const *prg = get_program(atoms);
-        *is_shown = prg != nullptr && prg->isShown(atom);
+        *is_shown = cpp_cast(atoms)->is_shown(atom_of(literal));
     }
     CLINGO_CATCH;
 }
@@ -243,9 +241,7 @@ extern "C" auto clingo_base_is_projected(clingo_base_t const *atoms, clingo_lite
     -> bool {
     CLINGO_TRY {
         require(not_null(atoms, is_projected));
-        auto atom = atom_of(literal);
-        auto const *prg = get_program(atoms);
-        *is_projected = prg != nullptr && prg->isProjected(atom);
+        *is_projected = cpp_cast(atoms)->is_projected(atom_of(literal));
     }
     CLINGO_CATCH;
 }
