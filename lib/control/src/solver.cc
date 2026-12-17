@@ -19,9 +19,13 @@
 
 #include <atomic>
 #include <cstdio>
+#include <exception>
 #include <format>
 #include <future>
+#include <memory>
 #include <mutex>
+#include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 // #define DEBUG_BACKEND
@@ -461,10 +465,15 @@ class ModelImpl : public Model, private SolveControl {
     }
 
     //! Sets the last model returning true if it is not null.
+    //!
+    //! The model is left alone while the search runs because its callbacks
+    //! might use it.
     auto set_last() -> bool {
-        return (mdl_ = clasp_->solved() && clasp_->summary().sat() && clasp_->summary().model() != nullptr
-                           ? clasp_->summary().model()
-                           : nullptr) != nullptr;
+        if (!clasp_->solved()) {
+            return false;
+        }
+        return (mdl_ = clasp_->summary().sat() && clasp_->summary().model() != nullptr ? clasp_->summary().model()
+                                                                                       : nullptr) != nullptr;
     }
 
     //! Get the underlying clasp facade.
@@ -762,7 +771,7 @@ class SolveHandleImpl : public SolveHandle {
     SolveHandleImpl(CallbackLock &lock, std::atomic<bool> &searching, ModelImpl &mdl, SolveMode mode,
                     USolveEventHandler eh, std::function<void()> simplify)
         : eh_{lock, searching, mdl, std::move(eh)}, hnd_{mdl.clasp().solve(convert(mode), {}, &eh_)},
-          simplify_{std::move(simplify)} {}
+          simplify_{std::move(simplify)}, async_{intersects(mode, SolveMode::async)} {}
 
     //! Stop the search without finalizing it.
     //!
@@ -800,8 +809,14 @@ class SolveHandleImpl : public SolveHandle {
         simplify_once_();
     }
     //! Simplify the program once after the search has stopped.
+    //!
+    //! Only searches that ended normally are used for simplification.
+    //!
+    //! With several threads, clasp does not leave the top level of the master
+    //! solver intact after an error, and it does not report an error that
+    //! coincides with an interrupt.
     void simplify_once_() {
-        if (auto simplify = std::exchange(simplify_, nullptr); simplify) {
+        if (auto simplify = std::exchange(simplify_, nullptr); simplify && !hnd_.error() && hnd_.interrupted() == 0) {
             simplify();
         }
     }
@@ -831,11 +846,13 @@ class SolveHandleImpl : public SolveHandle {
     }
     auto do_wait(double timeout) -> bool override {
         auto guard = unlock_guard{eh_.get_lock()};
+        // NOTE: without a search thread, the search only advances in the
+        // calling thread and the timeout does not apply
+        if (timeout < 0 || !async_) {
+            return hnd_.wait(), true;
+        }
         if (timeout == 0) {
             return hnd_.ready();
-        }
-        if (timeout < 0) {
-            return hnd_.wait(), true;
         }
         return hnd_.waitFor(timeout);
     }
@@ -844,6 +861,7 @@ class SolveHandleImpl : public SolveHandle {
     Clasp::ClaspFacade::SolveHandle hnd_;
     std::function<void()> simplify_;
     Potassco::LitVec mutable core_;
+    bool async_;
 };
 
 //! Forward the warnings of clasp to the logger.
@@ -912,42 +930,48 @@ class WarningHandler : public Clasp::EventHandler {
 //! callback lock.
 //!
 //! In lock-step mode, this serializes the callbacks of all propagators with
-//! each other and with the event handlers of the search. The lock is free
-//! whenever clasp calls a callback because the callbacks only run during
-//! solve calls, which release it.
+//! each other and with the event handlers of the search. Outside of searches,
+//! callbacks are only called by the clingo call of the caller, for example,
+//! undo when the next step begins after a search was aborted by an exception.
+//! The caller might hold the lock then, so it is not taken.
 class LockedPropagator : public Propagator {
   public:
-    LockedPropagator(CallbackLock &lock, UPropagator prop) : lock_{&lock}, prop_{std::move(prop)} {}
+    LockedPropagator(CallbackLock &lock, std::atomic<bool> const &searching, UPropagator prop)
+        : lock_{&lock}, searching_{&searching}, prop_{std::move(prop)} {}
 
     [[nodiscard]] auto hasHeuristic() const -> bool override { return prop_->hasHeuristic(); }
 
     void init(Potassco::AbstractAssignment const &assignment, Init &init) override {
-        auto guard = std::scoped_lock{*lock_};
-        prop_->init(assignment, init);
+        call_([&] { prop_->init(assignment, init); });
     }
     void attach(Potassco::AbstractAssignment const &assignment, Control &ctrl) override {
-        auto guard = std::scoped_lock{*lock_};
-        prop_->attach(assignment, ctrl);
+        call_([&] { prop_->attach(assignment, ctrl); });
     }
     void propagate(Potassco::AbstractAssignment const &assignment, Control &ctrl, Potassco::LitSpan changes) override {
-        auto guard = std::scoped_lock{*lock_};
-        prop_->propagate(assignment, ctrl, changes);
+        call_([&] { prop_->propagate(assignment, ctrl, changes); });
     }
     void check(Potassco::AbstractAssignment const &assignment, Control &ctrl) override {
-        auto guard = std::scoped_lock{*lock_};
-        prop_->check(assignment, ctrl);
+        call_([&] { prop_->check(assignment, ctrl); });
     }
     void undo(Potassco::AbstractAssignment const &assignment, Potassco::LitSpan undo) override {
-        auto guard = std::scoped_lock{*lock_};
-        prop_->undo(assignment, undo);
+        call_([&] { prop_->undo(assignment, undo); });
     }
     auto decide(Potassco::AbstractAssignment const &assignment, Potassco::Lit_t fallback) -> Potassco::Lit_t override {
-        auto guard = std::scoped_lock{*lock_};
-        return prop_->decide(assignment, fallback);
+        return call_([&] { return prop_->decide(assignment, fallback); });
     }
 
   private:
+    //! Call the given function holding the lock during searches.
+    template <class F> auto call_(F const &fun) -> std::invoke_result_t<F const &> {
+        if (!searching_->load()) {
+            return fun();
+        }
+        auto guard = std::scoped_lock{*lock_};
+        return fun();
+    }
+
     CallbackLock *lock_;
+    std::atomic<bool> const *searching_;
     UPropagator prop_;
 };
 
@@ -1127,6 +1151,9 @@ struct Solver::Impl : BaseView {
     //! Whether a search has been started and not yet delivered its finish
     //! event.
     std::atomic<bool> searching_ = false;
+    //! The error of the current or last search.
+    //!
+    //! Replaced only while no search is active.
     WarningHandler warnings_;
     std::vector<UPropagator> propagators_;
     TermBaseMap terms_;
@@ -1758,8 +1785,8 @@ void Solver::output_program(std::ostream &out) {
 void Solver::register_propagator(UPropagator propagator) {
     if (impl_->opts_.mode == AppMode::solve) {
         // NOTE: the propagator is stored first because clasp keeps references to it
-        auto &locked =
-            *impl_->propagators_.emplace_back(std::make_unique<LockedPropagator>(impl_->lock_, std::move(propagator)));
+        auto &locked = *impl_->propagators_.emplace_back(
+            std::make_unique<LockedPropagator>(impl_->lock_, impl_->searching_, std::move(propagator)));
         clasp_facade().registerPropagator(locked, true);
         if (locked.hasHeuristic()) {
             clasp_facade().registerHeuristic(locked);

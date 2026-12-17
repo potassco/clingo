@@ -267,6 +267,63 @@ class TestError:
         with pytest.raises(RuntimeError, match="on_model: a"):
             ctl.solve(on_model=on_model)
 
+    @pytest.mark.parametrize("mode", ["solve", "yield", "async", "async-yield"])
+    def test_error_on_model_recover(self, mode: str):
+        """
+        Test that errors in on_model are reported and the control stays usable.
+        """
+
+        def on_model(m):
+            raise RuntimeError(f"on_model: {m}")
+
+        ctl = Control(self.lib, ["0"])
+        ctl.parse_string("{a}. #program p. b :- a.")
+        ctl.ground()
+        with pytest.raises(RuntimeError, match="on_model"):
+            if mode == "solve":
+                ctl.solve(on_model=on_model)
+            else:
+                with ctl.start_solve(
+                    on_model=on_model, yield_="yield" in mode, async_="async" in mode
+                ) as hnd:
+                    for _ in hnd:
+                        pass
+                    hnd.get()
+        models: list[str] = []
+        assert ctl.solve(on_model=lambda m: models.append(str(m))).satisfiable
+        assert sorted(models) == ["", "a"]
+        ctl.ground([("p", [])])
+        models.clear()
+        assert ctl.solve(on_model=lambda m: models.append(str(m))).satisfiable
+        assert sorted(models) == ["", "a, b"]
+
+    def test_error_propagate_recover(self):
+        """
+        Test that a control stays usable after an error in a propagator's init.
+        """
+
+        class FailOnce(Propagator):
+            """
+            Propagator failing in its first init call.
+            """
+
+            failed = False
+
+            def init(self, assignment: Assignment, init: PropagateInit) -> None:
+                if not self.failed:
+                    self.failed = True
+                    raise RuntimeError("prop: init")
+
+        ctl = Control(self.lib, ["0"])
+        ctl.register_propagator(FailOnce())
+        ctl.parse_string("{a}.")
+        ctl.ground()
+        with pytest.raises(RuntimeError, match="prop: init"):
+            ctl.solve()
+        models: list[str] = []
+        assert ctl.solve(on_model=lambda m: models.append(str(m))).satisfiable
+        assert sorted(models) == ["", "a"]
+
     def test_error_propagate(self):
         """
         Test errors in propagators.

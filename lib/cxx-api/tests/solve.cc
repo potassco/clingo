@@ -77,6 +77,42 @@ TEST_CASE("solve yield", "[cxx][solve][yield]") {
     REQUIRE(models == std::vector<std::vector<std::string>>{{"a"}, {"b"}});
 }
 
+TEST_CASE("solve unknown assumption", "[cxx][solve]") {
+    auto lib = Library{};
+    auto ctl = Control{lib, {"0"}};
+    ctl.parse_string("{ a }.");
+    ctl.ground({{"base", {}}});
+
+    // the first search of a step introduces unknown atoms as false atoms
+    REQUIRE(ctl.solve(std::initializer_list<ProgramLiteral>{7}).unsatisfiable());
+    REQUIRE(ctl.solve(std::initializer_list<ProgramLiteral>{-7}).satisfiable());
+    // later searches of the step reject other unknown atoms (clasp requires them to be known)
+    REQUIRE_THROWS(ctl.solve(std::initializer_list<ProgramLiteral>{8}));
+    // a new step introduces them again
+    ctl.ground({});
+    REQUIRE(ctl.solve(std::initializer_list<ProgramLiteral>{8}).unsatisfiable());
+}
+
+TEST_CASE("solve wait", "[cxx][solve][yield]") {
+    auto lib = Library{};
+    auto ctl = Control{lib, {"0"}};
+    ctl.parse_string("1 { a; b } 1.");
+    ctl.ground({{"base", {}}});
+
+    // NOTE: without a search thread, waiting advances the search whatever
+    // the timeout
+    for (auto flags : {SolveFlags::empty, SolveFlags::yield}) {
+        for (auto timeout : {0.0, 0.01}) {
+            auto hnd = ctl.start_solve({}, flags);
+            REQUIRE(hnd.wait(timeout));
+            if (flags == SolveFlags::yield) {
+                REQUIRE(hnd.model().has_value());
+            }
+            REQUIRE(hnd.get().satisfiable());
+        }
+    }
+}
+
 #ifndef __EMSCRIPTEN__
 TEST_CASE("solve async", "[cxx][solve][async]") {
     auto lib = Library{};
@@ -366,6 +402,72 @@ TEST_CASE("solve active", "[cxx][solve][active]") {
         std::ranges::sort(models);
         REQUIRE(models == std::vector<std::vector<std::string>>{{"a", "b"}, {"b"}});
     }
+}
+
+#ifndef __EMSCRIPTEN__
+TEST_CASE("solve last", "[cxx][solve][async]") {
+    // asking for the last model during an asynchronous search leaves the model of a callback alone
+    class Block : public SolveEventHandler {
+      public:
+        Block(std::atomic<bool> &entered, std::atomic<bool> &go, size_t &size)
+            : entered_{&entered}, go_{&go}, size_{&size} {}
+
+      private:
+        auto do_model(Model model) -> bool override {
+            *entered_ = true;
+            while (!*go_) {
+                std::this_thread::yield();
+            }
+            *size_ = model.symbols().size();
+            return false;
+        }
+        std::atomic<bool> *entered_;
+        std::atomic<bool> *go_;
+        size_t *size_;
+    };
+    auto lib = Library{};
+    auto ctl = Control{lib, {"0"}};
+    ctl.parse_string("a.");
+    ctl.ground({{"base", {}}});
+    auto entered = std::atomic<bool>{false};
+    auto go = std::atomic<bool>{false};
+    auto size = size_t{0};
+    auto hnd = ctl.start_solve({}, SolveFlags::async, Block{entered, go, size});
+    while (!entered) {
+        std::this_thread::yield();
+    }
+    REQUIRE(!hnd.last().has_value());
+    go = true;
+    REQUIRE(hnd.get().satisfiable());
+    REQUIRE(size == 1);
+    REQUIRE(hnd.last().has_value());
+}
+#endif
+
+TEST_CASE("solve error", "[cxx][solve][error]") {
+    class Throw : public SolveEventHandler {
+      private:
+        auto do_model([[maybe_unused]] Model model) -> bool override { throw std::runtime_error{"model"}; }
+    };
+    auto lib = Library{};
+    auto ctl = Control{lib, {"0"}};
+    ctl.parse_string("{ a }.");
+    ctl.ground({{"base", {}}});
+    auto flags =
+        GENERATE(SolveFlags::empty, SolveFlags::yield, SolveFlags::async, SolveFlags::yield | SolveFlags::async);
+    // the error of the callback stops the search and leaves the control usable
+    if (flags == SolveFlags::empty) {
+        REQUIRE_THROWS(ctl.start_solve({}, flags, Throw{}));
+    } else {
+        auto hnd = ctl.start_solve({}, flags, Throw{});
+        if (intersects(flags, SolveFlags::yield)) {
+            REQUIRE_THROWS(hnd.model());
+        }
+        REQUIRE_THROWS(hnd.get());
+    }
+    auto models = std::vector<std::vector<std::string>>{};
+    REQUIRE(ctl.solve({}, MCB{models}).satisfiable());
+    REQUIRE(models.size() == 2);
 }
 
 TEST_CASE("solve unsat", "[cxx][solve][unsat]") {

@@ -126,6 +126,8 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_solve_handle_get(clingo_solve_handle_t *ha
 //!
 //! If the time is set to zero, this function can be used to poll if the search is still active.
 //! If the time is negative, the function blocks until the search is finished.
+//! If the search is not asynchronous, it advances only in the calling thread
+//! and the function blocks until the next result is ready, whatever the time.
 //!
 //! @param[in] handle the target
 //! @param[in] timeout the maximum time to wait

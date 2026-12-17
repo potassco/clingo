@@ -542,6 +542,49 @@ TEST_CASE_METHOD(Fixture, "backend theory condition", "[cxx][propagate][theory]"
 }
 
 #ifndef __EMSCRIPTEN__
+TEST_CASE("propagate error", "[cxx][propagate][error]") {
+    // exceptions of propagators stop all kinds of searches, also if the
+    // search is interrupted at the same time
+    class Throw : public Propagator {
+      public:
+        std::atomic<bool> thrown = false;
+
+      private:
+        void do_init([[maybe_unused]] Assignment assignment, PropagateInit init) override {
+            init.check_mode(PropagatorCheckMode::total);
+        }
+        void do_check([[maybe_unused]] Assignment assignment, [[maybe_unused]] PropagateControl control) override {
+            thrown = true;
+            throw std::runtime_error{"check"};
+        }
+    };
+    auto threads = GENERATE(std::string_view{"--parallel-mode=1"}, std::string_view{"--parallel-mode=4"});
+    auto flags =
+        GENERATE(SolveFlags::empty, SolveFlags::yield, SolveFlags::async, SolveFlags::yield | SolveFlags::async);
+    auto lib = Library{};
+    auto ctl = Control{lib, {"0", threads}};
+    auto &prop = ctl.register_propagator(std::make_unique<Throw>());
+    ctl.parse_string("{ a(1..6) }.");
+    ctl.ground();
+    if (flags == SolveFlags::empty) {
+        REQUIRE_THROWS(ctl.start_solve({}, flags));
+    } else if (!intersects(flags, SolveFlags::async)) {
+        auto hnd = ctl.start_solve({}, flags);
+        REQUIRE_THROWS(hnd.get());
+    } else {
+        auto hnd = ctl.start_solve({}, flags);
+        while (!prop.thrown) {
+            std::this_thread::yield();
+        }
+        hnd.interrupt();
+        // NOTE: clasp may drop an error that coincides with the interrupt
+        try {
+            std::ignore = hnd.get();
+        } catch (std::exception const &e) { // NOLINT(bugprone-empty-catch)
+        }
+    }
+}
+
 TEST_CASE("propagate lock", "[cxx][propagate][async]") {
     auto threads = GENERATE(std::string_view{"--parallel-mode=1"}, std::string_view{"--parallel-mode=4"});
     auto lib = Library{};
@@ -571,6 +614,20 @@ TEST_CASE("propagate lock", "[cxx][propagate][async]") {
     auto hnd = ctl.start_solve({}, SolveFlags::async);
     REQUIRE(hnd.get().satisfiable());
     REQUIRE(prop.calls > calls);
+    // the levels of a search aborted by an exception are undone by the next step
+    // NOTE: with several threads, clasp fails to update the program afterward
+    if (threads == "--parallel-mode=1") {
+        class Throw : public SolveEventHandler {
+          private:
+            auto do_model([[maybe_unused]] Model model) -> bool override { throw std::runtime_error{"model"}; }
+        };
+        auto n = 4;
+        for (auto flags : {SolveFlags::lock, SolveFlags::async | SolveFlags::lock}) {
+            REQUIRE_THROWS(ctl.start_solve({}, flags, Throw{}).get());
+            ctl.ground({{"step", {Number(n++)}}});
+        }
+        REQUIRE(ctl.start_solve({}, SolveFlags::lock).get().satisfiable());
+    }
 }
 #endif
 

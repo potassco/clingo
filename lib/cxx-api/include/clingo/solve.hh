@@ -532,7 +532,9 @@ class SolveHandle {
     //!
     //! If no timeout is given, waits until the model or result is available.
     //! Otherwise, waits for the given timeout in seconds.
-    //! A value of zero can be used for polling.
+    //! A value of zero can be used for polling. If the search is not
+    //! asynchronous, it advances only in the calling thread and the call waits
+    //! until the model or result is available, whatever the timeout.
     //!
     //! @param timeout the timeout in seconds
     //! @return whether a model or result is available

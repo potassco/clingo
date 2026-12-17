@@ -436,7 +436,9 @@ class SolveHandle:
         If a timeout is provided, the function blocks for the given duration or until a
         result is ready. A positive timeout blocks for that amount of time. A negative
         timeout blocks until a result is available, and a zero timeout allows polling
-        for a result.
+        for a result. If the search is not asynchronous, it advances only in the
+        calling thread and the function blocks until the next result is ready,
+        whatever the timeout.
 
         Args:
             timeout: The maximum time to block in seconds.
