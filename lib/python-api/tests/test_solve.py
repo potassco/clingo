@@ -2,6 +2,7 @@
 Unit tests for clingo.solve module.
 """
 
+import gc
 import sys
 import threading
 import time
@@ -9,6 +10,7 @@ import time
 import pytest
 from clingo.control import Control
 from clingo.core import Library
+from clingo.propagate import Propagator
 from clingo.solve import Model, ModelType
 from clingo.symbol import Function, Symbol
 from util import MCB, needs_threads
@@ -352,3 +354,46 @@ class TestSolve:
         models: list[str] = []
         assert ctl.solve(on_model=lambda m: models.append(str(m))).satisfiable
         assert sorted(models) == ["a, b", "b"]
+
+    @pytest.mark.parametrize("async_", [False, pytest.param(True, marks=needs_threads)])
+    def test_handle_cycle(self, async_: bool):
+        """
+        Test that a handle in a garbage cycle with its control is closed first.
+        """
+        ctl = Control(self.lib, ["0"])
+        ctl.parse_string("{ a; b; c }.")
+
+        class Keep(Propagator):
+            """
+            Propagator keeping a reference to the handle.
+            """
+
+            hnd: object = None
+
+        prop = Keep()
+        ctl.register_propagator(prop)
+        ctl.ground()
+        hnd = ctl.start_solve(yield_=True, async_=async_)
+        assert hnd.model() is not None
+        # the control references the propagator, which references the handle
+        prop.hnd = hnd
+        del hnd, ctl, prop
+        gc.collect()
+
+    @pytest.mark.parametrize("async_", [False, pytest.param(True, marks=needs_threads)])
+    def test_handle_drop(self, async_: bool):
+        """
+        Test dropping a handle whose search calls callbacks when it is stopped.
+        """
+        kept: list[object] = []
+        ctl = Control(self.lib, ["0"])
+        ctl.parse_string("{ a; b; c }.")
+        ctl.ground()
+        hnd = ctl.start_solve(
+            on_stats=lambda step, accu: kept.append(step), yield_=True, async_=async_
+        )
+        assert hnd.model() is not None
+        del hnd
+        assert len(kept) == 1
+        kept.clear()
+        assert ctl.solve().satisfiable

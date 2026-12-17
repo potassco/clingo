@@ -261,7 +261,48 @@ auto import_types(State *state, std::array<TypeImport<State>, N> const &imports)
     return true;
 }
 
+//! Call the given function in a finalizer.
+//!
+//! The current exception is kept. If the function returns false, the
+//! exception it set is reported as unraisable.
+template <class F> void finalize_with(PyObject *self, F const &fun) {
+    // NOTE: PyErr_GetRaisedException requires Python 3.12
+    PyObject *type = nullptr;
+    PyObject *value = nullptr;
+    PyObject *trace = nullptr;
+    PyErr_Fetch(&type, &value, &trace);
+    if (!fun()) {
+        PyErr_WriteUnraisable(self);
+    }
+    PyErr_Restore(type, value, trace);
+}
+
+//! Call the finalizer of an object that is about to be deallocated.
+//!
+//! The garbage collector finalizes the objects of a cycle before clearing
+//! any of them but objects freed by reference counting have to be finalized
+//! here. The object is alive again while the finalizer runs, so that it can
+//! be referenced, for example, by callbacks. Finalizers must tolerate being
+//! called again.
+//!
+//! @note PyObject_CallFinalizerFromDealloc is not part of the limited API.
+//! @return whether the object is still referenced afterward
+inline auto finalize_object(PyObject *self) -> bool {
+    auto *finalize = reinterpret_cast<destructor>(PyType_GetSlot(Py_TYPE(self), Py_tp_finalize));
+    if (finalize == nullptr) {
+        return false;
+    }
+    Py_SET_REFCNT(self, 1);
+    finalize(self);
+    auto refcnt = Py_REFCNT(self) - 1;
+    Py_SET_REFCNT(self, refcnt);
+    return refcnt > 0;
+}
+
 inline void free_object(PyObject *self) {
+    if (finalize_object(self)) {
+        return;
+    }
     auto *type = Py_TYPE(self);
 
     if (PyType_HasFeature(type, Py_TPFLAGS_HAVE_GC) != 0) {

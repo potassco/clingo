@@ -241,6 +241,15 @@ auto py_handle_traverse(PyObject *self, visitproc visit, void *arg) -> int {
     return 0;
 }
 
+//! Close the handle before the object is cleared or deallocated.
+//!
+//! Closing waits for grounding, which may call callbacks referencing the
+//! handle and needs the control. Unlike clearing, finalizing happens while
+//! the objects of a garbage cycle are still intact.
+void py_handle_finalize(PyObject *self) {
+    finalize_with(self, [&] { return close_handle(py_handle_cast(self)); });
+}
+
 auto py_handle_clear(PyObject *self) -> int {
     auto *h = py_handle_cast(self);
     close_handle(h);
@@ -378,6 +387,7 @@ auto py_handle_slots = std::array{
     PyType_Slot{Py_tp_dealloc, reinterpret_cast<void *>(free_object)},
     PyType_Slot{Py_tp_traverse, reinterpret_cast<void *>(py_handle_traverse)},
     PyType_Slot{Py_tp_clear, reinterpret_cast<void *>(py_handle_clear)},
+    PyType_Slot{Py_tp_finalize, reinterpret_cast<void *>(py_handle_finalize)},
     PyType_Slot{Py_tp_methods, py_handle_methods.data()},
     PyType_Slot{0, nullptr},
 };
@@ -483,6 +493,13 @@ auto py_async_traverse(PyObject *self, visitproc visit, void *arg) -> int {
     return 0;
 }
 
+//! Close the handle before the object is cleared or deallocated (see py_handle_finalize).
+void py_async_finalize(PyObject *self) {
+    // NOTE: closing releases the GIL and the grounding thread must not post anymore
+    async_cast(self)->dying = true;
+    py_handle_finalize(self);
+}
+
 auto py_async_clear(PyObject *self) -> int {
     auto *a = async_cast(self);
     // NOTE: closing releases the GIL and the grounding thread must not post anymore
@@ -509,6 +526,7 @@ auto py_async_slots = std::array{
     PyType_Slot{Py_tp_dealloc, reinterpret_cast<void *>(free_object)},
     PyType_Slot{Py_tp_traverse, reinterpret_cast<void *>(py_async_traverse)},
     PyType_Slot{Py_tp_clear, reinterpret_cast<void *>(py_async_clear)},
+    PyType_Slot{Py_tp_finalize, reinterpret_cast<void *>(py_async_finalize)},
     PyType_Slot{Py_am_await, reinterpret_cast<void *>(py_async_await)},
     PyType_Slot{0, nullptr},
 };

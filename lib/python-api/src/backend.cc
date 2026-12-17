@@ -1259,6 +1259,19 @@ auto py_backend_manager_traverse(PyObject *self, visitproc visit, void *arg) -> 
     return 0;
 }
 
+//! Free the backend before the object is cleared or deallocated.
+//!
+//! Freeing the backend needs the control. Unlike clearing, finalizing
+//! happens while the objects of a garbage cycle are still intact.
+void py_backend_manager_finalize(PyObject *self) {
+    finalize_with(self, [&] {
+        auto *mgr = py_backend_manager_cast(self);
+        clingo_backend_free(std::exchange(mgr->backend, nullptr));
+        py_backend_manager_invalidate(mgr);
+        return true;
+    });
+}
+
 auto py_backend_manager_clear(PyObject *self) -> int {
     auto *mgr = py_backend_manager_cast(self);
     clingo_backend_free(std::exchange(mgr->backend, nullptr));
@@ -1320,6 +1333,7 @@ auto py_backend_manager_slots = std::array{
     PyType_Slot{Py_tp_dealloc, reinterpret_cast<void *>(free_object)},
     PyType_Slot{Py_tp_traverse, reinterpret_cast<void *>(py_backend_manager_traverse)},
     PyType_Slot{Py_tp_clear, reinterpret_cast<void *>(py_backend_manager_clear)},
+    PyType_Slot{Py_tp_finalize, reinterpret_cast<void *>(py_backend_manager_finalize)},
     PyType_Slot{Py_tp_methods, py_backend_manager_methods.data()},
     PyType_Slot{0, nullptr},
 };
