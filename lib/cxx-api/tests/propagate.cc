@@ -583,6 +583,13 @@ TEST_CASE("propagate error", "[cxx][propagate][error]") {
         } catch (std::exception const &e) { // NOLINT(bugprone-empty-catch)
         }
     }
+    // the control stays usable
+    // NOTE: with several threads, clasp cannot update the program after a failed search
+    if (threads == "--parallel-mode=1") {
+        ctl.parse_string("#program p. b.");
+        ctl.ground({{"p", {}}});
+        REQUIRE_THROWS(ctl.solve());
+    }
 }
 
 TEST_CASE("propagate lock", "[cxx][propagate][async]") {

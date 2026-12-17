@@ -518,9 +518,9 @@ TEST_CASE("symbol_gc_yield") {
         }
         auto lock = GCLock{*store};
         auto probe = Probe{*store};
-        REQUIRE(!store->gc(false).has_value());
+        CHECK(!store->gc(false).has_value());
         store->gc_yield();
-        REQUIRE(probe.alive());
+        CHECK(probe.alive());
         release = true;
         thread.join();
         REQUIRE(probe.alive());
@@ -544,10 +544,10 @@ TEST_CASE("symbol_gc_yield") {
         while (!blocking) {
             std::this_thread::yield();
         }
-        REQUIRE(!store->gc(false).has_value());
+        CHECK(!store->gc(false).has_value());
         {
             auto lock = GCLock{*store};
-            REQUIRE(to_str(store->fun_ref(store->string_ref("h"), {}, false)) == "h");
+            CHECK(to_str(store->fun_ref(store->string_ref("h"), {}, false)) == "h");
         }
         main.unlock();
         thread.join();
@@ -666,7 +666,10 @@ TEST_CASE("symbol_gc_yield") {
         auto store = make_symbol_store(true, true);
         auto done = std::atomic_bool{false};
         auto thread = std::thread{[&] {
-            while (!done) {
+            // NOTE: the mutex of the store is not fair and may let the
+            // collecting thread starve the other one; bounding the number of
+            // collections guarantees termination
+            for (auto i = 0; i < 10000 && !done; ++i) {
                 std::ignore = store->gc(false);
             }
         }};
@@ -674,7 +677,7 @@ TEST_CASE("symbol_gc_yield") {
         for (auto i = 0; i < 1000; ++i) {
             auto str = base + std::to_string(i);
             auto num = store->num(Number(str.c_str()));
-            REQUIRE(to_str(*num) == str);
+            CHECK(to_str(*num) == str);
         }
         done = true;
         thread.join();
@@ -684,7 +687,10 @@ TEST_CASE("symbol_gc_yield") {
         auto store = make_symbol_store(true, true);
         auto done = std::atomic_bool{false};
         auto thread = std::thread{[&] {
-            while (!done) {
+            // NOTE: the mutex of the store is not fair and may let the
+            // collecting thread starve the other one; bounding the number of
+            // collections guarantees termination
+            for (auto i = 0; i < 10000 && !done; ++i) {
                 std::ignore = store->gc(false);
             }
         }};
@@ -693,7 +699,7 @@ TEST_CASE("symbol_gc_yield") {
             auto lock = GCLock{*store};
             owner.syms().emplace_back(store->fun_ref(store->string_ref("f"), SL{SymbolStore::num_ref(i)}, false));
             store->gc_yield();
-            REQUIRE(to_str(owner.syms().back()) == "f(" + std::to_string(i) + ")");
+            CHECK(to_str(owner.syms().back()) == "f(" + std::to_string(i) + ")");
         }
         done = true;
         thread.join();
