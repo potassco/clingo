@@ -80,8 +80,13 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_const_map_size(clingo_const_map_t const *m
 //!
 //! @note Only gringo options (without <code>\-\-output</code>) and clasp's
 //! options are supported as arguments, except basic options such as
-//! <code>\-\-help</code>. Furthermore, a control object is blocked while a
-//! search call is active; you must not call any member function during search.
+//! <code>\-\-help</code>.
+//!
+//! A control object has at most one open solve, ground, or backend handle.
+//! While one is open, parsing, grounding, solving, and other changes of the
+//! program fail with ::clingo_result_logic. With
+//! <code>\-\-single-shot</code>, this holds for good after the first solve
+//! call; afterward, the program can only be inspected.
 //!
 //! The control object takes ownership of the user data of the logger (see
 //! ::clingo_logger_t).

@@ -264,9 +264,10 @@ class Solver {
         -> GroundResult;
     //! Solve the program.
     //!
-    //! A control has at most one solve or ground handle. While it exists, the
-    //! program cannot be parsed, grounded, extended via the backend, or solved
-    //! again. In single-shot mode, this holds for good once solving started.
+    //! A control has at most one solve, ground, or backend handle. While it
+    //! exists, the program cannot be parsed, grounded, extended via the
+    //! backend, or solved again. In single-shot mode, this holds for good once
+    //! solving started.
     //!
     //! @param handler optional event handler
     //! @param assumptions assumptions for solving
@@ -297,8 +298,8 @@ class Solver {
 
     //! Get a handle that provides access to the backend to add atoms and rules.
     //!
-    //! While the handle is alive, the solver object should not be accessed.
-    //! It can be seen like an active ground call.
+    //! Like a solve handle, the returned handle has to be closed or destroyed
+    //! before the program can be modified or solved again.
     [[nodiscard]] auto backend() -> UBackendHandle;
 
     //! Get the underlying clasp facade.
@@ -332,6 +333,20 @@ class Solver {
 
     //! Get the application mode.
     [[nodiscard]] auto get_mode() const -> AppMode;
+
+    //! Throw a logic error if the program cannot be modified.
+    //!
+    //! This is the case while a solve, ground, or backend handle exists and,
+    //! in single-shot mode, after solving. Functions of the solver that modify
+    //! the program check this themselves; this function is for modifications
+    //! via grounder().
+    void check_idle() const;
+
+    //! Throw a logic error if a solve, ground, or backend handle exists.
+    //!
+    //! Unlike check_idle(), this allows for inspection after a single-shot
+    //! solve.
+    void check_no_handle() const;
 
     //! Get user data for C integration.
     auto user_data() -> void *&;

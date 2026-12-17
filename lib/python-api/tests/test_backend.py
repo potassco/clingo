@@ -2,9 +2,11 @@
 Unit tests for clingo.backend module.
 """
 
+import pytest
 from clingo.backend import ExternalType, HeuristicType, TheorySequenceType
 from clingo.control import Control
 from clingo.core import Library
+from clingo.ground import GroundResult
 from clingo.symbol import Function, Number
 from util import MCB
 
@@ -46,6 +48,27 @@ class TestBackend:
         """
         assert self._ctl is not None
         return self._ctl
+
+    def test_open_backend(self):
+        """
+        Test that an open backend has to be closed before the next call.
+        """
+        self.ctl.parse_string("{ a }.")
+        with self.ctl.backend as bck:
+            atom = bck.atom(Function(self.lib, "b"))
+            bck.rule([atom])
+            for call in [
+                self.ctl.solve,
+                self.ctl.ground,
+                lambda: self.ctl.parse_string("c."),
+                lambda: self.ctl.backend.__enter__(),
+            ]:
+                with pytest.raises(RuntimeError, match="handle is open"):
+                    call()
+        assert self.ctl.ground() == GroundResult.Ok
+        mcb = MCB()
+        assert self.ctl.solve(on_model=mcb).satisfiable
+        assert mcb.symbols == [["a", "b"], ["b"]]
 
     def test_rule(self):
         """

@@ -13,6 +13,7 @@
 
 #include <potassco/aspif.h>
 #include <potassco/convert.h>
+#include <potassco/platform.h>
 #include <potassco/reify.h>
 #include <potassco/smodels.h>
 #include <potassco/theory_data.h>
@@ -783,12 +784,13 @@ auto convert(SolveMode mode) -> Clasp::SolveMode {
 constexpr int random_signal = 65;
 constexpr int kill_signal = 9;
 
-//! The state of the solve or ground handle of a control.
+//! The state of the solve, ground, or backend handle of a control.
 //!
-//! A control has at most one solve or ground handle. It has to be destroyed
-//! before the control is modified or solved again.
+//! A control has at most one such handle. It has to be destroyed (or closed
+//! in case of a backend handle) before the control is modified or solved
+//! again.
 struct HandleState {
-    //! Whether a solve or ground handle exists.
+    //! Whether a solve, ground, or backend handle exists.
     bool open = false;
     //! Whether the top level of the master solver is intact.
     //!
@@ -1058,14 +1060,24 @@ void end_ground_(std::vector<std::pair<prg_lit_t, SharedSymbol>> &added, std::ve
 
 class BackendHandleImpl : public BackendHandle {
   public:
-    BackendHandleImpl(Grounder &grounder, ProgramBackend &backend, Clasp::Asp::LogicProgram &prg,
+    //! Construct the handle and mark the given state as open until the handle
+    //! is closed or destroyed.
+    BackendHandleImpl(HandleState &state, Grounder &grounder, ProgramBackend &backend, Clasp::Asp::LogicProgram &prg,
                       Output::TheoryData &theory)
-        : grd_{&grounder}, backend_{&backend}, prg_{&prg}, theory_{&theory} {
+        : state_{&state}, grd_{&grounder}, backend_{&backend}, prg_{&prg}, theory_{&theory} {
         // NOTE: the program is frozen for good once it is unsatisfiable
         if (prg.frozen()) {
             discarded_ = static_cast<prg_lit_t>(prg.endAtom());
         }
+        state.open = true;
     }
+
+    BackendHandleImpl(BackendHandleImpl const &) = delete;
+    BackendHandleImpl(BackendHandleImpl &&) = delete;
+    auto operator=(BackendHandleImpl const &) -> BackendHandleImpl & = delete;
+    auto operator=(BackendHandleImpl &&) -> BackendHandleImpl & = delete;
+
+    ~BackendHandleImpl() override { release_(); }
 
   private:
     auto do_backend() -> ProgramBackend * override {
@@ -1122,8 +1134,16 @@ class BackendHandleImpl : public BackendHandle {
 
     void do_close() override {
         if (auto *grd = std::exchange(grd_, nullptr); grd != nullptr) {
+            // NOTE: the handle is closed even if finalizing fails
+            POTASSCO_SCOPE_EXIT({ release_(); });
             end_ground_(added_, facts_, *prg_, *grd);
             backend_->end_ground();
+        }
+    }
+
+    void release_() noexcept {
+        if (state_ != nullptr) {
+            std::exchange(state_, nullptr)->open = false;
         }
     }
 
@@ -1133,6 +1153,7 @@ class BackendHandleImpl : public BackendHandle {
         }
     }
 
+    HandleState *state_;
     Grounder *grd_;
     ProgramBackend *backend_;
     Clasp::Asp::LogicProgram *prg_;
@@ -1190,14 +1211,19 @@ struct Solver::Impl : BaseView {
         return &clasp;
     }
 
-    //! Throw if a solve or ground handle exists.
+    //! Throw if a solve, ground, or backend handle exists.
     //!
     //! This includes the time of an active search or grounding, also from
     //! inside its callbacks.
-    void check_idle_() const {
+    void check_no_handle_() const {
         if (handle_.open) {
-            throw std::logic_error("cannot modify or solve the program while a solve or ground handle is open");
+            throw std::logic_error("cannot modify or solve the program while a handle is open");
         }
+    }
+
+    //! Throw if a handle exists or a single-shot program has been solved.
+    void check_idle_() const {
+        check_no_handle_();
         if (single_shot_solved_) {
             throw std::logic_error("cannot modify or solve a single-shot program after solving");
         }
@@ -1720,8 +1746,8 @@ void Solver::join_includes(BuiltinIncludes includes) {
 }
 
 void Solver::parse_with(std::function<BuiltinIncludes(ProgramBackend *, TheoryBackend *)> const &cb) {
+    impl_->check_idle_();
     if (impl_->opts_.mode == AppMode::solve) {
-        impl_->check_idle_();
         auto bck = Impl::AspifBackend{*this};
         impl_->includes_ |= std::invoke(cb, &bck, &bck);
         bck.end_parse();
@@ -1741,6 +1767,7 @@ void Solver::parse(std::span<std::string_view const> const &files) {
 }
 
 void Solver::add_const(String name, Symbol value) {
+    impl_->check_idle_();
     impl_->grd_.add_const(name, value);
 }
 
@@ -1928,7 +1955,7 @@ auto Solver::backend() -> UBackendHandle {
         impl_->check_idle_();
         impl_->grd_.check_usable();
         impl_->prepare_();
-        return std::make_unique<BackendHandleImpl>(impl_->grd_, *impl_->backend_, *impl_->clasp_->asp(),
+        return std::make_unique<BackendHandleImpl>(impl_->handle_, impl_->grd_, *impl_->backend_, *impl_->clasp_->asp(),
                                                    *impl_->theory_);
     }
     throw std::runtime_error("not in solving mode");
@@ -2043,6 +2070,14 @@ void Solver::print_summary(bool final) {
 
 void Solver::accept(Ground::ProfileNode::Visitor const &visit) const {
     impl_->grd_.accept(visit);
+}
+
+void Solver::check_idle() const {
+    impl_->check_idle_();
+}
+
+void Solver::check_no_handle() const {
+    impl_->check_no_handle_();
 }
 
 auto Solver::grounder() -> Grounder & {

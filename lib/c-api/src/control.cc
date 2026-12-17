@@ -189,6 +189,7 @@ extern "C" auto clingo_control_parse_string(clingo_control_t *control, char cons
 extern "C" auto clingo_control_join(clingo_control_t *control, clingo_program_t const *program) -> bool {
     CLINGO_TRY {
         require(not_null(control, program));
+        control->slv->check_idle();
         control->slv->grounder().join(program->program);
     }
     CLINGO_CATCH;
@@ -219,6 +220,8 @@ extern "C" auto clingo_control_buffer(clingo_control_t *control, clingo_string_t
 extern "C" auto clingo_control_set_buffer(clingo_control_t *control, char const *value, size_t size) -> bool {
     CLINGO_TRY {
         require(control != nullptr && valid_span(value, size));
+        // NOTE: grounding in text mode writes to the buffer
+        control->slv->check_no_handle();
         auto &buf = control->slv->buf();
         buf.reset();
         buf << std::string_view{value, size};
@@ -256,6 +259,7 @@ extern "C" auto clingo_control_set_parts(clingo_control_t *control, clingo_part_
                                          bool has_value) -> bool {
     CLINGO_TRY {
         require(control != nullptr);
+        control->slv->check_idle();
         if (has_value) {
             control->slv->grounder().set_parts(convert(control, parts, size));
         } else {
@@ -268,6 +272,8 @@ extern "C" auto clingo_control_set_parts(clingo_control_t *control, clingo_part_
 extern "C" auto clingo_control_const_map(clingo_control_t *control, clingo_const_map_t const **map) -> bool {
     CLINGO_TRY {
         require(not_null(control, map));
+        // NOTE: the constant map is computed from the unprocessed program, which grounding reads
+        control->slv->check_no_handle();
         *map = c_cast(&control->slv->grounder().const_map());
     }
     CLINGO_CATCH;

@@ -200,6 +200,11 @@ class ConstMap(Mapping[str, Symbol]):
 class Control:
     """
     A control object for grounding and solving.
+
+    A control object has at most one open solve, ground, or backend handle.
+    While one is open, parsing, grounding, solving, and other changes of the
+    program raise a `RuntimeError`. With `--single-shot`, this holds for good
+    after the first solve call; afterward, the program can only be inspected.
     """
 
     def __init__(

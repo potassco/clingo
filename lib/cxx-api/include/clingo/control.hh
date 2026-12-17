@@ -189,6 +189,11 @@ enum class DiscardType : clingo_discard_type_t // NOLINT
 //! Control objects are reference counted. For example, care must be taken not
 //! to store objects by value in registered propagators to avoid reference
 //! cycles.
+//!
+//! A control object has at most one open solve, ground, or backend handle.
+//! While one is open, parsing, grounding, solving, and other changes of the
+//! program throw a std::logic_error. With `--single-shot`, this holds for good
+//! after the first solve call; afterward, the program can only be inspected.
 class Control {
   public:
     //! Callback for injecting symbols into the grounding process.

@@ -132,11 +132,43 @@ class TestControl:
             ctl.ground([("p", [])])
         with pytest.raises(RuntimeError, match="handle is open"):
             ctl.parse_string("c.")
+        prg = ast.Program(self.lib)
+        prg.add(ast.parse_statement(self.lib, "c."))
+        with pytest.raises(RuntimeError, match="handle is open"):
+            ctl.join(prg)
+        with pytest.raises(RuntimeError, match="handle is open"):
+            ctl.parts = [("p", [])]
+        with pytest.raises(RuntimeError, match="handle is open"):
+            _ = ctl.const_map
+        with pytest.raises(RuntimeError, match="handle is open"):
+            ctl.buffer = ""
+        with pytest.raises(RuntimeError, match="handle is open"):
+            ctl.main()
         hnd.close()
         ctl.ground([("p", [])])
         models: list[str] = []
         assert ctl.solve(on_model=lambda m: models.append(str(m))).satisfiable
         assert sorted(models) == ["a, b", "b"]
+
+    @needs_threads
+    def test_open_ground_handle_convert(self):
+        """
+        Test that an open ground handle also blocks parsing when converting.
+        """
+        ctl = Control(self.lib, ["--convert=text"])
+        ctl.parse_string("a.")
+        with ctl.start_ground() as hnd:
+            assert hnd.get() == GroundResult.Ok
+            with pytest.raises(RuntimeError, match="handle is open"):
+                ctl.parse_string("b.")
+            with pytest.raises(RuntimeError, match="handle is open"):
+                ctl.buffer = ""
+        ctl.parse_string("b.")
+        assert ctl.ground() == GroundResult.Ok
+        facts = [
+            line for line in ctl.buffer.splitlines() if not line.startswith("#show")
+        ]
+        assert facts == ["a.", "b."]
 
     @needs_threads
     def test_start_ground_interrupt(self):
