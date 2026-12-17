@@ -114,6 +114,8 @@ class Logger {
     //! Unlike check(), this function only takes the log level and disabled
     //! message codes into account.
     [[nodiscard]] auto enabled(MessageCode code) const -> bool;
+    //! Whether messages are reported via callbacks instead of stderr.
+    [[nodiscard]] auto has_callbacks() const -> bool { return p_ != nullptr; }
     //! Unconditionally output a message with a given code.
     void print(MessageCode code, std::string_view msg);
     //! Set the log level.

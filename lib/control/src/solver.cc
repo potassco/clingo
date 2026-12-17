@@ -923,9 +923,11 @@ class SolveHandleImpl : public SolveHandle {
 //! active search, there are no solver threads, so warnings come from the
 //! caller inside a function of the solver and are passed on directly. During a
 //! search, they can come from any thread, including one holding the callback
-//! lock, so waiting for it could deadlock. If the lock is taken, the warning is
-//! printed to stderr instead. The checker of the logger is user code too, so
-//! then only the log level and disabled messages are taken into account.
+//! lock, so waiting for it could deadlock. If the lock is taken and the logger
+//! reports via callbacks, the warning is printed to stderr instead. The checker
+//! of the logger is user code too, so then only the log level and disabled
+//! messages are taken into account. A logger without callbacks calls no user
+//! code and is used directly.
 class WarningHandler : public Clasp::EventHandler {
   public:
     WarningHandler(CallbackLock &lock, std::atomic<bool> const &searching, Logger &log)
@@ -957,7 +959,9 @@ class WarningHandler : public Clasp::EventHandler {
             print_(log->msg);
             return;
         }
-        if (auto callback = std::unique_lock{*lock_, std::try_to_lock}; callback.owns_lock()) {
+        // NOTE: without callbacks, the logger does not call user code
+        if (auto callback = std::unique_lock{*lock_, std::try_to_lock};
+            callback.owns_lock() || !log_->has_callbacks()) {
             print_(log->msg);
             return;
         }
