@@ -32,16 +32,6 @@ auto get_theory(clingo_backend_t *backend) -> CppClingo::Output::TheoryData * {
     return get_backend(backend) != nullptr ? &cpp_cast(backend)->theory() : nullptr;
 }
 
-//! Check that the given value is a valid atom.
-auto valid_atom(clingo_atom_t atom) -> bool {
-    return atom > 0 && atom <= static_cast<clingo_atom_t>(CppClingo::prg_lit_max);
-}
-
-//! Check that the given value is a valid literal.
-auto valid_lit(clingo_literal_t lit) -> bool {
-    return lit != 0 && lit >= CppClingo::prg_lit_min;
-}
-
 //! Check and convert the given atoms.
 auto map_atoms(clingo_atom_t const *atoms, size_t size, std::source_location loc = std::source_location::current())
     -> std::vector<CppClingo::prg_lit_t> {

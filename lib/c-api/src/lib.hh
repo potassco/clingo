@@ -4,6 +4,7 @@
 #include <clingo/symbol.h>
 
 #include <clingo/control/script.hh>
+#include <clingo/core/backend.hh>
 #include <clingo/core/logger.hh>
 #include <clingo/core/symbol.hh>
 
@@ -198,6 +199,16 @@ inline void require(bool cond, std::source_location loc = std::source_location::
     if (!cond) [[unlikely]] {
         fail_invalid(loc);
     }
+}
+
+//! Check that the given value is a valid atom.
+inline auto valid_atom(clingo_atom_t atom) -> bool {
+    return atom > 0 && atom <= static_cast<clingo_atom_t>(prg_lit_max);
+}
+
+//! Check that the given value is a valid literal.
+inline auto valid_lit(clingo_literal_t lit) -> bool {
+    return lit != 0 && lit >= prg_lit_min;
 }
 
 //! Owner of the user data of a C logger.

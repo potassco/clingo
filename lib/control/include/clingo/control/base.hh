@@ -123,12 +123,16 @@ class BaseView {
     [[nodiscard]] auto clasp_theory() const -> Potassco::TheoryData const &;
     //! Check whether the given atom is a fact.
     //!
-    //! An atom is a fact if the program defines it as a fact or the solver
-    //! derived it at the top level. The latter is only taken into account once
-    //! the solver has seen the atom and while no search is active.
+    //! The answer is one-sided: false means that the atom is not known to be
+    //! a fact. An atom is known to be a fact if the solver's program defines it
+    //! as a fact or the solver derived it at the top level. The latter is only
+    //! taken into account once the solver has seen the atom, while no search
+    //! is active, and if the last search neither failed nor was interrupted.
+    //! If the program is converted instead of solved, no atom is known to be a
+    //! fact.
     //!
     //! @param atom the program atom
-    //! @return whether the atom is a fact
+    //! @return whether the atom is known to be a fact
     [[nodiscard]] auto is_fact(prg_lit_t atom) const -> bool { return do_is_fact(atom); }
 
   private:

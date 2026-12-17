@@ -91,64 +91,67 @@ typedef int clingo_theory_term_type_t;
 //! Object to inspect theory atoms.
 typedef struct clingo_theory_base clingo_theory_base_t;
 
-//! Check whether the given literal is a fact.
+//! Check whether the atom of the given literal is a fact.
 //!
-//! A literal is a fact if the program defines it as a fact or the solver
-//! derived it at the top level. The latter is only taken into account once
-//! the solver has seen the literal and while no search is active.
-//!
-//! @note This does not determine if a literal is a cautious consequence. The
-//! grounding or solving component's simplifications can only detect this in
-//! some cases.
+//! The sign of the literal is ignored. The answer is one-sided: true means
+//! that the atom is known to be a fact and false that it is not known to be
+//! one. An atom is known to be a fact if the solver's program defines it as a
+//! fact or the solver derived it at the top level. The latter is only taken
+//! into account once the solver has seen the atom, while no search is active,
+//! and if the last search neither failed nor was interrupted. If the program
+//! is converted instead of solved, no atom is known to be a fact.
 //!
 //! @param[in] atoms the atom base
-//! @param[in] literal the index of the literal
-//! @param[out] is_fact whether the literal is a fact
+//! @param[in] literal the literal (must not be zero)
+//! @param[out] is_fact whether the atom of the literal is known to be a fact
 //! @return whether the call was successful
 CLINGO_VISIBILITY_DEFAULT bool clingo_base_is_fact(clingo_base_t const *atoms, clingo_literal_t literal, bool *is_fact);
 
-//! Check whether a literal is external.
+//! Check whether the atom of the given literal is external.
 //!
-//! A literal is external if it has been defined using an external directive and
-//! has not been released or defined by a rule.
+//! The sign of the literal is ignored. An atom is external if it has been
+//! defined using an external directive and has not been released or defined
+//! by a rule.
 //!
 //! @param[in] atoms the target
-//! @param[in] literal the index of the literal
-//! @param[out] is_external whether the literal is an external
+//! @param[in] literal the literal (must not be zero)
+//! @param[out] is_external whether the atom of the literal is external
 //! @return whether the call was successful
 CLINGO_VISIBILITY_DEFAULT bool clingo_base_is_external(clingo_base_t const *atoms, clingo_literal_t literal,
                                                        bool *is_external);
 
-//! Check whether a literal is shown.
+//! Check whether the atom of the given literal is shown.
 //!
-//! A literal is shown if it has been shown by a show directive.
+//! The sign of the literal is ignored. An atom is shown if it has been shown
+//! by a show directive.
 //!
 //! @param[in] atoms the target
-//! @param[in] literal the index of the tom
-//! @param[out] is_shown whether the tom is shown
+//! @param[in] literal the literal (must not be zero)
+//! @param[out] is_shown whether the atom of the literal is shown
 //! @return whether the call was successful
 CLINGO_VISIBILITY_DEFAULT bool clingo_base_is_shown(clingo_base_t const *atoms, clingo_literal_t literal,
                                                     bool *is_shown);
 
-//! Check whether a literal is subject to projection.
+//! Check whether the atom of the given literal is subject to projection.
 //!
-//! A literal is subject to projection if it occurred in a project directive.
+//! The sign of the literal is ignored. An atom is subject to projection if it
+//! occurred in a project directive.
 //!
 //! @param[in] atoms the target
-//! @param[in] literal the index of the literal
-//! @param[out] is_projected whether the literal is subject to projection
+//! @param[in] literal the literal (must not be zero)
+//! @param[out] is_projected whether the atom of the literal is subject to projection
 //! @return whether the call was successful
 CLINGO_VISIBILITY_DEFAULT bool clingo_base_is_projected(clingo_base_t const *atoms, clingo_literal_t literal,
                                                         bool *is_projected);
 
-//! Check whether a literal has been introduced in the current step.
+//! Check whether the atom of a literal has been introduced in the current step.
 //!
 //! Note that all literals introduced before the last solve call are considered
 //! from a previous step.
 //!
 //! @param[in] atoms the target
-//! @param[in] literal the index of the literal
-//! @param[out] is_current whether the literal was introduced in the current step
+//! @param[in] literal the literal (its sign is ignored, it must not be zero)
+//! @param[out] is_current whether the atom of the literal was introduced in the current step
 //! @return whether the call was successful
 CLINGO_VISIBILITY_DEFAULT bool clingo_base_is_current(clingo_base_t const *atoms, clingo_literal_t literal,
                                                       bool *is_current);

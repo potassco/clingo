@@ -657,42 +657,45 @@ class Base {
     //! @param base the C base
     explicit Base(clingo_base_t const *base) : base_{base} {}
 
-    //! Check whether the given program literal is external.
+    //! Check whether the atom of the given program literal is external.
     //!
-    //! @param lit the program literal to check
-    //! @return whether the literal is external
+    //! @param lit the program literal to check (its sign is ignored, it must not be zero)
+    //! @return whether the atom of the literal is external
     [[nodiscard]] auto is_external(ProgramLiteral lit) const -> bool {
         return Detail::call<clingo_base_is_external>(base_, lit);
     }
 
-    //! Check whether the given program literal is a fact.
+    //! Check whether the atom of the given program literal is a fact.
     //!
-    //! @param lit the program literal to check
-    //! @return whether the literal is a fact
+    //! The answer is one-sided: false means that the atom is not known to be
+    //! a fact (see clingo_base_is_fact()).
+    //!
+    //! @param lit the program literal to check (its sign is ignored, it must not be zero)
+    //! @return whether the atom of the literal is known to be a fact
     [[nodiscard]] auto is_fact(ProgramLiteral lit) const -> bool {
         return Detail::call<clingo_base_is_fact>(base_, lit);
     }
 
-    //! Check whether the given program literal is shown.
+    //! Check whether the atom of the given program literal is shown.
     //!
-    //! @param lit the program literal to check
-    //! @return whether the literal is shown
+    //! @param lit the program literal to check (its sign is ignored, it must not be zero)
+    //! @return whether the atom of the literal is shown
     [[nodiscard]] auto is_shown(ProgramLiteral lit) const -> bool {
         return Detail::call<clingo_base_is_shown>(base_, lit);
     }
 
-    //! Check whether the (atom of the) given program literal is projected.
+    //! Check whether the atom of the given program literal is projected.
     //!
-    //! @param lit the program literal to check
-    //! @return whether the literal is projected
+    //! @param lit the program literal to check (its sign is ignored, it must not be zero)
+    //! @return whether the atom of the literal is projected
     [[nodiscard]] auto is_projected(ProgramLiteral lit) const -> bool {
         return Detail::call<clingo_base_is_projected>(base_, lit);
     }
 
-    //! Check whether the program literal belongs to the current solving step.
+    //! Check whether the atom of the program literal belongs to the current solving step.
     //!
-    //! @param lit the program literal to check
-    //! @return whether the literal belongs to the current step
+    //! @param lit the program literal to check (its sign is ignored, it must not be zero)
+    //! @return whether the atom of the literal belongs to the current step
     [[nodiscard]] auto is_current(ProgramLiteral lit) const -> bool {
         return Detail::call<clingo_base_is_current>(base_, lit);
     }

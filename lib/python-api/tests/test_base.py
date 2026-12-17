@@ -101,6 +101,18 @@ class TestBase:
 
         assert base_p[fun_p].literal > 0
 
+        lit = base_p[Function(self.lib, "p", [Number(self.lib, 1)])].literal
+        assert base.is_fact(-lit)
+        for query in [
+            base.is_fact,
+            base.is_external,
+            base.is_shown,
+            base.is_projected,
+            base.is_current,
+        ]:
+            with pytest.raises(ValueError):
+                query(0)
+
     def test_mapping_protocol(self):
         """
         Test the mapping protocol of atom and term bases.

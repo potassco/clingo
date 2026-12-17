@@ -824,60 +824,67 @@ class Base(Mapping[tuple[str, int, bool], AtomBase]):
 
     def is_current(self, literal: int, /) -> bool:
         """
-        Check whether a literal has been introduced in the current step.
+        Check whether the atom of a literal has been introduced in the current step.
 
         Note that all literals introduced before the last solve call are considered
         from a previous step.
 
         Args:
-            literal: The literal to check.
+            literal: The literal to check (its sign is ignored, it must not be zero).
 
         Returns:
-            Whether the literal is subject to projection.
+            Whether the atom of the literal was introduced in the current step.
         """
 
     def is_external(self, literal: int, /) -> bool:
         """
-        Check whether the given program literal corresponds to an external.
+        Check whether the atom of the given program literal is an external.
 
         Args:
-            literal: The literal to check.
+            literal: The literal to check (its sign is ignored, it must not be zero).
 
         Returns:
-            Whether the literal is external.
+            Whether the atom of the literal is external.
         """
 
     def is_fact(self, literal: int, /) -> bool:
         """
-        Check whether the literal is a fact.
+        Check whether the atom of the literal is a fact.
+
+        The answer is one-sided: false means that the atom is not known to be a
+        fact. An atom is known to be a fact if the solver's program defines it
+        as a fact or the solver derived it at the top level. The latter is only
+        taken into account once the solver has seen the atom, while no search is
+        active, and if the last search neither failed nor was interrupted. If the
+        program is converted instead of solved, no atom is known to be a fact.
 
         Args:
-            literal: The literal to check.
+            literal: The literal to check (its sign is ignored, it must not be zero).
 
         Returns:
-            Whether the literal is a fact.
+            Whether the atom of the literal is known to be a fact.
         """
 
     def is_projected(self, literal: int, /) -> bool:
         """
-        Check whether the literal is part of a `#project` directive.
+        Check whether the atom of the literal is part of a `#project` directive.
 
         Args:
-            literal: The literal to check.
+            literal: The literal to check (its sign is ignored, it must not be zero).
 
         Returns:
-            Whether the literal is subject to projection.
+            Whether the atom of the literal is subject to projection.
         """
 
     def is_shown(self, literal: int, /) -> bool:
         """
-        Check whether the literal is shown via a `#show` directive.
+        Check whether the atom of the literal is shown via a `#show` directive.
 
         Args:
-            literal: The literal to check.
+            literal: The literal to check (its sign is ignored, it must not be zero).
 
         Returns:
-            Whether the literal is shown.
+            Whether the atom of the literal is shown.
         """
 
     def items(self) -> ItemsView[tuple[str, int, bool], AtomBase]:

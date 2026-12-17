@@ -43,6 +43,12 @@ auto get_base(clingo_base_t const *base) -> CppClingo::Ground::Bases const & {
     return cpp_cast(base)->bases();
 }
 
+//! Check the given literal and get its atom.
+auto atom_of(clingo_literal_t lit, std::source_location loc = std::source_location::current()) -> prg_lit_t {
+    require(valid_lit(lit), loc);
+    return std::abs(lit);
+}
+
 auto get_program(clingo_base_t const *base) -> Clasp::Asp::LogicProgram const & {
     return cpp_cast(base)->clasp_program();
 }
@@ -212,7 +218,7 @@ extern "C" auto clingo_atom_base_size(clingo_atom_base_t const *atoms, size_t *s
 extern "C" auto clingo_base_is_fact(clingo_base_t const *atoms, clingo_literal_t literal, bool *is_fact) -> bool {
     CLINGO_TRY {
         require(not_null(atoms, is_fact));
-        *is_fact = cpp_cast(atoms)->is_fact(std::abs(literal));
+        *is_fact = cpp_cast(atoms)->is_fact(atom_of(literal));
     }
     CLINGO_CATCH;
 }
@@ -220,7 +226,7 @@ extern "C" auto clingo_base_is_fact(clingo_base_t const *atoms, clingo_literal_t
 extern "C" auto clingo_base_is_shown(clingo_base_t const *atoms, clingo_literal_t literal, bool *is_shown) -> bool {
     CLINGO_TRY {
         require(not_null(atoms, is_shown));
-        *is_shown = get_program(atoms).isShown(std::abs(literal));
+        *is_shown = get_program(atoms).isShown(atom_of(literal));
     }
     CLINGO_CATCH;
 }
@@ -229,7 +235,7 @@ extern "C" auto clingo_base_is_projected(clingo_base_t const *atoms, clingo_lite
     -> bool {
     CLINGO_TRY {
         require(not_null(atoms, is_projected));
-        *is_projected = get_program(atoms).isProjected(std::abs(literal));
+        *is_projected = get_program(atoms).isProjected(atom_of(literal));
     }
     CLINGO_CATCH;
 }
@@ -238,7 +244,7 @@ extern "C" auto clingo_base_is_external(clingo_base_t const *atoms, clingo_liter
     -> bool {
     CLINGO_TRY {
         require(not_null(atoms, is_external));
-        *is_external = get_program(atoms).isExternal(std::abs(literal));
+        *is_external = get_program(atoms).isExternal(atom_of(literal));
     }
     CLINGO_CATCH;
 }
@@ -246,8 +252,7 @@ extern "C" auto clingo_base_is_external(clingo_base_t const *atoms, clingo_liter
 extern "C" auto clingo_base_is_current(clingo_base_t const *atoms, clingo_literal_t literal, bool *is_current) -> bool {
     CLINGO_TRY {
         require(not_null(atoms, is_current));
-        auto atom = static_cast<clingo_atom_t>(std::abs(literal));
-        *is_current = get_program(atoms).isNew(atom);
+        *is_current = get_program(atoms).isNew(atom_of(literal));
     }
     CLINGO_CATCH;
 }
