@@ -590,6 +590,10 @@ class ModelImpl : public Model, private SolveControl {
         for (auto const &lit : lits) {
             lits_.emplace_back(solver_literal(lit));
         }
+        // NOTE: the clause only applies to the current search (there is no step literal in single-shot mode)
+        if (auto step = clasp_->ctx.stepLiteral(); !Clasp::isSentinel(step)) {
+            lits_.emplace_back(~step);
+        }
         std::ignore = mdl_->ctx->commitClause(lits_);
     }
 

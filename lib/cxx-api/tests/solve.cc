@@ -77,6 +77,47 @@ TEST_CASE("solve yield", "[cxx][solve][yield]") {
     REQUIRE(models == std::vector<std::vector<std::string>>{{"a"}, {"b"}});
 }
 
+TEST_CASE("solve add clause", "[cxx][solve]") {
+    // clauses added to models only apply to the current search
+    class Clause : public SolveEventHandler {
+      public:
+        // NOTE: counts the models and the models after the first one that violate the clause
+        Clause(ProgramLiteral lit, int &models, int &violated) : lit_{lit}, models_{&models}, violated_{&violated} {}
+
+      private:
+        auto do_model(Model model) -> bool override {
+            if ((*models_)++ > 0 && !model.is_true(lit_)) {
+                ++*violated_;
+            }
+            model.control().add_clause(std::initializer_list<ProgramLiteral>{lit_});
+            return true;
+        }
+        ProgramLiteral lit_;
+        int *models_;
+        int *violated_;
+    };
+    auto lib = Library{};
+    auto enum_mode = GENERATE(std::string_view{"--enum-mode=bt"}, std::string_view{"--enum-mode=record"});
+    auto ctl = Control{lib, {"0", enum_mode}};
+    ctl.parse_string("{ a; b }.");
+    ctl.ground({{"base", {}}});
+    auto bse = ctl.base();
+    auto la = bse.get(parse_term(lib, "a"))->literal();
+    for (int i = 0; i < 2; ++i) {
+        auto models = 0;
+        auto violated = 0;
+        REQUIRE(ctl.solve({}, Clause{la, models, violated}).satisfiable());
+        // NOTE: a model without a can only come first
+        REQUIRE(violated == 0);
+        REQUIRE(models >= 2);
+        REQUIRE(models <= 3);
+        REQUIRE(!bse.is_fact(la));
+        auto all = std::vector<std::vector<std::string>>{};
+        REQUIRE(ctl.solve({}, MCB{all}).satisfiable());
+        REQUIRE(all.size() == 4);
+    }
+}
+
 TEST_CASE("solve discard", "[cxx][solve]") {
     auto lib = Library{};
     auto ctl = Control{lib, {"0"}};
