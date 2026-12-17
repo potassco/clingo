@@ -162,8 +162,12 @@ class OutputStm {
     //! atoms are distinct, and choice rules have at least one.
     void rule(HeadAtomSpan head, bool choice) { do_rule(head, choice); }
     //! Output the given external.
+    //!
+    //! Like for rules, its condition has to be output via body() first.
     void external(Symbol atom, size_t uid, ExternalType type) { do_external(atom, uid, type); }
-    //! Output the given external.
+    //! Output the given projection.
+    //!
+    //! Like for rules, its condition has to be output via body() first.
     void project(Symbol atom, size_t uid) { do_project(atom, uid); }
     //! Output a head aggregate rule.
     auto aggr_rule(std::optional<size_t> uid) -> size_t { return do_aggr_rule(uid); }

@@ -1488,6 +1488,20 @@ TEST_CASE("grounder_text") {
                                   "#project p(3): q(3).\n"
                                   "#show.\n");
         }
+        SECTION("project signature") {
+            grd.parse(R"(
+                #show.
+                {a}.
+                #external e.
+                #project a/0.
+                #project e/0.)");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "#external e. [false]\n"
+                                  "{ a }.\n"
+                                  "#project a.\n"
+                                  "#project e.\n"
+                                  "#show.\n");
+        }
         SECTION("simple_aggr") {
             grd.parse(R"(
                 #show.

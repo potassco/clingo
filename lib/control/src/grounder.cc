@@ -17,6 +17,7 @@
 #endif
 
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 namespace CppClingo::Control {
@@ -259,6 +260,8 @@ struct Grounder::Impl : CppClingo::SymbolOwner {
                         if (auto *base = bases.get_base({stm.name(), stm.arity(), stm.sign()}); base != nullptr) {
                             for (auto i = base->mark_projected(), n = base->size(); i != n; ++i) {
                                 auto atom = base->nth(i);
+                                // NOTE: the projection is unconditional
+                                std::ignore = out->body();
                                 out->project(atom.key(), atom.value().id);
                             }
                         }
