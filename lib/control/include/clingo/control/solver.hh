@@ -235,15 +235,18 @@ class Solver {
     //! Define a constant.
     void add_const(String name, Symbol value);
     //! Ground the program asynchronously.
+    //!
+    //! Like a solve handle, the returned handle has to be destroyed before
+    //! the program can be modified or solved again.
     [[nodiscard]] auto start_ground(Input::ProgramParamVec params, UGroundEventHandler handler) -> GroundHandle;
     //! Ground the program.
     auto ground(Input::ProgramParamVec const &params, Ground::ScriptCallback *ctx, Util::StopFlag *stop = nullptr)
         -> GroundResult;
     //! Solve the program.
     //!
-    //! A search is active until it has delivered its finish event. While a
-    //! search is active, the program cannot be parsed, grounded, extended via
-    //! the backend, or solved again.
+    //! A control has at most one solve or ground handle. While it exists, the
+    //! program cannot be parsed, grounded, extended via the backend, or solved
+    //! again.
     //!
     //! @param handler optional event handler
     //! @param assumptions assumptions for solving
@@ -295,6 +298,12 @@ class Solver {
     //! @param propagator the propagator
     void register_propagator(UPropagator propagator);
 
+    //! Discard the minimize and/or projection statements of the program.
+    //!
+    //! @param minimize whether to discard minimize statements
+    //! @param project whether to discard projection statements
+    void discard(bool minimize, bool project);
+
     //! Get the solver's callback lock.
     auto get_lock() -> CallbackLock &;
 
@@ -332,7 +341,12 @@ class Solver {
     [[nodiscard]] auto grounder() const -> Grounder const &;
 
   private:
+    friend class GroundHandle;
     struct Impl;
+
+    //! Ground the program without checking for open handles.
+    auto ground_(Input::ProgramParamVec const &params, Ground::ScriptCallback *ctx, Util::StopFlag *stop)
+        -> GroundResult;
 
     std::unique_ptr<Impl> impl_;
 };

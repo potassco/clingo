@@ -77,6 +77,23 @@ TEST_CASE("solve yield", "[cxx][solve][yield]") {
     REQUIRE(models == std::vector<std::vector<std::string>>{{"a"}, {"b"}});
 }
 
+TEST_CASE("solve discard", "[cxx][solve]") {
+    auto lib = Library{};
+    auto ctl = Control{lib, {"0"}};
+    ctl.parse_string("{ a; b }. #minimize { 1: a; 1: b }.");
+    ctl.ground({{"base", {}}});
+    {
+        // statements cannot be discarded while a solve handle is open
+        auto hnd = ctl.start_solve({}, SolveFlags::yield);
+        REQUIRE(hnd.model().has_value());
+        REQUIRE_THROWS_AS(ctl.discard(DiscardType::minimize), std::logic_error);
+    }
+    ctl.discard(DiscardType::minimize);
+    auto models = std::vector<std::vector<std::string>>{};
+    REQUIRE(ctl.solve({}, MCB{models}).satisfiable());
+    REQUIRE(models.size() == 4);
+}
+
 TEST_CASE("solve unknown assumption", "[cxx][solve]") {
     auto lib = Library{};
     auto ctl = Control{lib, {"0"}};
@@ -206,14 +223,16 @@ TEST_CASE("solve lock", "[cxx][solve][async]") {
         auto big = Control{lib, {"0", threads}};
         big.parse_string("{ a(1..64) }. #program p. c.");
         big.ground({{"base", {}}});
-        auto hnd = big.start_solve({}, SolveFlags::async | SolveFlags::lock, MCB{models});
-        auto other = std::vector<std::vector<std::string>>{};
-        REQUIRE_THROWS_AS(big.start_solve({}, SolveFlags::async, MCB{other}), std::logic_error);
-        REQUIRE_THROWS_AS(big.ground({{"p", {}}}), std::logic_error);
-        REQUIRE_THROWS_AS(big.backend(), std::logic_error);
-        REQUIRE_THROWS_AS(big.parse_string("d."), std::logic_error);
-        hnd.cancel();
-        REQUIRE(hnd.get().interrupted());
+        {
+            auto hnd = big.start_solve({}, SolveFlags::async | SolveFlags::lock, MCB{models});
+            auto other = std::vector<std::vector<std::string>>{};
+            REQUIRE_THROWS_AS(big.start_solve({}, SolveFlags::async, MCB{other}), std::logic_error);
+            REQUIRE_THROWS_AS(big.ground({{"p", {}}}), std::logic_error);
+            REQUIRE_THROWS_AS(big.backend(), std::logic_error);
+            REQUIRE_THROWS_AS(big.parse_string("d."), std::logic_error);
+            hnd.cancel();
+            REQUIRE(hnd.get().interrupted());
+        }
         big.ground({{"p", {}}});
     }
 }
@@ -393,9 +412,13 @@ TEST_CASE("solve active", "[cxx][solve][active]") {
         REQUIRE(rejected == 2);
     }
     SECTION("old handle") {
-        // a finished handle can be closed after the next step
-        auto hnd = ctl.start_solve({}, SolveFlags::empty);
-        REQUIRE(hnd.get().satisfiable());
+        // a finished handle has to be destroyed before the next step
+        {
+            auto hnd = ctl.start_solve({}, SolveFlags::empty);
+            REQUIRE(hnd.get().satisfiable());
+            REQUIRE_THROWS_AS(ctl.ground({{"p", {}}}), std::logic_error);
+            REQUIRE_THROWS_AS(ctl.solve(), std::logic_error);
+        }
         ctl.ground({{"p", {}}});
         auto models = std::vector<std::vector<std::string>>{};
         REQUIRE(ctl.solve({}, MCB{models}).satisfiable());

@@ -765,13 +765,34 @@ auto convert(SolveMode mode) -> Clasp::SolveMode {
 constexpr int random_signal = 65;
 constexpr int kill_signal = 9;
 
+//! The state of the solve or ground handle of a control.
+//!
+//! A control has at most one solve or ground handle. It has to be destroyed
+//! before the control is modified or solved again.
+struct HandleState {
+    //! Whether a solve or ground handle exists.
+    bool open = false;
+    //! Whether the top level of the master solver is intact.
+    //!
+    //! It is not during a search and after a search that failed or was
+    //! interrupted. With several threads, clasp does not leave the top level
+    //! of the master solver intact after an error, and it does not report an
+    //! error that coincides with an interrupt.
+    bool top_level = true;
+};
+
 //! The solve handle implementation.
 class SolveHandleImpl : public SolveHandle {
   public:
+    //! Construct the handle and start the search.
+    //!
+    //! @param state the state of the handle, which is closed again by the
+    //! destructor
+    //! @param simplify simplifies the program after a search that ended normally
     SolveHandleImpl(CallbackLock &lock, std::atomic<bool> &searching, ModelImpl &mdl, SolveMode mode,
-                    USolveEventHandler eh, std::function<void()> simplify)
+                    USolveEventHandler eh, HandleState &state, std::function<void()> simplify)
         : eh_{lock, searching, mdl, std::move(eh)}, hnd_{mdl.clasp().solve(convert(mode), {}, &eh_)},
-          simplify_{std::move(simplify)}, async_{intersects(mode, SolveMode::async)} {}
+          simplify_{std::move(simplify)}, state_{&state}, async_{intersects(mode, SolveMode::async)} {}
 
     //! Stop the search without finalizing it.
     //!
@@ -782,8 +803,12 @@ class SolveHandleImpl : public SolveHandle {
         try {
             auto guard = unlock_guard{eh_.get_lock()};
             hnd_.cancel();
+            if (simplify_) {
+                state_->top_level = intact_();
+            }
         } catch (...) { // NOLINT(bugprone-empty-catch)
         }
+        state_->open = false;
     }
 
   private:
@@ -808,16 +833,17 @@ class SolveHandleImpl : public SolveHandle {
         hnd_.cancel();
         simplify_once_();
     }
+    //! Whether the stopped search ended without an error or interrupt.
+    [[nodiscard]] auto intact_() const -> bool { return !hnd_.error() && hnd_.interrupted() == 0; }
     //! Simplify the program once after the search has stopped.
     //!
     //! Only searches that ended normally are used for simplification.
-    //!
-    //! With several threads, clasp does not leave the top level of the master
-    //! solver intact after an error, and it does not report an error that
-    //! coincides with an interrupt.
     void simplify_once_() {
-        if (auto simplify = std::exchange(simplify_, nullptr); simplify && !hnd_.error() && hnd_.interrupted() == 0) {
-            simplify();
+        if (auto simplify = std::exchange(simplify_, nullptr); simplify) {
+            state_->top_level = intact_();
+            if (state_->top_level) {
+                simplify();
+            }
         }
     }
     void do_interrupt() override { static_cast<void>(hnd_.interrupt()); }
@@ -861,6 +887,7 @@ class SolveHandleImpl : public SolveHandle {
     Clasp::ClaspFacade::SolveHandle hnd_;
     std::function<void()> simplify_;
     Potassco::LitVec mutable core_;
+    HandleState *state_;
     bool async_;
 };
 
@@ -1116,10 +1143,13 @@ struct Solver::Impl : BaseView {
         return &clasp;
     }
 
-    //! Throw if a search is active.
+    //! Throw if a solve or ground handle exists.
+    //!
+    //! This includes the time of an active search or grounding, also from
+    //! inside its callbacks.
     void check_idle_() const {
-        if (searching_.load()) {
-            throw std::logic_error("cannot modify or solve the program while a search is active");
+        if (handle_.open) {
+            throw std::logic_error("cannot modify or solve the program while a solve or ground handle is open");
         }
     }
 
@@ -1141,9 +1171,10 @@ struct Solver::Impl : BaseView {
     }
 
     [[nodiscard]] auto do_is_fact(prg_lit_t atom) const -> bool override {
-        // NOTE: the solver must not be inspected while it is searching
-        auto use_solver =
-            opts_.mode == AppMode::solve && opts_.backend_type == BackendType::clasp && !searching_ && clasp_->ctx.ok();
+        // NOTE: the solver must not be inspected while it is searching or if
+        // a search left it broken
+        auto use_solver = opts_.mode == AppMode::solve && opts_.backend_type == BackendType::clasp &&
+                          handle_.top_level && clasp_->ctx.ok();
         return atom_is_fact(clasp_program(), use_solver ? clasp_->ctx.master() : nullptr, atom);
     }
 
@@ -1151,9 +1182,6 @@ struct Solver::Impl : BaseView {
     //! Whether a search has been started and not yet delivered its finish
     //! event.
     std::atomic<bool> searching_ = false;
-    //! The error of the current or last search.
-    //!
-    //! Replaced only while no search is active.
     WarningHandler warnings_;
     std::vector<UPropagator> propagators_;
     TermBaseMap terms_;
@@ -1170,10 +1198,9 @@ struct Solver::Impl : BaseView {
     Grounder grd_;
     Scripts *scripts_;
     State state_ = State::initial;
-    //! Counts the steps to detect solve handles of earlier steps.
-    size_t step_ = 0;
     BuiltinIncludes includes_ = BuiltinIncludes::empty;
     void *data_ = nullptr;
+    HandleState handle_;
     bool block_main_ = false;
 };
 
@@ -1602,16 +1629,13 @@ auto Solver::solve(USolveEventHandler handler, PrgLitSpan assumptions, SolveMode
             auto &mdl = static_cast<ModelImpl &>(*impl_->mdl_);
             // NOTE: the search may finish before the handle is constructed
             impl_->searching_ = true;
+            impl_->handle_ = {.open = true, .top_level = false};
             try {
                 return std::make_unique<SolveHandleImpl>(impl_->lock_, impl_->searching_, mdl, mode, std::move(handler),
-                                                         [impl = impl_.get(), step = impl_->step_] {
-                                                             // NOTE: the program of a later step is not frozen
-                                                             if (impl->step_ == step) {
-                                                                 impl->simplify_();
-                                                             }
-                                                         });
+                                                         impl_->handle_, [impl = impl_.get()] { impl->simplify_(); });
             } catch (...) {
                 impl_->searching_ = false;
+                impl_->handle_.open = false;
                 throw;
             }
         }
@@ -1658,23 +1682,28 @@ class GroundHandle::Impl {
     auto operator=(Impl const &) -> Impl & = delete;
     auto operator=(Impl &&other) noexcept -> Impl & = delete;
 
-    void start(Solver &slv, Input::ProgramParamVec params, UGroundEventHandler handler) {
+    //! Start grounding in a separate thread.
+    //!
+    //! @param ground grounds the program without checking for open handles
+    //! @param state the handle state marked as closed once grounding has stopped
+    void start(std::function<GroundResult(Ground::ScriptCallback *, Util::StopFlag *)> ground, HandleState &state,
+               UGroundEventHandler handler) {
         assert(!future_.valid());
-        future_ =
-            std::async(std::launch::async, [this, &slv, handler = std::move(handler), params = std::move(params)] {
-                try {
-                    auto res = slv.ground(params, handler.get(), &stop_);
-                    if (handler) {
-                        handler->finish(res);
-                    }
-                    return res;
-                } catch (...) {
-                    if (handler) {
-                        handler->finish(GroundResult::interrupted);
-                    }
-                    throw;
+        state_ = &state;
+        future_ = std::async(std::launch::async, [this, ground = std::move(ground), handler = std::move(handler)] {
+            try {
+                auto res = ground(handler.get(), &stop_);
+                if (handler) {
+                    handler->finish(res);
                 }
-            });
+                return res;
+            } catch (...) {
+                if (handler) {
+                    handler->finish(GroundResult::interrupted);
+                }
+                throw;
+            }
+        });
     }
 
     [[nodiscard]] auto wait(double timeout) -> bool {
@@ -1711,9 +1740,13 @@ class GroundHandle::Impl {
             fprintf(stderr, "panic: %s\n", e.what());
             std::terminate();
         }
+        if (state_ != nullptr) {
+            state_->open = false;
+        }
     }
 
   private:
+    HandleState *state_ = nullptr;
     std::future<GroundResult> future_;
     GroundResult res_ = GroundResult::interrupted;
     Util::StopFlag stop_;
@@ -1721,7 +1754,12 @@ class GroundHandle::Impl {
 
 GroundHandle::GroundHandle(Solver &solver, Input::ProgramParamVec params, UGroundEventHandler handler)
     : impl_{std::make_unique<Impl>()} {
-    impl_->start(solver, std::move(params), std::move(handler));
+    auto &state = solver.impl_->handle_;
+    solver.impl_->check_idle_();
+    state.open = true;
+    impl_->start([&solver, params = std::move(params)](
+                     Ground::ScriptCallback *ctx, Util::StopFlag *stop) { return solver.ground_(params, ctx, stop); },
+                 state, std::move(handler));
 }
 
 GroundHandle::~GroundHandle() noexcept = default;
@@ -1752,9 +1790,14 @@ auto Solver::start_ground(Input::ProgramParamVec params, UGroundEventHandler han
 
 auto Solver::ground(Input::ProgramParamVec const &params, Ground::ScriptCallback *ctx, Util::StopFlag *stop)
     -> GroundResult {
+    impl_->check_idle_();
+    return ground_(params, ctx, stop);
+}
+
+auto Solver::ground_(Input::ProgramParamVec const &params, Ground::ScriptCallback *ctx, Util::StopFlag *stop)
+    -> GroundResult {
     auto res = GroundResult::ok;
     if (impl_->opts_.mode >= AppMode::ground) {
-        impl_->check_idle_();
         impl_->grd_.check_usable();
         impl_->prepare_();
         res = impl_->grd_.ground(params, ctx != nullptr ? ctx : impl_->scripts_, stop);
@@ -1783,6 +1826,7 @@ void Solver::output_program(std::ostream &out) {
 }
 
 void Solver::register_propagator(UPropagator propagator) {
+    impl_->check_idle_();
     if (impl_->opts_.mode == AppMode::solve) {
         // NOTE: the propagator is stored first because clasp keeps references to it
         auto &locked = *impl_->propagators_.emplace_back(
@@ -1791,6 +1835,20 @@ void Solver::register_propagator(UPropagator propagator) {
         if (locked.hasHeuristic()) {
             clasp_facade().registerHeuristic(locked);
         }
+    }
+}
+
+void Solver::discard(bool minimize, bool project) {
+    impl_->check_idle_();
+    auto *prg = impl_->clasp_->asp();
+    if (impl_->opts_.mode != AppMode::solve || prg == nullptr) {
+        throw std::runtime_error("not in solving mode");
+    }
+    if (minimize) {
+        prg->removeMinimize();
+    }
+    if (project) {
+        prg->removeProject();
     }
 }
 
@@ -1849,7 +1907,6 @@ void Solver::Impl::prepare_() {
             backend_->begin_step();
         }
         if (state_ == State::solved) {
-            ++step_;
             backend_->begin_step();
             grd_.begin_step();
         }

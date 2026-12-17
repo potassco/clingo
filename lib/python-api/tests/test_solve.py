@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 
+import pytest
 from clingo.control import Control
 from clingo.core import Library
 from clingo.solve import Model, ModelType
@@ -332,3 +333,22 @@ class TestSolve:
         ctl.parse_string("a. b | c.")
         ctl.ground([("base", [])])
         assert ctl.solve(on_model=on_model).satisfiable
+
+    def test_open_handle(self):
+        """
+        Test that an open solve handle has to be closed before the next call.
+        """
+        ctl = Control(self.lib, ["0"])
+        ctl.parse_string("{ a }. #program p. b.")
+        ctl.ground()
+        hnd = ctl.start_solve()
+        assert hnd.get().satisfiable
+        with pytest.raises(RuntimeError, match="handle is open"):
+            ctl.ground([("p", [])])
+        with pytest.raises(RuntimeError, match="handle is open"):
+            ctl.solve()
+        hnd.close()
+        ctl.ground([("p", [])])
+        models: list[str] = []
+        assert ctl.solve(on_model=lambda m: models.append(str(m))).satisfiable
+        assert sorted(models) == ["a, b", "b"]

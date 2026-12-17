@@ -4,6 +4,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
+#include <stdexcept>
 
 #include "cbs.hh"
 
@@ -86,11 +87,36 @@ TEST_CASE_METHOD(Fixture, "incremental solver facts", "[cxx][incremental][simpli
         // NOTE: the solver is not inspected during the search
         REQUIRE(!bse.is_fact(la));
     }
-    // NOTE: the solver is inspected once the search has stopped
+    // NOTE: a cancelled search (here paused at a model in yield mode) does not
+    // leave the solver in a known state
+    REQUIRE(!bse.is_fact(la));
+    REQUIRE(ctl.start_solve({}, SolveFlags::empty).get().satisfiable());
+    // NOTE: the solver is inspected once the search has finished
     REQUIRE(bse.is_fact(la));
     ctl.parse_string("#program p. b.");
     ctl.ground({{"p", {}}});
     REQUIRE(bse.is_fact(la));
+}
+
+TEST_CASE("incremental solver facts error", "[cxx][incremental][simplify][error]") {
+    // the solver is not inspected after a failed search
+    // NOTE: with several threads, clasp resets the master solver if its
+    // thread fails, which happens in some of the runs
+    class Throw : public SolveEventHandler {
+      private:
+        auto do_model([[maybe_unused]] Model model) -> bool override { throw std::runtime_error{"model"}; }
+    };
+    auto lib = Library{};
+    for (auto i = 0; i < 20; ++i) {
+        auto ctl = Control{lib, {"0", "--parallel-mode=2"}};
+        ctl.parse_string("{a; b; c}. d :- a. :- not d.");
+        ctl.ground();
+        REQUIRE_THROWS(ctl.solve({}, Throw{}));
+        auto bse = ctl.base();
+        for (auto const *name : {"b", "c"}) {
+            REQUIRE(!bse.is_fact(bse.get(parse_term(lib, name))->literal()));
+        }
+    }
 }
 
 TEST_CASE_METHOD(Fixture, "incremental minimize", "[cxx][incremental][simplify][minimize]") {

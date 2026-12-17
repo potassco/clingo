@@ -118,6 +118,27 @@ class TestControl:
             """)
 
     @needs_threads
+    def test_open_ground_handle(self):
+        """
+        Test that an open ground handle has to be closed before the next call.
+        """
+        ctl = Control(self.lib, ["0"])
+        ctl.parse_string("{ a }. #program p. b.")
+        hnd = ctl.start_ground()
+        assert hnd.get() == GroundResult.Ok
+        with pytest.raises(RuntimeError, match="handle is open"):
+            ctl.solve()
+        with pytest.raises(RuntimeError, match="handle is open"):
+            ctl.ground([("p", [])])
+        with pytest.raises(RuntimeError, match="handle is open"):
+            ctl.parse_string("c.")
+        hnd.close()
+        ctl.ground([("p", [])])
+        models: list[str] = []
+        assert ctl.solve(on_model=lambda m: models.append(str(m))).satisfiable
+        assert sorted(models) == ["a, b", "b"]
+
+    @needs_threads
     def test_start_ground_interrupt(self):
         """
         Test start_ground method with interruption.

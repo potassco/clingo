@@ -611,8 +611,7 @@ TEST_CASE("propagate lock", "[cxx][propagate][async]") {
     REQUIRE(prop.overlapping == 0);
     // without the lock, callbacks still run
     auto calls = prop.calls.load();
-    auto hnd = ctl.start_solve({}, SolveFlags::async);
-    REQUIRE(hnd.get().satisfiable());
+    REQUIRE(ctl.start_solve({}, SolveFlags::async).get().satisfiable());
     REQUIRE(prop.calls > calls);
     // the levels of a search aborted by an exception are undone by the next step
     // NOTE: with several threads, clasp fails to update the program afterward

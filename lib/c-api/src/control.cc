@@ -322,12 +322,7 @@ extern "C" auto clingo_control_discard(clingo_control_t *control, clingo_discard
     CLINGO_TRY {
         require(control != nullptr && (type & ~static_cast<clingo_discard_type_t>(clingo_discard_type_minimize |
                                                                                   clingo_discard_type_project)) == 0);
-        if ((type & clingo_discard_type_minimize) != 0) {
-            control->clasp->asp()->removeMinimize();
-        }
-        if ((type & clingo_discard_type_project) != 0) {
-            control->clasp->asp()->removeProject();
-        }
+        control->slv->discard((type & clingo_discard_type_minimize) != 0, (type & clingo_discard_type_project) != 0);
     }
     CLINGO_CATCH;
 }
