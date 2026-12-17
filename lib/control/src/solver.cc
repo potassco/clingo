@@ -1288,7 +1288,9 @@ struct Solver::Impl : BaseView {
     //! Throw if a handle exists or a single-shot program has been solved.
     void check_idle_() const {
         check_no_handle_();
-        if (single_shot_solved_) {
+        // NOTE: clasp releases or freezes a single-shot program for its only
+        // search, and nothing leaves the solved state afterward
+        if (opts_.single_shot && opts_.mode == AppMode::solve && state_ == State::solved) {
             throw std::logic_error("cannot modify or solve a single-shot program after solving");
         }
     }
@@ -1355,8 +1357,6 @@ struct Solver::Impl : BaseView {
     BuiltinIncludes includes_ = BuiltinIncludes::empty;
     void *data_ = nullptr;
     HandleState handle_;
-    //! Whether the single search of a single-shot program has been started.
-    bool single_shot_solved_ = false;
     bool block_main_ = false;
 };
 
@@ -1770,8 +1770,6 @@ auto Solver::solve(USolveEventHandler handler, PrgLitSpan assumptions, SolveMode
     }
     auto prev_state = std::exchange(impl_->state_, Impl::State::solved);
     if (impl_->opts_.mode == AppMode::solve) {
-        // NOTE: clasp releases or freezes the program for the only search
-        impl_->single_shot_solved_ = impl_->opts_.single_shot;
         if (prev_state != Impl::State::solved) {
             if (!assumptions.empty()) {
                 impl_->backend_->assume(assumptions);
