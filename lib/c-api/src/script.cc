@@ -20,16 +20,18 @@ class CScript : public CppClingo::Control::Script {
   private:
     void do_exec(std::string_view code) override { handle_error(script_.execute(code.data(), code.size(), data_)); }
 
-    void do_main(CppClingo::Control::Solver &slv) override {
+    void do_main(CppClingo::Control::Controller &controller) override {
         class main_guard {
           public:
-            explicit main_guard(CppClingo::Control::Solver &slv) : slv_{&slv} { slv_->block_main(true); }
-            ~main_guard() { slv_->block_main(false); }
+            explicit main_guard(CppClingo::Control::Controller &controller) : controller_{&controller} {
+                controller_->block_main(true);
+            }
+            ~main_guard() { controller_->block_main(false); }
 
           private:
-            CppClingo::Control::Solver *slv_;
-        } guard{slv};
-        auto *ctl = static_cast<clingo_control_t *>(slv.user_data());
+            CppClingo::Control::Controller *controller_;
+        } guard{controller};
+        auto *ctl = static_cast<clingo_control_t *>(controller.user_data());
         handle_error(script_.main(lib_, ctl, data_));
     }
 

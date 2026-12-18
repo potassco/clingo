@@ -5,7 +5,7 @@
 
 #include <clingo/app.h>
 
-#include <clingo/control/solver.hh>
+#include <clingo/control/controller.hh>
 
 #include <clasp/cli/clasp_app.h>
 
@@ -211,7 +211,7 @@ class ClingoApp : public Clasp::Cli::ClaspAppBase {
     auto onEvent(const Clasp::Event &ev) -> void override {
         BaseType::onEvent(ev);
         if (const auto *g = Clasp::event_cast<Control::Grounded>(ev); g != nullptr && !g->params.empty()) {
-            ctl_->slv->print_summary(false);
+            ctl_->controller->print_summary(false);
         }
     }
 
@@ -272,32 +272,32 @@ class ClingoApp : public Clasp::Cli::ClaspAppBase {
                 // NOTE: the function can only be called while the solve handle is alive; like the
                 // other solve callbacks, it runs while the caller of the solve functions has
                 // released the lock
-                auto guard = std::scoped_lock{ctl_->slv->get_lock()};
-                app_.print_model(ctl_->slv->map_model(mdl), prt);
+                auto guard = std::scoped_lock{ctl_->controller->get_lock()};
+                app_.print_model(ctl_->controller->map_model(mdl), prt);
             });
         return output;
     }
 
     void run(Clasp::ClaspFacade &clasp) override {
         if (!clasp_mode_) {
-            auto slv = CppClingo::Control::Solver{
-                clasp, config(), *ctl_->log, *ctl_->lib->store, ctl_->lib->scripts, opts_.solver_options(),
+            auto controller = CppClingo::Control::Controller{
+                clasp, config(), *ctl_->log, *ctl_->lib->store, ctl_->lib->scripts, opts_.controller_options(),
                 false, stdout};
-            opts_.apply(slv);
+            opts_.apply(controller);
             // NOTE: member for createTextOutput
-            ctl_->bind(&slv, &slv.config().clasp(), &slv.clasp_facade());
+            ctl_->bind(&controller, &controller.config().clasp(), &controller.clasp_facade());
 
-            POTASSCO_SCOPE_EXIT({ ctl_->slv->print_summary(true); });
+            POTASSCO_SCOPE_EXIT({ ctl_->controller->print_summary(true); });
 
             if (auto in = input(); app_.has_main()) {
-                slv.enable_updates();
+                controller.enable_updates();
                 app_.main(ctl_.get(), in);
             } else {
                 // NOTE: models printed by the application need the program
                 if (app_.has_print_model()) {
-                    slv.keep_program();
+                    controller.keep_program();
                 }
-                ctl_->slv->main(std::vector<std::string_view>{in.begin(), in.end()});
+                ctl_->controller->main(std::vector<std::string_view>{in.begin(), in.end()});
             }
         } else {
             BaseType::run(clasp);

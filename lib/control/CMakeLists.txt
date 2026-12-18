@@ -13,7 +13,7 @@ set(header-group-clingo-control
     "include/clingo/control/parse.hh"
     "include/clingo/control/script.hh"
     "include/clingo/control/solve.hh"
-    "include/clingo/control/solver.hh"
+    "include/clingo/control/controller.hh"
     "include/clingo/control/statement.hh"
     "include/clingo/control/term.hh"
     "include/clingo/control/theory.hh")
@@ -29,7 +29,7 @@ set(source-group
     "src/config.cc"
     "src/context.cc"
     "src/grounder.cc"
-    "src/solver.cc"
+    "src/controller.cc"
     "src/statement.cc"
     "src/term.cc"
     "src/theory.cc")

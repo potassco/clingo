@@ -251,7 +251,7 @@ extern "C" auto clingo_stats_to_string(clingo_stats_t const *stats, uint64_t key
 extern "C" auto clingo_control_stats(clingo_control_t *control, clingo_stats_t const **stats) -> bool {
     CLINGO_TRY {
         require(not_null(control, stats));
-        *stats = c_cast(&control->slv->clasp_stats());
+        *stats = c_cast(&control->controller->clasp_stats());
     }
     CLINGO_CATCH;
 }

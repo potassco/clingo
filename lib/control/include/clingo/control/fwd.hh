@@ -1,9 +1,8 @@
 #pragma once
 
 // NOTE: forward declarations to refer to types without including the
-// headers defining them, which are expensive to parse; this includes the
-// used clasp types because clasp/claspfwd.h also declares Clasp::Solver,
-// which clang-tidy confuses with CppClingo::Control::Solver
+// headers defining them, which are expensive to parse; clasp/claspfwd.h
+// does not declare the facade and configuration types used here
 
 namespace Clasp {
 

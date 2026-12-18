@@ -12,7 +12,7 @@ extern "C" auto clingo_control_profile(clingo_control_t const *control, clingo_p
                                        void *data) -> bool {
     CLINGO_TRY {
         require(not_null(control, visit));
-        control->slv->accept([data, visit](auto const &x, size_t depth) {
+        control->controller->accept([data, visit](auto const &x, size_t depth) {
             handle_error(std::visit(
                 [data, visit, depth]<typename T>(T const &x) {
                     if constexpr (std::same_as<T, std::pair<std::string_view, bool>>) {

@@ -17,7 +17,7 @@ namespace CppClingo::Control {
 //! @addtogroup control
 //! @{
 
-class Solver;
+class Controller;
 
 //! Script providing code execution, main, and callbacks.
 //!
@@ -25,7 +25,7 @@ class Solver;
 class Script : public Ground::ScriptCallback {
   public:
     //! Run the main function.
-    void main(Solver &slv) { do_main(slv); }
+    void main(Controller &controller) { do_main(controller); }
     //! Execute the given code.
     void exec(std::string_view code) { do_exec(code); }
     //! Get the script version.
@@ -33,7 +33,7 @@ class Script : public Ground::ScriptCallback {
 
   private:
     virtual void do_exec(std::string_view code) = 0;
-    virtual void do_main(Solver &slv) = 0;
+    virtual void do_main(Controller &controller) = 0;
     [[nodiscard]] virtual auto do_version() -> std::string_view = 0;
 };
 //! A unique pointer to a script.
@@ -52,7 +52,7 @@ class Scripts : public Ground::ScriptCallback, public Ground::ScriptExec {
     //! Throws std::invalid_argument if a script with the same name exists.
     void register_script(std::string_view name, UScript script);
     //! Run the main function.
-    void main(Solver &slv);
+    void main(Controller &controller);
     //! Get the version of the registered scripts.
     auto extend_version(std::string &str, bool leading_comma = false) -> size_t {
         size_t count = 0;

@@ -360,7 +360,7 @@ extern "C" auto clingo_control_base(clingo_control_t const *control, clingo_base
     CLINGO_TRY {
         require(not_null(control, base));
         // NOLINTNEXTLINE
-        *base = reinterpret_cast<clingo_base_t const *>(&control->slv->base());
+        *base = reinterpret_cast<clingo_base_t const *>(&control->controller->base());
     }
     CLINGO_CATCH;
 }

@@ -269,7 +269,7 @@ extern "C" auto clingo_config_add(clingo_config_t *config, clingo_id_t parent, c
 extern "C" auto clingo_control_config(clingo_control_t *control, clingo_config_t **config) -> bool {
     CLINGO_TRY {
         require(not_null(control, config));
-        *config = c_cast(&control->slv->config());
+        *config = c_cast(&control->controller->config());
     }
     CLINGO_CATCH;
 }

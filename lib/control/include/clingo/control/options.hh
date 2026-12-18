@@ -67,13 +67,13 @@ enum class ReifyFlags : uint8_t {
 //! Enable bit set operations.
 CLINGO_ENABLE_BITSET_ENUM(ReifyFlags);
 
-//! Options for the solver.
-struct SolverOptions {
+//! Options for the controller.
+struct ControllerOptions {
     //! The rewrite options.
     Input::RewriteOptions ropts;
     //! Options to fine tune grounding.
     GroundOptions gopts;
-    //! Operation mode of the solver.
+    //! Operation mode of the controller.
     AppMode mode = AppMode::solve;
     //! Output format to use when in solving mode.
     BackendType backend_type = BackendType::clasp;

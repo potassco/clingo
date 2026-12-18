@@ -1,6 +1,6 @@
 #include <clingo/backend.h>
 
-#include <clingo/control/solver.hh>
+#include <clingo/control/controller.hh>
 
 #include <clingo/output/backend.hh>
 
@@ -135,7 +135,7 @@ extern "C" auto clingo_control_backend(clingo_control_t *control, clingo_backend
     CLINGO_TRY {
         require(not_null(control, backend));
         // NOLINTNEXTLINE
-        *backend = reinterpret_cast<clingo_backend_t *>(control->slv->backend().release());
+        *backend = reinterpret_cast<clingo_backend_t *>(control->controller->backend().release());
     }
     CLINGO_CATCH;
 }

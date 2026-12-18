@@ -2,7 +2,7 @@
 #include <clingo/observe.h>
 
 #include <clingo/control/base.hh>
-#include <clingo/control/solver.hh>
+#include <clingo/control/controller.hh>
 
 #include <potassco/aspif.h>
 
@@ -24,7 +24,7 @@ namespace {
 
 //! Get the program passed to clasp, which does not exist if the program is converted.
 auto solver_program(clingo_control_t *control) -> Clasp::Asp::LogicProgram & {
-    auto const *prg = control->slv->base().clasp_program();
+    auto const *prg = control->controller->base().clasp_program();
     if (prg == nullptr) {
         throw std::runtime_error("not in solving mode");
     }
@@ -321,7 +321,7 @@ extern "C" auto clingo_control_observe(clingo_control_t *control, clingo_observe
         }
 
         // NOLINTNEXTLINE
-        auto const &base = reinterpret_cast<clingo_base_t const &>(control->slv->base());
+        auto const &base = reinterpret_cast<clingo_base_t const &>(control->controller->base());
         Observer obs{base, *observer, data};
         prg.accept(obs, true);
     }
@@ -345,14 +345,14 @@ extern "C" auto clingo_control_write_aspif(clingo_control_t *control, char const
         // In this scenario, it is better to explicitly set the preamble flag
         // to false to avoid writing the preamble multiple times.
         auto app = (mode & clingo_write_aspif_mode_append) != 0 &&
-                   (size > 0 ? std::filesystem::exists(file) : !control->slv->buf().empty());
+                   (size > 0 ? std::filesystem::exists(file) : !control->controller->buf().empty());
         auto pre = (mode & clingo_write_aspif_mode_preamble) != 0;
         if ((mode & clingo_write_aspif_mode_preamble_auto) != 0) {
             pre = !app;
         }
         auto output = [&](auto &out) {
             if ((mode & clingo_write_aspif_mode_symbols) != 0) {
-                auto obs = ExtendedAspifWriter{control->sym_tab, control->slv->base(), out};
+                auto obs = ExtendedAspifWriter{control->sym_tab, control->controller->base(), out};
                 prg.accept(obs, pre);
                 if (!pre) {
                     obs.endStep();
@@ -372,7 +372,7 @@ extern "C" auto clingo_control_write_aspif(clingo_control_t *control, char const
             out.exceptions(std::ios::failbit | std::ios::badbit);
             output(out);
         } else {
-            auto &stream = control->slv->stream();
+            auto &stream = control->controller->stream();
             output(stream);
             // NOTE: the text output might write to the buffer directly
             stream.commit();

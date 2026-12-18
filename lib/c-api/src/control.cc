@@ -18,20 +18,21 @@
 using namespace CppClingo::CAPI;
 
 clingo_control::clingo_control(clingo_lib_t *lib, std::unique_ptr<CppClingo::Logger> log,
-                               std::unique_ptr<CppClingo::Control::Solver> slv, std::unique_ptr<Clasp::ClaspConfig> cfg,
-                               std::unique_ptr<Clasp::ClaspFacade> clasp)
-    : lib{lib}, log{std::move(log)}, slv{slv.release()}, cfg{cfg.release()}, clasp{clasp.release()}, own{true} {
+                               std::unique_ptr<CppClingo::Control::Controller> controller,
+                               std::unique_ptr<Clasp::ClaspConfig> cfg, std::unique_ptr<Clasp::ClaspFacade> clasp)
+    : lib{lib}, log{std::move(log)}, controller{controller.release()}, cfg{cfg.release()}, clasp{clasp.release()},
+      own{true} {
     assert(lib != nullptr && this->log != nullptr);
     clingo_lib_acquire(lib);
-    // NOTE: we set the user data of the solver to this to allow for
+    // NOTE: we set the user data of the controller to this to allow for
     // obtaining this control object when mapping callbacks where the
-    // solver is passed as an argument.
-    this->slv->user_data() = this;
+    // controller is passed as an argument.
+    this->controller->user_data() = this;
 }
 
 clingo_control::~clingo_control() {
     if (own) {
-        delete slv;
+        delete controller;
         delete clasp;
         delete cfg;
     }
@@ -75,7 +76,7 @@ extern "C" auto clingo_control_new(clingo_lib_t *lib, clingo_string_t const *arg
 
         auto log = CppClingo::CAPI::make_logger(std::move(own));
         auto opts = CppClingo::CAPI::ClingoOptions{*log, *lib->store};
-        auto slv_cfg = std::make_unique<Clasp::Cli::ClaspCliConfig>();
+        auto clasp_cfg = std::make_unique<Clasp::Cli::ClaspCliConfig>();
         auto clasp = std::make_unique<Clasp::ClaspFacade>();
 
         // parse options
@@ -91,7 +92,7 @@ extern "C" auto clingo_control_new(clingo_lib_t *lib, clingo_string_t const *arg
              "        parse  : Print parsed program and exit\n"
              "        rewrite: Print rewritten program and exit\n"
              "        default: Ground and solve the program");
-        slv_cfg->addOptions(ctx);
+        clasp_cfg->addOptions(ctx);
         auto pos_parser = [](std::string_view str, std::string &out) {
             if (int value = 0; Potassco::stringTo(str, value) == std::errc{}) {
                 out = "models";
@@ -112,16 +113,17 @@ extern "C" auto clingo_control_new(clingo_lib_t *lib, clingo_string_t const *arg
         parseCommandArray(pc, {cargs.data(), size}, pos_parser);
         opts.validate_options(pc.parsed());
         ctx.assignDefaults(pc.parsed());
-        slv_cfg->finalize(pc.parsed(), Clasp::ProblemType::asp, true);
+        clasp_cfg->finalize(pc.parsed(), Clasp::ProblemType::asp, true);
 
         // setup control
-        auto slv = std::make_unique<CppClingo::Control::Solver>(*clasp, *slv_cfg, *log, *lib->store, lib->scripts,
-                                                                opts.solver_options(),
-                                                                !opts.solver_options().single_shot, nullptr);
-        opts.apply(*slv);
+        auto controller = std::make_unique<CppClingo::Control::Controller>(
+            *clasp, *clasp_cfg, *log, *lib->store, lib->scripts, opts.controller_options(),
+            !opts.controller_options().single_shot, nullptr);
+        opts.apply(*controller);
         // NOTE: in single-shot mode, the program is kept to inspect models
-        slv->enable_updates();
-        *control = new clingo_control{lib, std::move(log), std::move(slv), std::move(slv_cfg), std::move(clasp)};
+        controller->enable_updates();
+        *control =
+            new clingo_control{lib, std::move(log), std::move(controller), std::move(clasp_cfg), std::move(clasp)};
     }
     CLINGO_CATCH;
 }
@@ -162,7 +164,7 @@ extern "C" auto clingo_control_get_owner(clingo_control_t const *control, void c
 extern "C" auto clingo_control_mode(clingo_control_t *control, clingo_mode_t *mode) -> bool {
     CLINGO_TRY {
         require(not_null(control, mode));
-        *mode = static_cast<clingo_mode_t>(control->slv->get_mode());
+        *mode = static_cast<clingo_mode_t>(control->controller->get_mode());
     }
     CLINGO_CATCH;
 }
@@ -173,7 +175,7 @@ extern "C" auto clingo_control_parse_files(clingo_control_t *control, clingo_str
         require(control != nullptr && valid_strings(files, size));
         auto vec = CppClingo::Util::to_vec(std::span{files, size},
                                            [](auto const &x) { return std::string_view{x.data, x.size}; });
-        control->slv->parse(vec);
+        control->controller->parse(vec);
     }
     CLINGO_CATCH;
 }
@@ -181,7 +183,7 @@ extern "C" auto clingo_control_parse_files(clingo_control_t *control, clingo_str
 extern "C" auto clingo_control_parse_string(clingo_control_t *control, char const *program, size_t size) -> bool {
     CLINGO_TRY {
         require(control != nullptr && valid_span(program, size));
-        control->slv->parse({program, size});
+        control->controller->parse({program, size});
     }
     CLINGO_CATCH;
 }
@@ -189,20 +191,20 @@ extern "C" auto clingo_control_parse_string(clingo_control_t *control, char cons
 extern "C" auto clingo_control_join(clingo_control_t *control, clingo_program_t const *program) -> bool {
     CLINGO_TRY {
         require(not_null(control, program));
-        control->slv->check_idle();
-        control->slv->grounder().join(program->program);
+        control->controller->check_idle();
+        control->controller->grounder().join(program->program);
     }
     CLINGO_CATCH;
 }
 
 extern "C" void clingo_control_interrupt(clingo_control_t *control) {
-    control->slv->interrupt();
+    control->controller->interrupt();
 }
 
 extern "C" auto clingo_control_main(clingo_control_t *control) -> bool {
     CLINGO_TRY {
         require(control != nullptr);
-        control->slv->main();
+        control->controller->main();
     }
     CLINGO_CATCH;
 }
@@ -210,7 +212,7 @@ extern "C" auto clingo_control_main(clingo_control_t *control) -> bool {
 extern "C" auto clingo_control_buffer(clingo_control_t *control, clingo_string_t *result) -> bool {
     CLINGO_TRY {
         require(not_null(control, result));
-        auto str = control->slv->buf().view();
+        auto str = control->controller->buf().view();
         result->data = str.data();
         result->size = str.size();
     }
@@ -221,8 +223,8 @@ extern "C" auto clingo_control_set_buffer(clingo_control_t *control, char const 
     CLINGO_TRY {
         require(control != nullptr && valid_span(value, size));
         // NOTE: grounding in text mode writes to the buffer
-        control->slv->check_no_handle();
-        auto &buf = control->slv->buf();
+        control->controller->check_no_handle();
+        auto &buf = control->controller->buf();
         buf.reset();
         buf << std::string_view{value, size};
     }
@@ -233,7 +235,7 @@ extern "C" auto clingo_control_get_parts(clingo_control_t *control, clingo_part_
                                          bool *has_value) -> bool {
     CLINGO_TRY {
         require(control != nullptr);
-        auto const &x = control->slv->grounder().get_parts();
+        auto const &x = control->controller->grounder().get_parts();
         if (has_value != nullptr) {
             *has_value = x.has_value();
         }
@@ -259,11 +261,11 @@ extern "C" auto clingo_control_set_parts(clingo_control_t *control, clingo_part_
                                          bool has_value) -> bool {
     CLINGO_TRY {
         require(control != nullptr);
-        control->slv->check_idle();
+        control->controller->check_idle();
         if (has_value) {
-            control->slv->grounder().set_parts(convert(control, parts, size));
+            control->controller->grounder().set_parts(convert(control, parts, size));
         } else {
-            control->slv->grounder().set_parts(std::nullopt);
+            control->controller->grounder().set_parts(std::nullopt);
         }
     }
     CLINGO_CATCH;
@@ -273,8 +275,8 @@ extern "C" auto clingo_control_const_map(clingo_control_t *control, clingo_const
     CLINGO_TRY {
         require(not_null(control, map));
         // NOTE: the constant map is computed from the unprocessed program, which grounding reads
-        control->slv->check_no_handle();
-        *map = c_cast(&control->slv->grounder().const_map());
+        control->controller->check_no_handle();
+        *map = c_cast(&control->controller->grounder().const_map());
     }
     CLINGO_CATCH;
 }
@@ -330,7 +332,8 @@ extern "C" auto clingo_control_discard(clingo_control_t *control, clingo_discard
     CLINGO_TRY {
         require(control != nullptr && (type & ~static_cast<clingo_discard_type_t>(clingo_discard_type_minimize |
                                                                                   clingo_discard_type_project)) == 0);
-        control->slv->discard((type & clingo_discard_type_minimize) != 0, (type & clingo_discard_type_project) != 0);
+        control->controller->discard((type & clingo_discard_type_minimize) != 0,
+                                     (type & clingo_discard_type_project) != 0);
     }
     CLINGO_CATCH;
 }

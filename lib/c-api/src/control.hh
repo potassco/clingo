@@ -2,8 +2,8 @@
 
 #include "lib.hh"
 
+#include <clingo/control/controller.hh>
 #include <clingo/control/fwd.hh>
-#include <clingo/control/solver.hh>
 
 #include <clingo/core/symbol.hh>
 
@@ -62,9 +62,9 @@ struct clingo_control {
     }
     //! Construct a control that owns the given clasp and clingo objects.
     //!
-    //! The solver has to use the given logger.
+    //! The controller has to use the given logger.
     clingo_control(clingo_lib_t *lib, std::unique_ptr<CppClingo::Logger> log,
-                   std::unique_ptr<CppClingo::Control::Solver> slv, std::unique_ptr<Clasp::ClaspConfig> cfg,
+                   std::unique_ptr<CppClingo::Control::Controller> controller, std::unique_ptr<Clasp::ClaspConfig> cfg,
                    std::unique_ptr<Clasp::ClaspFacade> clasp);
     clingo_control(clingo_control const &other) = delete;
     clingo_control(clingo_control &&other) noexcept = delete;
@@ -75,19 +75,19 @@ struct clingo_control {
     //! Bind the control object to the clasp and clingo objects.
     //!
     //! The control will not own these objects and not delete them.
-    void bind(CppClingo::Control::Solver *slv, Clasp::ClaspConfig *cfg, Clasp::ClaspFacade *clasp) {
+    void bind(CppClingo::Control::Controller *controller, Clasp::ClaspConfig *cfg, Clasp::ClaspFacade *clasp) {
         assert(!own);
-        this->slv = slv;
+        this->controller = controller;
         this->cfg = cfg;
         this->clasp = clasp;
         // NOTE: see the note in the owning constructor.
-        this->slv->user_data() = this;
+        this->controller->user_data() = this;
         own = false;
     }
     clingo_lib_t *lib;
-    //! The logger of the control, which outlives the solver.
+    //! The logger of the control, which outlives the controller.
     std::unique_ptr<CppClingo::Logger> log;
-    CppClingo::Control::Solver *slv = nullptr;
+    CppClingo::Control::Controller *controller = nullptr;
     Clasp::ClaspConfig *cfg = nullptr;
     Clasp::ClaspFacade *clasp = nullptr;
     std::vector<std::pair<clingo_finalizer_t, void *>> finalizers;

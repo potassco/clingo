@@ -314,7 +314,7 @@ extern "C" auto clingo_propagate_init_base(clingo_propagate_init_t const *init, 
     CLINGO_TRY {
         require(not_null(init, base));
         // NOLINTNEXTLINE
-        *base = reinterpret_cast<clingo_base_t const *>(&init->ctl->slv->base());
+        *base = reinterpret_cast<clingo_base_t const *>(&init->ctl->controller->base());
     }
     CLINGO_CATCH;
 }
@@ -460,7 +460,7 @@ extern "C" auto clingo_control_register_propagator(clingo_control_t *control, cl
         require(not_null(control, propagator));
         auto prop = std::make_unique<ClingoPropagator>(control, *propagator, data);
         own.release();
-        control->slv->register_propagator(std::move(prop));
+        control->controller->register_propagator(std::move(prop));
     }
     CLINGO_CATCH;
 }

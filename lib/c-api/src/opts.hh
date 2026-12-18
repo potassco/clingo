@@ -1,7 +1,7 @@
 #pragma once
 
+#include <clingo/control/controller.hh>
 #include <clingo/control/grounder.hh>
-#include <clingo/control/solver.hh>
 
 #include <clingo/input/parser.hh>
 
@@ -56,15 +56,15 @@ class ClingoOptions {
             return static_cast<bool>(parts_);
         };
         auto parse_imin = [this](std::string_view value) {
-            return Potassco::stringTo(value, solver_opts_.imin) == std::errc{};
+            return Potassco::stringTo(value, controller_opts_.imin) == std::errc{};
         };
         auto parse_imax = [this](std::string_view value) {
             if (Potassco::Parse::eqIgnoreCase(value, "none")) {
-                solver_opts_.imax = std::nullopt;
+                controller_opts_.imax = std::nullopt;
                 return true;
             }
-            solver_opts_.imax = 0;
-            return Potassco::stringTo(value, *solver_opts_.imax) == std::errc{};
+            controller_opts_.imax = 0;
+            return Potassco::stringTo(value, *controller_opts_.imax) == std::errc{};
         };
         auto parse_iquery = [this](std::string_view value) {
             bool is_id = false;
@@ -81,7 +81,7 @@ class ClingoOptions {
                 }
                 return false;
             }
-            solver_opts_.iquery = value;
+            controller_opts_.iquery = value;
             return is_id;
         };
         auto parse_collect = [this](std::string_view value) {
@@ -165,7 +165,7 @@ class ClingoOptions {
                        });
             };
 
-            solver_opts_.ropts.profile = Input::ProfileFlags::off;
+            controller_opts_.ropts.profile = Input::ProfileFlags::off;
             auto x = split(str, ",");
             if (x.empty() || x.size() >= 3) {
                 return false;
@@ -174,30 +174,30 @@ class ClingoOptions {
                 return x.size() == 1;
             }
             if (ieq(x[0], "detailed")) {
-                solver_opts_.ropts.profile |= Input::ProfileFlags::detailed;
+                controller_opts_.ropts.profile |= Input::ProfileFlags::detailed;
             } else if (ieq(x[0], "compact")) {
-                solver_opts_.ropts.profile -= Input::ProfileFlags::detailed;
+                controller_opts_.ropts.profile -= Input::ProfileFlags::detailed;
             } else {
                 return false;
             }
             if (x.size() >= 2) {
                 if (ieq(x[1], "step")) {
-                    solver_opts_.ropts.profile |= Input::ProfileFlags::step;
+                    controller_opts_.ropts.profile |= Input::ProfileFlags::step;
                 } else if (ieq(x[1], "accu")) {
-                    solver_opts_.ropts.profile |= Input::ProfileFlags::accu;
+                    controller_opts_.ropts.profile |= Input::ProfileFlags::accu;
                 } else if (ieq(x[1], "both")) {
-                    solver_opts_.ropts.profile |= Input::ProfileFlags::step;
-                    solver_opts_.ropts.profile |= Input::ProfileFlags::accu;
+                    controller_opts_.ropts.profile |= Input::ProfileFlags::step;
+                    controller_opts_.ropts.profile |= Input::ProfileFlags::accu;
                 } else {
                     return false;
                 }
             } else {
-                solver_opts_.ropts.profile |= Input::ProfileFlags::accu;
+                controller_opts_.ropts.profile |= Input::ProfileFlags::accu;
             }
             return true;
         };
         auto parse_assign = [this](std::string_view str) {
-            auto &assign = solver_opts_.gopts.assign;
+            auto &assign = controller_opts_.gopts.assign;
             assign = AssignmentHeuristic{};
             auto x = split(str, ",");
             if (x.empty() || x.size() >= 3) {
@@ -257,8 +257,8 @@ class ClingoOptions {
             }
 
             if (str.empty()) {
-                solver_opts_.backend_type = backend_type;
-                solver_opts_.reify_flags = reify_flags;
+                controller_opts_.backend_type = backend_type;
+                controller_opts_.reify_flags = reify_flags;
                 return true;
             }
             return false;
@@ -274,35 +274,35 @@ class ClingoOptions {
             ("@2,iquery", parse(parse_iquery).arg("<id>"),
              "Use %A as query atom in incmode [query]") //
             ("istop",
-             storeTo(solver_opts_.istop, values<Control::IStop>({
-                                             {"none", Control::IStop::none},
-                                             {"sat", Control::IStop::sat},
-                                             {"unsat", Control::IStop::unsat},
-                                             {"unknown", Control::IStop::unknown},
-                                         })),
+             storeTo(controller_opts_.istop, values<Control::IStop>({
+                                                 {"none", Control::IStop::none},
+                                                 {"sat", Control::IStop::sat},
+                                                 {"unsat", Control::IStop::unsat},
+                                                 {"unknown", Control::IStop::unknown},
+                                             })),
              "Stop incmode on {none|sat|unsat|unknown} [sat]") //
             ("@1,projection-mode",
-             storeTo(solver_opts_.ropts.project_mode = Input::ProjectionMode::pure,
+             storeTo(controller_opts_.ropts.project_mode = Input::ProjectionMode::pure,
                      values<Input::ProjectionMode>({
                          {"none", Input::ProjectionMode::disabled},
                          {"anonymous", Input::ProjectionMode::anonymous},
                          {"pure", Input::ProjectionMode::pure},
                      })),
              "Project {none|anonymous|pure} variables [pure]") //
-            ("@1,project-anonymous", flag(solver_opts_.ropts.project_anonymous = false),
+            ("@1,project-anonymous", flag(controller_opts_.ropts.project_anonymous = false),
              "Project anonymous variables in negative literals") //
             ("@1,estimate-function",
-             storeTo(solver_opts_.gopts.fun = EstimateFunction::average, values<EstimateFunction>({
-                                                                             {"min", EstimateFunction::minimum},
-                                                                             {"max", EstimateFunction::maximum},
-                                                                             {"avg", EstimateFunction::average},
-                                                                         })),
+             storeTo(controller_opts_.gopts.fun = EstimateFunction::average, values<EstimateFunction>({
+                                                                                 {"min", EstimateFunction::minimum},
+                                                                                 {"max", EstimateFunction::maximum},
+                                                                                 {"avg", EstimateFunction::average},
+                                                                             })),
              "Combine domain estimates with {min|max|avg} [avg]") //
             ("@1,estimate-selector",
-             storeTo(solver_opts_.gopts.sel = EstimateSelector::pred, values<EstimateSelector>({
-                                                                          {"predicate", EstimateSelector::pred},
-                                                                          {"all", EstimateSelector::all},
-                                                                      })),
+             storeTo(controller_opts_.gopts.sel = EstimateSelector::pred, values<EstimateSelector>({
+                                                                              {"predicate", EstimateSelector::pred},
+                                                                              {"all", EstimateSelector::all},
+                                                                          })),
              "Use {predicate|all} literals in estimates [predicate]") //
             ("@1,assignment-heuristic", parse(parse_assign),
              "Order bodies taking assignments into account\n"
@@ -324,7 +324,7 @@ class ClingoOptions {
              "          both  : Both of the above");
 
         root.addOptions("Basic Options")                                                                          //
-            ("single-shot", flag(solver_opts_.single_shot = false), "Force single shot solving")                  //
+            ("single-shot", flag(controller_opts_.single_shot = false), "Force single shot solving")              //
             ("@1,log-level", parse(parse_level).arg("<level>"), "Set log level to {error|warn|info|debug|trace}") //
             ("@2,collect-symbols", parse(parse_collect).arg("<f>[,<m>]"),
              "Collect unused symbols automatically\n"
@@ -351,17 +351,17 @@ class ClingoOptions {
              "          steps: Add step numbers");
     }
 
-    void apply(Control::Solver &slv) {
+    void apply(Control::Controller &controller) {
         for (auto const &[name, value] : const_defs_) {
-            slv.add_const(*name, *value);
+            controller.add_const(*name, *value);
         }
         for (auto const &sig : show_) {
-            slv.grounder().show(sig);
+            controller.grounder().show(sig);
         }
         if (parts_) {
-            slv.grounder().set_parts(*parts_);
+            controller.grounder().set_parts(*parts_);
         } else {
-            slv.grounder().set_parts(std::nullopt);
+            controller.grounder().set_parts(std::nullopt);
         }
     }
 
@@ -379,7 +379,7 @@ class ClingoOptions {
         if (it == items.end()) {
             return false;
         }
-        solver_opts_.mode = it->first;
+        controller_opts_.mode = it->first;
         return true;
     }
 
@@ -394,16 +394,16 @@ class ClingoOptions {
         }
     }
 
-    auto mode() -> Control::AppMode & { return solver_opts_.mode; }
-    auto backend_type() -> Control::BackendType & { return solver_opts_.backend_type; }
+    auto mode() -> Control::AppMode & { return controller_opts_.mode; }
+    auto backend_type() -> Control::BackendType & { return controller_opts_.backend_type; }
 
-    auto solver_options() -> Control::SolverOptions const & { return solver_opts_; }
+    auto controller_options() -> Control::ControllerOptions const & { return controller_opts_; }
 
   private:
     Logger *log_;
     SymbolStore *store_;
     Input::Parser parser_;
-    Control::SolverOptions solver_opts_;
+    Control::ControllerOptions controller_opts_;
     std::vector<CppClingo::Input::SharedSig> show_;
     std::optional<Input::ProgramParamVec> parts_;
     std::vector<std::pair<SharedString, SharedSymbol>> const_defs_;

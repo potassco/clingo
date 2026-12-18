@@ -164,7 +164,7 @@ extern "C" auto clingo_control_solve(clingo_control_t *control, clingo_solve_mod
         if (hnd) {
             cpp_eh = std::make_unique<SolveEventHandler>(std::move(hnd));
         }
-        *handle = c_cast(control->slv->solve(std::move(cpp_eh), cpp_assumptions, cpp_mode).release());
+        *handle = c_cast(control->controller->solve(std::move(cpp_eh), cpp_assumptions, cpp_mode).release());
     }
     CLINGO_CATCH;
 }

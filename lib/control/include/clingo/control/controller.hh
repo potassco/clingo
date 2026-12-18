@@ -93,7 +93,7 @@ class BackendHandle {
     //! Close the handle.
     //!
     //! This function must be called before continuing to use the associated
-    //! solver. Closing an already closed handle has no effect. All other
+    //! controller. Closing an already closed handle has no effect. All other
     //! functions throw a logic error once the handle is closed.
     void close() { do_close(); }
     //! Destroy the handle.
@@ -116,7 +116,7 @@ class BackendHandle {
 //! A unique pointer to a backend handle.
 using UBackendHandle = std::unique_ptr<BackendHandle>;
 
-//! Event emitted by a solver after the program is grounded.
+//! Event emitted by the controller after the program is grounded.
 // TODO: Simplify/Move on next output refactoring
 class Grounded : public Clasp::Event {
   public:
@@ -154,7 +154,7 @@ using UGroundEventHandler = std::unique_ptr<GroundEventHandler>;
 class GroundHandle {
   public:
     //! Start grounding with the given params and context.
-    GroundHandle(Solver &solver, Input::ProgramParamVec params, UGroundEventHandler handler);
+    GroundHandle(Controller &controller, Input::ProgramParamVec params, UGroundEventHandler handler);
     //! Destroy the ground handle.
     //!
     //! If grounding has not stopped yet, this requests grounding to stop and
@@ -200,33 +200,33 @@ class GroundHandle {
     std::unique_ptr<Impl> impl_;
 };
 
-//! A grounder and solver for logic programs.
+//! Controls grounding and solving of logic programs.
 //!
 //! Takes care of parsing, grounding, and solving.
-class Solver {
+class Controller {
   public:
-    Solver(Solver const &) = delete;
-    Solver(Solver &&) = delete;
-    auto operator=(Solver const &) -> Solver & = delete;
-    auto operator=(Solver &&) -> Solver & = delete;
+    Controller(Controller const &) = delete;
+    Controller(Controller &&) = delete;
+    auto operator=(Controller const &) -> Controller & = delete;
+    auto operator=(Controller &&) -> Controller & = delete;
 
-    //! Create a solver object.
+    //! Create a controller.
     //!
     //! In solving mode, this starts the given clasp object. If clasp has no
-    //! event handler yet, the solver forwards clasp's warnings to the logger.
+    //! event handler yet, the controller forwards clasp's warnings to the logger.
     //!
     //! @param incremental whether to start clasp with program updates enabled
-    Solver(Clasp::ClaspFacade &clasp, Clasp::Cli::ClaspCliConfig &config, Logger &log, SymbolStore &store,
-           Scripts &scripts, SolverOptions opts, bool incremental, FILE *out = stdout);
-    //! Destroy the solver.
-    ~Solver();
+    Controller(Clasp::ClaspFacade &clasp, Clasp::Cli::ClaspCliConfig &config, Logger &log, SymbolStore &store,
+               Scripts &scripts, ControllerOptions opts, bool incremental, FILE *out = stdout);
+    //! Destroy the controller.
+    ~Controller();
 
     //! Parse, ground, and solve a program.
     void main(std::span<std::string_view const> const &files);
     //! Ground and solve a program.
     void main();
 
-    //! Prepare the solver for multi-shot solving.
+    //! Prepare the controller for multi-shot solving.
     //!
     //! In single-shot mode, the program is only kept and not made updatable.
     //! This keeps the mapping from program atoms to solver literals for
@@ -325,7 +325,7 @@ class Solver {
     //! @param project whether to discard projection statements
     void discard(bool minimize, bool project);
 
-    //! Get the solver's callback lock.
+    //! Get the controller's callback lock.
     auto get_lock() -> CallbackLock &;
 
     //! Block execution of the main function in scripts.
@@ -337,7 +337,7 @@ class Solver {
     //! Throw a logic error if the program cannot be modified.
     //!
     //! This is the case while a solve, ground, or backend handle exists and,
-    //! in single-shot mode, after solving. Functions of the solver that modify
+    //! in single-shot mode, after solving. Functions of the controller that modify
     //! the program check this themselves; this function is for modifications
     //! via grounder().
     void check_idle() const;

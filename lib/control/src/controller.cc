@@ -1,4 +1,4 @@
-#include "clingo/control/solver.hh"
+#include "clingo/control/controller.hh"
 
 #include "clingo/control/base.hh"
 #include "clingo/control/grounder.hh"
@@ -978,7 +978,7 @@ class SolveHandleImpl : public SolveHandle {
 //!
 //! Warnings are reported in lock-step with the other callbacks. Without an
 //! active search, there are no solver threads, so warnings come from the
-//! caller inside a function of the solver and are passed on directly. During a
+//! caller inside a function of the controller and are passed on directly. During a
 //! search, they can come from any thread, including one holding the callback
 //! lock, so waiting for it could deadlock. If the lock is taken and the logger
 //! reports via callbacks, the warning is printed to stderr instead. The checker
@@ -1230,8 +1230,8 @@ class BackendHandleImpl : public BackendHandle {
 
 } // namespace
 
-//! The data members of the solver.
-struct Solver::Impl : BaseView {
+//! The data members of the controller.
+struct Controller::Impl : BaseView {
     //! States for step transitions.
     //!
     //! The initial state is special and is only entered initially. The
@@ -1246,7 +1246,7 @@ struct Solver::Impl : BaseView {
     class AspifBackend;
 
     Impl(Clasp::ClaspFacade &clasp, Clasp::Cli::ClaspCliConfig &clasp_config, Logger &log, SymbolStore &store,
-         Scripts &scripts, SolverOptions opts, bool incremental, FILE *out)
+         Scripts &scripts, ControllerOptions opts, bool incremental, FILE *out)
         : warnings_{lock_, searching_, log}, clasp_{start_(clasp, clasp_config, opts.mode, incremental)},
           config_{clasp_config}, stream_{out}, opts_{std::move(opts)},
           out_{make_output_(store, opts_.mode, opts_.backend_type, opts_.reify_flags)},
@@ -1295,14 +1295,14 @@ struct Solver::Impl : BaseView {
         }
     }
 
-    //! Prepare the solver for grounding.
+    //! Prepare the controller for grounding.
     void prepare_();
 
     //! Simplify the grounder's domain with the solvers assignment.
     void simplify_();
 
     //! Ground and solve incrementally.
-    void incmode_(Solver &slv);
+    void incmode_(Controller &controller);
 
     [[nodiscard]] auto do_bases() const -> Ground::Bases const & override { return grd_.base(); }
 
@@ -1348,7 +1348,7 @@ struct Solver::Impl : BaseView {
     std::unique_ptr<Output::TheoryData> theory_;
     std::unique_ptr<Potassco::AbstractProgram> output_program_;
     std::unique_ptr<Potassco::AbstractProgram> program_;
-    SolverOptions opts_;
+    ControllerOptions opts_;
     UOutputStm out_;
     UModel mdl_;
     Grounder grd_;
@@ -1363,16 +1363,16 @@ struct Solver::Impl : BaseView {
 //! Implementation of the program backend used during aspif parsing.
 //!
 //! Some of the functions here directly dispatch to the backend and some others
-//! into the data structures in the solver. In the latter case, data is passed
-//! to the underlying backend of the solver later.
-class Solver::Impl::AspifBackend : public ProgramBackend, public TheoryBackend {
+//! into the data structures of the controller. In the latter case, data is
+//! passed to the underlying backend later.
+class Controller::Impl::AspifBackend : public ProgramBackend, public TheoryBackend {
   public:
-    explicit AspifBackend(Solver &solver) : solver_{&solver} {}
+    explicit AspifBackend(Controller &controller) : controller_{&controller} {}
 
     //! Pass the assumptions of the last step to the backend.
     void end_parse() {
         if (!assumptions_.empty()) {
-            solver_->impl_->backend_->assume(assumptions_);
+            controller_->impl_->backend_->assume(assumptions_);
         }
     }
 
@@ -1381,10 +1381,10 @@ class Solver::Impl::AspifBackend : public ProgramBackend, public TheoryBackend {
     void do_preamble([[maybe_unused]] unsigned major, [[maybe_unused]] unsigned minor,
                      [[maybe_unused]] unsigned revision, bool incremental) override {
         if (incremental) {
-            solver_->enable_updates();
+            controller_->enable_updates();
         }
         // this is going to call preamble in the underlying backend
-        solver_->impl_->prepare_();
+        controller_->impl_->prepare_();
     }
 
     void do_begin_step() override {
@@ -1412,7 +1412,7 @@ class Solver::Impl::AspifBackend : public ProgramBackend, public TheoryBackend {
         // NOTE: We integrate facts here but do not call end step. The program
         // parts in aspif files are thus merged and later solve calls introduce
         // the actual steps.
-        end_ground_(added_, facts_, *solver_->impl_->clasp_->asp(), solver_->impl_->grd_);
+        end_ground_(added_, facts_, *controller_->impl_->clasp_->asp(), controller_->impl_->grd_);
         added_.clear();
         facts_.clear();
     }
@@ -1431,8 +1431,8 @@ class Solver::Impl::AspifBackend : public ProgramBackend, public TheoryBackend {
         }
         // NOTE: the grounder marks the bases, which must not change during a
         // collection
-        auto lock = GCLock{solver_->impl_->grd_.store()};
-        auto &base = solver_->impl_->grd_.base().add_base(*sig);
+        auto lock = GCLock{controller_->impl_->grd_.store()};
+        auto &base = controller_->impl_->grd_.base().add_base(*sig);
         auto it = base.add(sym, Ground::StateAtom::derived, [lit] { return lit; }).first;
         if (std::cmp_not_equal(it->second.id, lit)) {
             throw std::runtime_error{"redefinition of atom in aspif file"};
@@ -1440,35 +1440,35 @@ class Solver::Impl::AspifBackend : public ProgramBackend, public TheoryBackend {
         added_.emplace_back(lit, sym);
     }
 
-    void do_end_ground() override { solver_->impl_->backend_->end_ground(); }
+    void do_end_ground() override { controller_->impl_->backend_->end_ground(); }
 
-    auto do_next_lit() -> prg_lit_t override { return solver_->impl_->backend_->next_lit(); }
-    auto do_fact_lit() -> std::optional<prg_lit_t> override { return solver_->impl_->backend_->fact_lit(); }
+    auto do_next_lit() -> prg_lit_t override { return controller_->impl_->backend_->next_lit(); }
+    auto do_fact_lit() -> std::optional<prg_lit_t> override { return controller_->impl_->backend_->fact_lit(); }
 
     void do_rule(PrgLitSpan head, PrgLitSpan body, bool choice) override {
-        solver_->impl_->backend_->rule(head, body, choice);
+        controller_->impl_->backend_->rule(head, body, choice);
         if (is_fact_rule(head, body, choice)) {
             facts_.emplace_back(head.front());
         }
     }
     void do_bd_aggr(PrgLitSpan head, WeightedPrgLitSpan body, int32_t bound, bool choice) override {
-        solver_->impl_->backend_->bd_aggr(head, body, bound, choice);
+        controller_->impl_->backend_->bd_aggr(head, body, bound, choice);
     }
-    void do_show_term(Symbol sym, PrgLitSpan body) override { solver_->impl_->backend_->show_term(sym, body); }
-    void do_show_term(Symbol sym, prg_id_t id) override { solver_->impl_->backend_->show_term(sym, id); }
-    void do_show_term(prg_id_t id, PrgLitSpan body) override { solver_->impl_->backend_->show_term(id, body); }
-    void do_edge(prg_id_t u, prg_id_t v, PrgLitSpan body) override { solver_->impl_->backend_->edge(u, v, body); }
+    void do_show_term(Symbol sym, PrgLitSpan body) override { controller_->impl_->backend_->show_term(sym, body); }
+    void do_show_term(Symbol sym, prg_id_t id) override { controller_->impl_->backend_->show_term(sym, id); }
+    void do_show_term(prg_id_t id, PrgLitSpan body) override { controller_->impl_->backend_->show_term(id, body); }
+    void do_edge(prg_id_t u, prg_id_t v, PrgLitSpan body) override { controller_->impl_->backend_->edge(u, v, body); }
     void do_heuristic(prg_lit_t atom, prg_weight_t weight, prg_weight_t prio, HeuristicType type,
                       PrgLitSpan body) override {
-        solver_->impl_->backend_->heuristic(atom, weight, prio, type, body);
+        controller_->impl_->backend_->heuristic(atom, weight, prio, type, body);
     }
-    void do_external(prg_lit_t atom, ExternalType type) override { solver_->impl_->backend_->external(atom, type); }
-    void do_project(PrgLitSpan atoms) override { solver_->impl_->backend_->project(atoms); }
+    void do_external(prg_lit_t atom, ExternalType type) override { controller_->impl_->backend_->external(atom, type); }
+    void do_project(PrgLitSpan atoms) override { controller_->impl_->backend_->project(atoms); }
     void do_assume(PrgLitSpan literals) override {
         assumptions_.insert(assumptions_.end(), literals.begin(), literals.end());
     }
     void do_minimize(prg_weight_t priority, WeightedPrgLitSpan body) override {
-        solver_->impl_->backend_->minimize(priority, body);
+        controller_->impl_->backend_->minimize(priority, body);
     }
 
     //! Get a remapped term.
@@ -1533,9 +1533,9 @@ class Solver::Impl::AspifBackend : public ProgramBackend, public TheoryBackend {
         }
     }
 
-    Solver *solver_;
-    SymbolStore *store_{&solver_->impl_->grd_.store()};
-    Output::TheoryData *data_{solver_->impl_->theory_.get()};
+    Controller *controller_;
+    SymbolStore *store_{&controller_->impl_->grd_.store()};
+    Output::TheoryData *data_{controller_->impl_->theory_.get()};
     std::vector<std::pair<prg_lit_t, SharedSymbol>> added_;
     std::vector<prg_lit_t> facts_;
     Util::unordered_map<prg_id_t, prg_id_t> term_map_;
@@ -1573,9 +1573,9 @@ auto Scripts::find_(std::string_view name, size_t args) -> Script * {
     return ret;
 }
 
-void Scripts::main(Solver &slv) {
+void Scripts::main(Controller &controller) {
     if (auto *script = find_("main", 0); script != nullptr) {
-        script->main(slv);
+        script->main(controller);
     }
 }
 
@@ -1590,14 +1590,14 @@ void Scripts::do_call(Location const &loc, std::string_view name, SymbolSpan arg
     }
 }
 
-Solver::Solver(Clasp::ClaspFacade &clasp, Clasp::Cli::ClaspCliConfig &clasp_config, Logger &log, SymbolStore &store,
-               Scripts &scripts, SolverOptions opts, bool incremental, FILE *out)
+Controller::Controller(Clasp::ClaspFacade &clasp, Clasp::Cli::ClaspCliConfig &clasp_config, Logger &log,
+                       SymbolStore &store, Scripts &scripts, ControllerOptions opts, bool incremental, FILE *out)
     : impl_{std::make_unique<Impl>(clasp, clasp_config, log, store, scripts, std::move(opts), incremental, out)} {
 }
 
-Solver::~Solver() = default;
+Controller::~Controller() = default;
 
-auto Solver::Impl::make_output_(SymbolStore &store, AppMode mode, BackendType backend_type, ReifyFlags reify_flags)
+auto Controller::Impl::make_output_(SymbolStore &store, AppMode mode, BackendType backend_type, ReifyFlags reify_flags)
     -> UOutputStm {
     if (mode != AppMode::solve) {
         return Output::make_text_output(stream_.buffer());
@@ -1640,7 +1640,7 @@ auto Solver::Impl::make_output_(SymbolStore &store, AppMode mode, BackendType ba
     return Output::make_backend_output(store, *backend_, *theory_);
 }
 
-void Solver::interrupt() noexcept {
+void Controller::interrupt() noexcept {
     try {
         clasp_facade().interrupt(random_signal);
     } catch (std::exception const &e) {
@@ -1649,22 +1649,22 @@ void Solver::interrupt() noexcept {
     }
 }
 
-void Solver::main(std::span<std::string_view const> const &files) {
+void Controller::main(std::span<std::string_view const> const &files) {
     parse(files);
     main();
 }
 
-void Solver::Impl::incmode_(Solver &slv) {
+void Controller::Impl::incmode_(Controller &controller) {
     auto &store = grd_.store();
     auto part_check = store.string("check");
     auto part_step = store.string("step");
     auto part_base = store.string("base");
 
-    slv.parse(std::string{"#program check(t).\n#external "} + opts_.iquery +
-              "(t). [true]\n"
-              "#program step(t).\n"
-              "#external " +
-              opts_.iquery + "(t-1). [release]\n");
+    controller.parse(std::string{"#program check(t).\n#external "} + opts_.iquery +
+                     "(t). [true]\n"
+                     "#program step(t).\n"
+                     "#external " +
+                     opts_.iquery + "(t-1). [release]\n");
 
     size_t step = 0;
     auto ret = SolveResult::empty;
@@ -1696,15 +1696,15 @@ void Solver::Impl::incmode_(Solver &slv) {
         } else {
             parts.emplace_back(Param{part_base, {}});
         }
-        slv.ground(parts, nullptr);
+        controller.ground(parts, nullptr);
         if (opts_.mode == AppMode::solve) {
-            ret = slv.solve()->get();
+            ret = controller.solve()->get();
         }
         step += 1;
     }
 }
 
-void Solver::enable_updates() {
+void Controller::enable_updates() {
     if (impl_->opts_.mode == AppMode::solve) {
         if (impl_->opts_.single_shot) {
             impl_->clasp_->keepProgram();
@@ -1714,13 +1714,13 @@ void Solver::enable_updates() {
     }
 }
 
-void Solver::keep_program() {
+void Controller::keep_program() {
     if (impl_->opts_.mode == AppMode::solve) {
         impl_->clasp_->keepProgram();
     }
 }
 
-void Solver::main() {
+void Controller::main() {
     impl_->check_no_handle_();
     if (!impl_->block_main_ && impl_->scripts_->callable("main", 0)) {
         enable_updates();
@@ -1750,14 +1750,14 @@ void Solver::main() {
     }
 }
 
-auto Solver::map_model(Clasp::Model const &mdl) -> Model & {
+auto Controller::map_model(Clasp::Model const &mdl) -> Model & {
     assert(impl_->mdl_);
     // NOLINTNEXTLINE
     static_cast<ModelImpl &>(*impl_->mdl_).set_model(&mdl, false);
     return *impl_->mdl_;
 }
 
-auto Solver::solve(USolveEventHandler handler, PrgLitSpan assumptions, SolveMode mode) -> USolveHandle {
+auto Controller::solve(USolveEventHandler handler, PrgLitSpan assumptions, SolveMode mode) -> USolveHandle {
     // NOTE: solver threads of an active search may wait for the lock
     impl_->check_idle_();
     impl_->lock_.enable(intersects(mode, SolveMode::lock));
@@ -1812,11 +1812,11 @@ auto Solver::solve(USolveEventHandler handler, PrgLitSpan assumptions, SolveMode
     return std::make_unique<SolveHandleFixed>();
 }
 
-void Solver::join_includes(BuiltinIncludes includes) {
+void Controller::join_includes(BuiltinIncludes includes) {
     impl_->includes_ |= includes;
 }
 
-void Solver::parse_with(std::function<BuiltinIncludes(ProgramBackend *, TheoryBackend *)> const &cb) {
+void Controller::parse_with(std::function<BuiltinIncludes(ProgramBackend *, TheoryBackend *)> const &cb) {
     impl_->check_idle_();
     if (impl_->opts_.mode == AppMode::solve) {
         auto bck = Impl::AspifBackend{*this};
@@ -1827,17 +1827,17 @@ void Solver::parse_with(std::function<BuiltinIncludes(ProgramBackend *, TheoryBa
     }
 }
 
-void Solver::parse(std::string_view str) {
+void Controller::parse(std::string_view str) {
     parse_with(
         [&](ProgramBackend *bck, TheoryBackend *thy) { return impl_->grd_.parse(str, impl_->scripts_, bck, thy); });
 }
 
-void Solver::parse(std::span<std::string_view const> const &files) {
+void Controller::parse(std::span<std::string_view const> const &files) {
     parse_with(
         [&](ProgramBackend *bck, TheoryBackend *thy) { return impl_->grd_.parse(files, impl_->scripts_, bck, thy); });
 }
 
-void Solver::add_const(String name, Symbol value) {
+void Controller::add_const(String name, Symbol value) {
     impl_->check_idle_();
     impl_->grd_.add_const(name, value);
 }
@@ -1921,14 +1921,16 @@ class GroundHandle::Impl {
     Util::StopFlag stop_;
 };
 
-GroundHandle::GroundHandle(Solver &solver, Input::ProgramParamVec params, UGroundEventHandler handler)
+GroundHandle::GroundHandle(Controller &controller, Input::ProgramParamVec params, UGroundEventHandler handler)
     : impl_{std::make_unique<Impl>()} {
-    auto &state = solver.impl_->handle_;
-    solver.impl_->check_idle_();
+    auto &state = controller.impl_->handle_;
+    controller.impl_->check_idle_();
     state.open = true;
-    impl_->start([&solver, params = std::move(params)](
-                     Ground::ScriptCallback *ctx, Util::StopFlag *stop) { return solver.ground_(params, ctx, stop); },
-                 state, std::move(handler));
+    impl_->start(
+        [&controller, params = std::move(params)](Ground::ScriptCallback *ctx, Util::StopFlag *stop) {
+            return controller.ground_(params, ctx, stop);
+        },
+        state, std::move(handler));
 }
 
 GroundHandle::~GroundHandle() noexcept = default;
@@ -1953,17 +1955,17 @@ auto GroundHandle::get() -> GroundResult {
     return impl_->get();
 }
 
-auto Solver::start_ground(Input::ProgramParamVec params, UGroundEventHandler handler) -> GroundHandle {
+auto Controller::start_ground(Input::ProgramParamVec params, UGroundEventHandler handler) -> GroundHandle {
     return GroundHandle{*this, std::move(params), std::move(handler)};
 }
 
-auto Solver::ground(Input::ProgramParamVec const &params, Ground::ScriptCallback *ctx, Util::StopFlag *stop)
+auto Controller::ground(Input::ProgramParamVec const &params, Ground::ScriptCallback *ctx, Util::StopFlag *stop)
     -> GroundResult {
     impl_->check_idle_();
     return ground_(params, ctx, stop);
 }
 
-auto Solver::ground_(Input::ProgramParamVec const &params, Ground::ScriptCallback *ctx, Util::StopFlag *stop)
+auto Controller::ground_(Input::ProgramParamVec const &params, Ground::ScriptCallback *ctx, Util::StopFlag *stop)
     -> GroundResult {
     auto res = GroundResult::ok;
     if (impl_->opts_.mode >= AppMode::ground) {
@@ -1986,15 +1988,15 @@ auto Solver::ground_(Input::ProgramParamVec const &params, Ground::ScriptCallbac
     return res;
 }
 
-void Solver::output_unprocessed_program(std::ostream &out) {
+void Controller::output_unprocessed_program(std::ostream &out) {
     impl_->grd_.output_unprocessed_program(out);
 }
 
-void Solver::output_program(std::ostream &out) {
+void Controller::output_program(std::ostream &out) {
     impl_->grd_.output_program(out);
 }
 
-void Solver::register_propagator(UPropagator propagator) {
+void Controller::register_propagator(UPropagator propagator) {
     impl_->check_idle_();
     if (impl_->opts_.mode == AppMode::solve) {
         // NOTE: the propagator is stored first because clasp keeps references to it
@@ -2007,7 +2009,7 @@ void Solver::register_propagator(UPropagator propagator) {
     }
 }
 
-void Solver::discard(bool minimize, bool project) {
+void Controller::discard(bool minimize, bool project) {
     impl_->check_idle_();
     auto *prg = impl_->clasp_->asp();
     if (impl_->opts_.mode != AppMode::solve || prg == nullptr) {
@@ -2022,7 +2024,7 @@ void Solver::discard(bool minimize, bool project) {
     }
 }
 
-auto Solver::backend() -> UBackendHandle {
+auto Controller::backend() -> UBackendHandle {
     if (impl_->backend_ != nullptr && impl_->clasp_->asp() != nullptr && impl_->theory_ != nullptr) {
         impl_->check_idle_();
         impl_->grd_.check_usable();
@@ -2033,7 +2035,7 @@ auto Solver::backend() -> UBackendHandle {
     throw std::runtime_error("not in solving mode");
 }
 
-void Solver::Impl::simplify_() {
+void Controller::Impl::simplify_() {
     if (opts_.mode != AppMode::solve || opts_.backend_type != BackendType::clasp || !clasp_->incremental() ||
         !clasp_->ctx.ok()) {
         return;
@@ -2069,7 +2071,7 @@ void Solver::Impl::simplify_() {
     out_->simplify(value);
 }
 
-void Solver::Impl::prepare_() {
+void Controller::Impl::prepare_() {
     if (opts_.mode == AppMode::solve) {
         // we only have a backend in solve mode
         if (state_ == State::initial) {
@@ -2095,76 +2097,76 @@ auto BaseView::clasp_theory() const -> Potassco::TheoryData const & {
     return empty;
 }
 
-auto Solver::buf() -> Util::OutputBuffer & {
+auto Controller::buf() -> Util::OutputBuffer & {
     return impl_->stream_.buffer();
 }
 
-auto Solver::stream() -> Util::OutputStream & {
+auto Controller::stream() -> Util::OutputStream & {
     return impl_->stream_;
 }
 
-auto Solver::clasp_facade() -> Clasp::ClaspFacade & {
+auto Controller::clasp_facade() -> Clasp::ClaspFacade & {
     return *impl_->clasp_;
 }
 
-auto Solver::clasp_facade() const -> Clasp::ClaspFacade const & {
+auto Controller::clasp_facade() const -> Clasp::ClaspFacade const & {
     return *impl_->clasp_;
 }
 
-auto Solver::config() -> ClingoConfig & {
+auto Controller::config() -> ClingoConfig & {
     return impl_->config_;
 }
 
-auto Solver::clasp_stats() -> Potassco::AbstractStatistics const & {
+auto Controller::clasp_stats() -> Potassco::AbstractStatistics const & {
     auto const *stats = impl_->clasp_->getStats();
     return stats != nullptr ? *stats : throw std::runtime_error("not in solving mode");
 }
 
-auto Solver::get_lock() -> CallbackLock & {
+auto Controller::get_lock() -> CallbackLock & {
     return impl_->lock_;
 }
 
-void Solver::block_main(bool block) {
+void Controller::block_main(bool block) {
     impl_->block_main_ = block;
 }
 
-auto Solver::get_mode() const -> AppMode {
+auto Controller::get_mode() const -> AppMode {
     return impl_->opts_.mode;
 }
 
-auto Solver::user_data() -> void *& {
+auto Controller::user_data() -> void *& {
     return impl_->data_;
 }
 
-void Solver::print_summary(bool final) {
+void Controller::print_summary(bool final) {
     impl_->grd_.print_summary(final);
 }
 
-void Solver::accept(Ground::ProfileNode::Visitor const &visit) const {
+void Controller::accept(Ground::ProfileNode::Visitor const &visit) const {
     impl_->grd_.accept(visit);
 }
 
-void Solver::check_idle() const {
+void Controller::check_idle() const {
     impl_->check_idle_();
 }
 
-void Solver::check_no_handle() const {
+void Controller::check_no_handle() const {
     impl_->check_no_handle_();
 }
 
-auto Solver::grounder() -> Grounder & {
+auto Controller::grounder() -> Grounder & {
     return impl_->grd_;
 }
 
-auto Solver::grounder() const -> Grounder const & {
+auto Controller::grounder() const -> Grounder const & {
     return impl_->grd_;
 }
 
-auto Solver::base() -> BaseView & {
+auto Controller::base() -> BaseView & {
     return *impl_;
 }
 
-auto Solver::base() const -> BaseView const & {
+auto Controller::base() const -> BaseView const & {
     return *impl_;
 }
 

@@ -118,7 +118,7 @@ extern "C" auto clingo_control_ground(clingo_control_t *control, clingo_part_t c
             ctx.emplace(control->lib, std::move(hnd));
         }
         *result = static_cast<clingo_ground_result_t>(
-            control->slv->ground(convert(control, parts, size), ctx ? &*ctx : nullptr));
+            control->controller->ground(convert(control, parts, size), ctx ? &*ctx : nullptr));
     }
     CLINGO_CATCH;
 }
@@ -132,7 +132,7 @@ extern "C" auto clingo_control_start_ground(clingo_control_t *control, clingo_pa
         require(not_null(control, handle));
         auto ctx = hnd ? std::make_unique<Handler>(control->lib, std::move(hnd)) : nullptr;
         *handle = c_cast(std::make_unique<CppClingo::Control::GroundHandle>(
-                             control->slv->start_ground(convert(control, parts, size), std::move(ctx)))
+                             control->controller->start_ground(convert(control, parts, size), std::move(ctx)))
                              .release());
     }
     CLINGO_CATCH;

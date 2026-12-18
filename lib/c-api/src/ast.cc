@@ -1393,7 +1393,7 @@ extern "C" auto clingo_ast_parse_string(clingo_lib_t *lib, char const *program, 
             return ph.process_string({program, size});
         };
         if (control != nullptr) {
-            control->slv->parse_with(parse);
+            control->controller->parse_with(parse);
         } else {
             parse(nullptr, nullptr);
         }
@@ -1422,7 +1422,7 @@ extern "C" auto clingo_ast_parse_files(clingo_lib_t *lib, clingo_string_t const 
                 std::span{files, size}, [](auto const &str) { return std::string_view{str.data, str.size}; }));
         };
         if (control != nullptr) {
-            control->slv->parse_with(parse);
+            control->controller->parse_with(parse);
         } else {
             parse(nullptr, nullptr);
         }
