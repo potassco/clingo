@@ -29,13 +29,6 @@
 #include <type_traits>
 #include <utility>
 
-// #define DEBUG_BACKEND
-#ifdef DEBUG_BACKEND
-#include <clingo/util/compiler.hh>
-#include <clingo/util/print.hh>
-#include <iostream>
-#endif
-
 namespace CppClingo::Control {
 
 namespace {
@@ -80,11 +73,6 @@ class AbstractProgramBackendImpl : public ProgramBackend, public TheoryBackend {
     void do_end_step() override { prg_->endStep(); }
 
     void do_rule(PrgLitSpan head, PrgLitSpan body, bool choice) override {
-
-#ifdef DEBUG_BACKEND
-        std::cerr << (choice ? "{ " : "") << Util::p_range(head, ", ") << (choice ? " }" : "") << " :- "
-                  << Util::p_range(body, ", ") << ".\n";
-#endif
         prg_->rule(choice ? Potassco::HeadType::choice : Potassco::HeadType::disjunctive, as_atoms_(head),
                    as_lits_(body));
     }
@@ -93,12 +81,6 @@ class AbstractProgramBackendImpl : public ProgramBackend, public TheoryBackend {
         assert(bound > 0);
         prg_->rule(choice ? Potassco::HeadType::choice : Potassco::HeadType::disjunctive, as_atoms_(head), bound,
                    as_wlits_(body));
-#ifdef DEBUG_BACKEND
-        std::cerr << head << " :- " << "{"
-                  << Util::p_range(body, "",
-                                   [](auto &out, auto &wlit) { out << " " << wlit.first << "=" << wlit.second; })
-                  << " } >= " << bound << ".\n";
-#endif
     }
 
     void do_edge(prg_id_t u, prg_id_t v, PrgLitSpan body) override {
@@ -144,21 +126,11 @@ class AbstractProgramBackendImpl : public ProgramBackend, public TheoryBackend {
         prg_->outputTerm(id, as_str(sym));
     }
 
-    void do_show_term(Symbol sym, PrgLitSpan body) override {
-        show_term(term_id(sym), as_lits_(body));
-#ifdef DEBUG_BACKEND
-        std::cerr << "#show " << sym << " : " << Util::p_range(body, ", ") << ".\n";
-#endif
-    }
+    void do_show_term(Symbol sym, PrgLitSpan body) override { show_term(term_id(sym), as_lits_(body)); }
 
     void do_show_term(prg_id_t id, PrgLitSpan body) override { prg_->output(id, as_lits_(body)); }
 
-    void do_show_atom(Symbol sym, prg_lit_t lit) override {
-        prg_->outputAtom(as_atom_(lit), as_str(sym));
-#ifdef DEBUG_BACKEND
-        std::cerr << "#show " << sym << " : " << lit << ".\n";
-#endif
-    }
+    void do_show_atom(Symbol sym, prg_lit_t lit) override { prg_->outputAtom(as_atom_(lit), as_str(sym)); }
 
     void do_num(prg_id_t id, int32_t num) override { prg_->theoryTerm(id, num); }
 
@@ -191,52 +163,6 @@ class AbstractProgramBackendImpl : public ProgramBackend, public TheoryBackend {
         prg_->theoryElement(id, terms, as_lits_(cond));
     }
 
-#ifdef DEBUG_BACKEND
-    void print(Potassco::TheoryTerm const &term) {
-        switch (term.type()) {
-            case Potassco::TheoryTermType::number: {
-                std::cerr << term.number();
-                return;
-            }
-            case Potassco::TheoryTermType::symbol: {
-                std::cerr << term.symbol();
-                return;
-            }
-            case Potassco::TheoryTermType::compound: {
-                if (term.isFunction()) {
-                    print(prg_->theoryData().getTerm(term.function()));
-                    std::cerr << "(" << Util::p_range(term, [this]([[maybe_unused]] auto &out, auto &term) {
-                        print(prg_->theoryData().getTerm(term));
-                    }) << ")";
-                } else {
-                    // TODO: trailing comma + proper parens
-                    std::cerr << "(" << Util::p_range(term, [this]([[maybe_unused]] auto &out, auto &term) {
-                        print(prg_->theoryData().getTerm(term));
-                    }) << ")";
-                }
-                return;
-            }
-            default: {
-                Util::unreachable();
-            }
-        }
-    }
-
-    void print(Potassco::TheoryAtom const &atom) {
-        std::cerr << "&";
-        print(prg_->theoryData().getTerm(atom.term()));
-        std::cerr << " { " << Util::p_range(atom.elements(), "; ", [this]([[maybe_unused]] auto &out, auto &elem) {
-            print(prg_->theoryData().getElement(elem));
-        }) << " }";
-    }
-
-    void print(Potassco::TheoryElement const &elem) {
-        std::cerr << Util::p_range(elem, [this]([[maybe_unused]] auto &out, auto &term) {
-            print(prg_->theoryData().getTerm(term));
-        }) << ": " << elem.condition();
-    }
-#endif
-
     void do_atom(prg_lit_t lit_or_zero, prg_id_t name, PrgIdSpan elems,
                  std::optional<std::pair<prg_id_t, prg_id_t>> guard) override {
         auto atom_or_zero = lit_or_zero != 0 ? as_atom_(lit_or_zero) : 0;
@@ -245,11 +171,6 @@ class AbstractProgramBackendImpl : public ProgramBackend, public TheoryBackend {
         } else {
             prg_->theoryAtom(atom_or_zero, name, elems);
         }
-#ifdef DEBUG_BACKEND
-        std::cerr << lit_or_zero << " <> ";
-        print(**(prg_->theoryData().end() - 1));
-        std::cerr << "\n";
-#endif
     }
 
     auto do_next_lit() -> prg_lit_t override {
