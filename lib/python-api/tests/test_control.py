@@ -335,9 +335,15 @@ class TestControl:
         lib = Library()
         ctl = Control(lib, logger=FunctionLogger(lambda code, msg: msgs.append(msg)))
         (tmp_path / "dir").mkdir()
-        missing = tmp_path / "missing.lp"
+
+        def quote(path):
+            # NOTE: backslashes in Windows paths start escape sequences in strings
+            return '"' + str(path).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+        missing = quote(tmp_path / "missing.lp")
+        directory = quote(tmp_path / "dir")
         with pytest.raises(RuntimeError):
-            ctl.parse_string(f'#include "{missing}".\n#include "{tmp_path / "dir"}".')
+            ctl.parse_string(f"#include {missing}.\n#include {directory}.")
         assert len(msgs) == 2
         assert msgs[0].startswith("<string>:1:1-")
         assert "error: file not found:" in msgs[0]
