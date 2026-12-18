@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <iterator>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 
 namespace CppClingo::Util {
@@ -48,6 +50,21 @@ void encode_utf8(uint32_t cp, auto &out) {
 }
 
 // NOLINTEND(readability-magic-numbers)
+
+//! Convert a UTF-8 encoded string to a path.
+//!
+//! The path cannot be constructed from the string directly because narrow
+//! strings are taken to be in the native encoding, which is not UTF-8 on
+//! Windows.
+[[nodiscard]] inline auto utf8_path(std::string_view str) -> std::filesystem::path {
+    return std::filesystem::path{std::u8string{str.begin(), str.end()}};
+}
+
+//! Get the UTF-8 encoding of a path.
+[[nodiscard]] inline auto path_utf8(std::filesystem::path const &path) -> std::string {
+    auto str = path.u8string();
+    return std::string{str.begin(), str.end()};
+}
 
 namespace Detail {
 

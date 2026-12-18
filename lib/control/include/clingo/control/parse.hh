@@ -15,6 +15,7 @@
 #include <clingo/core/symbol.hh>
 
 #include <clingo/util/enum.hh>
+#include <clingo/util/string.hh>
 #include <clingo/util/type_traits.hh>
 
 #include <filesystem>
@@ -87,7 +88,7 @@ class ParseHelper {
     //!
     //! Returns false if the file was not found or raises an error if it was
     //! required.
-    auto process_path(std::string_view path) -> bool { return process_path_(path, true, nullptr); }
+    auto process_path(std::string_view path) -> bool { return process_path_(Util::utf8_path(path), true, nullptr); }
 
     //! Process includes encountered while parsing.
     [[nodiscard]] auto process_includes() -> BuiltinIncludes {
@@ -95,7 +96,7 @@ class ParseHelper {
         for (; !includes_.empty(); includes_.pop_front()) {
             auto const &[parent, include] = includes_.front();
             if (include.type() == Input::IncludeType::system) {
-                auto path = std::filesystem::path(include.value().c_str());
+                auto path = Util::utf8_path(include.value().view());
                 if ((path.is_relative() && parent != root_) && process_path_(parent / path, false, &include.loc())) {
                     continue;
                 }
@@ -137,23 +138,23 @@ class ParseHelper {
                 if (seen_.emplace(path).second) {
                     fin_.open(rel);
                     if (!fin_.is_open()) {
-                        error_(loc, [&](std::ostream &out) { out << "cannot open file: " << rel; });
+                        error_(loc, [&](std::ostream &out) { out << "cannot open file: " << Util::path_utf8(rel); });
                         return true;
                     }
-                    parser_.init(fin_, *store_->string(rel.string()));
+                    parser_.init(fin_, *store_->string(Util::path_utf8(rel)));
                     process_(path.parent_path());
                 } else {
-                    CLINGO_REPORT(*log_, info_file_included) << "file already included: " << rel;
+                    CLINGO_REPORT(*log_, info_file_included) << "file already included: " << Util::path_utf8(rel);
                 }
                 return true;
             }
             if (required) {
-                error_(loc, [&](std::ostream &out) { out << "cannot include directory: " << rel; });
+                error_(loc, [&](std::ostream &out) { out << "cannot include directory: " << Util::path_utf8(rel); });
             }
             return false;
         }
         if (required) {
-            error_(loc, [&](std::ostream &out) { out << "file not found: " << path; });
+            error_(loc, [&](std::ostream &out) { out << "file not found: " << Util::path_utf8(path); });
         }
         return false;
     }

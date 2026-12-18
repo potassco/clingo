@@ -350,6 +350,35 @@ class TestControl:
         assert msgs[1].startswith("<string>:2:1-")
         assert "error: cannot include directory:" in msgs[1]
 
+    def test_unicode_paths(self, tmp_path):
+        """
+        Test that file names are UTF-8 encoded, which they are not by default on Windows.
+        """
+        msgs = []
+        lib = Library()
+        ctl = Control(lib, logger=FunctionLogger(lambda code, msg: msgs.append(msg)))
+        folder = tmp_path / "dïr"
+        folder.mkdir()
+        (folder / "ünï.lp").write_text('a. #include "bär.lp".', encoding="utf-8")
+        (folder / "bär.lp").write_text("b :- a.", encoding="utf-8")
+        (folder / "fëhler.lp").write_text("x(", encoding="utf-8")
+        ctl.parse_files([str(folder / "ünï.lp")])
+        ctl.ground()
+        assert sorted(
+            str(atom.symbol) for base in ctl.base.values() for atom in base.values()
+        ) == ["a", "b"]
+
+        target = tmp_path / "äußer.aspif"
+        ctl.write_aspif(str(target))
+        assert target.read_text(encoding="utf-8").startswith("asp ")
+
+        missing = folder / "fëhlt.lp"
+        with pytest.raises(RuntimeError):
+            ctl.parse_files([str(missing), str(folder / "fëhler.lp")])
+        assert len(msgs) == 2
+        assert msgs[0].endswith(f"file not found: {missing}")
+        assert "fëhler.lp:" in msgs[1]
+
     def test_join(self):
         """
         Test adding a single parsed statement to a program.

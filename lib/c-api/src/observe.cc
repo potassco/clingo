@@ -12,6 +12,7 @@
 #include "lib.hh"
 
 #include <clingo/util/compiler.hh>
+#include <clingo/util/string.hh>
 
 #include <filesystem>
 #include <fstream>
@@ -338,13 +339,13 @@ extern "C" auto clingo_control_write_aspif(clingo_control_t *control, char const
         if ((mode & clingo_write_aspif_mode_preprocess) != 0) {
             prg.endProgram();
         }
-        auto path_view = std::string_view{path, size};
+        auto file = CppClingo::Util::utf8_path({path, size});
         // NOTE: The buffer is always flushed after grounding. Hence, it will
         // always be empty if it is attached to an output stream in app mode.
         // In this scenario, it is better to explicitly set the preamble flag
         // to false to avoid writing the preamble multiple times.
         auto app = (mode & clingo_write_aspif_mode_append) != 0 &&
-                   (size > 0 ? std::filesystem::exists(path_view) : !control->slv->buf().empty());
+                   (size > 0 ? std::filesystem::exists(file) : !control->slv->buf().empty());
         auto pre = (mode & clingo_write_aspif_mode_preamble) != 0;
         if ((mode & clingo_write_aspif_mode_preamble_auto) != 0) {
             pre = !app;
@@ -367,7 +368,7 @@ extern "C" auto clingo_control_write_aspif(clingo_control_t *control, char const
             }
         };
         if (size > 0) {
-            auto out = std::ofstream{std::string{path_view}, app ? std::ios::app : std::ios::out};
+            auto out = std::ofstream{file, app ? std::ios::app : std::ios::out};
             out.exceptions(std::ios::failbit | std::ios::badbit);
             output(out);
         } else {
