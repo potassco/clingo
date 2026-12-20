@@ -36,6 +36,11 @@ def run():
             else:
                 scheme = get_preferred_scheme("prefix")
             if result.prefix is not None:
+                # Debian's posix_local scheme inserts "local/" to redirect
+                # installs from /usr to /usr/local; with an explicit prefix
+                # this only adds a spurious directory level.
+                if scheme == "posix_local":
+                    scheme = "posix_prefix"
                 cvars = get_config_vars()
                 cvars["base"] = result.prefix
                 cvars["platbase"] = result.prefix
