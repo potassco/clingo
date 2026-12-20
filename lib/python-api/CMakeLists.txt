@@ -47,7 +47,7 @@ list(FILTER source EXCLUDE REGEX "/(embed|module)\\.cc$")
 # functionality shared between embedded library and standalone module
 add_library(clingo-python OBJECT)
 target_sources(clingo-python PRIVATE ${source})
-clingo_target_properties(TARGETS clingo-python FOLDER lib)
+potassco_target_properties(TARGETS clingo-python FOLDER lib)
 # the bindings use the limited API of Python 3.11 and the corresponding
 # stable ABI if FindPython provides it (Development.SABIModule)
 #
@@ -82,7 +82,7 @@ set_target_properties(pyclingo PROPERTIES
     IMPORT_LIBRARY "pyclingo.lib"
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON)
-clingo_target_properties(TARGETS pyclingo FOLDER lib SUBDIR python)
+potassco_target_properties(TARGETS pyclingo FOLDER lib SUBDIR python)
 set_target_properties(pyclingo PROPERTIES OUTPUT_NAME "clingo")
 target_link_libraries(pyclingo PRIVATE clingo clingo-python)
 if(CLINGO_USE_VERSION_SCRIPT AND UNIX AND NOT APPLE)
@@ -148,7 +148,7 @@ if(CLINGO_BUILD_APP)
     # the embedded library
     add_library(clingo-python-embed STATIC)
     target_sources(clingo-python-embed PRIVATE "include/embed.h" "src/embed.cc")
-    clingo_target_properties(TARGETS clingo-python-embed FOLDER lib)
+    potassco_target_properties(TARGETS clingo-python-embed FOLDER lib)
     target_include_directories(clingo-python-embed PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
     target_compile_definitions(clingo-python-embed PUBLIC CLINGO_PYTHON_ENABLED)
     target_link_libraries(clingo-python-embed PRIVATE clingo clingo-python Python::Python)
@@ -158,7 +158,7 @@ endif()
 
 if(CLINGO_BUILD_TESTS)
     add_library(fake_theory MODULE "tests/fake_theory.c")
-    clingo_target_properties(TARGETS fake_theory FOLDER lib SUBDIR python)
+    potassco_target_properties(TARGETS fake_theory FOLDER lib SUBDIR python)
     set_target_properties(fake_theory PROPERTIES PREFIX "")
     target_link_libraries(fake_theory PRIVATE clingo)
 

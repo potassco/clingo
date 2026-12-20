@@ -19,9 +19,9 @@ set(source
 # ]]]
 
 add_library(clingo-output OBJECT)
-clingo_check_headers(TARGET clingo-output HEADERS ${header})
+potassco_check_headers(TARGET clingo-output HEADERS ${header})
 target_sources(clingo-output PRIVATE ${header} ${source})
-clingo_target_properties(TARGETS clingo-output FOLDER lib TYPE extra)
+potassco_target_properties(TARGETS clingo-output FOLDER lib TYPE extra)
 target_include_directories(clingo-output
     PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 target_link_libraries(clingo-output PUBLIC clingo-core)

@@ -33,4 +33,4 @@ if(CLINGO_BUILD_TESTS)
     include(Catch)
 endif()
 
-clingo_target_properties(TARGETS libclasp libpotassco potassco_default_warnings potassco_default_options imath ordered_map hopscotch_map TYPE extra)
+potassco_target_properties(TARGETS libclasp libpotassco potassco_default_warnings potassco_default_options imath ordered_map hopscotch_map TYPE extra)

@@ -45,9 +45,9 @@ set(test
 # ]]]
 
 add_library(clingo-util INTERFACE)
-clingo_check_headers(TARGET clingo-util HEADERS ${header})
+potassco_check_headers(TARGET clingo-util HEADERS ${header})
 target_sources(clingo-util PRIVATE ${header})
-clingo_target_properties(TARGETS clingo-util FOLDER lib TYPE extra)
+potassco_target_properties(TARGETS clingo-util FOLDER lib TYPE extra)
 target_include_directories(clingo-util
     INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 target_link_libraries(clingo-util INTERFACE tsl::hopscotch_map tsl::ordered_map)
@@ -55,7 +55,7 @@ target_link_libraries(clingo-util INTERFACE tsl::hopscotch_map tsl::ordered_map)
 if(CLINGO_BUILD_TESTS)
     add_executable(test_clingo-util)
     target_sources(test_clingo-util PRIVATE ${test})
-    clingo_target_properties(TARGETS test_clingo-util FOLDER test SUBDIR tests)
+    potassco_target_properties(TARGETS test_clingo-util FOLDER test SUBDIR tests)
     target_include_directories(test_clingo-util PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
     target_link_libraries(test_clingo-util PRIVATE clingo-util Catch2::Catch2WithMain)
     catch_discover_tests(test_clingo-util DL_PATH "$<TARGET_FILE_DIR:clingo>")

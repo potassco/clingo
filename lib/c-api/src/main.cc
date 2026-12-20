@@ -12,11 +12,6 @@
 #include <mutex>
 #include <utility>
 
-// NOLINTBEGIN
-#define CLINGO_STRINGIFY_IMPL(x) #x
-#define CLINGO_STRINGIFY(x) CLINGO_STRINGIFY_IMPL(x)
-// NOLINTEND
-
 using namespace CppClingo::CAPI;
 
 namespace CppClingo::CAPI {
@@ -114,7 +109,7 @@ class AppAdapter {
             }
         }
 #ifdef CLINGO_GIT_HASH
-        return CLINGO_STRINGIFY(CLINGO_GIT_HASH);
+        return CLINGO_GIT_HASH;
 #endif
         return {};
     }

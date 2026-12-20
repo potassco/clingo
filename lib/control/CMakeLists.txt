@@ -6,6 +6,7 @@ set(header-group-clingo-control
     "include/clingo/control/condlit.hh"
     "include/clingo/control/config.hh"
     "include/clingo/control/context.hh"
+    "include/clingo/control/controller.hh"
     "include/clingo/control/fwd.hh"
     "include/clingo/control/grounder.hh"
     "include/clingo/control/literal.hh"
@@ -13,7 +14,6 @@ set(header-group-clingo-control
     "include/clingo/control/parse.hh"
     "include/clingo/control/script.hh"
     "include/clingo/control/solve.hh"
-    "include/clingo/control/controller.hh"
     "include/clingo/control/statement.hh"
     "include/clingo/control/term.hh"
     "include/clingo/control/theory.hh")
@@ -28,8 +28,8 @@ set(source-group
     "src/condlit.cc"
     "src/config.cc"
     "src/context.cc"
-    "src/grounder.cc"
     "src/controller.cc"
+    "src/grounder.cc"
     "src/statement.cc"
     "src/term.cc"
     "src/theory.cc")
@@ -48,9 +48,9 @@ set(test
 # ]]]
 
 add_library(clingo-control OBJECT)
-clingo_check_headers(TARGET clingo-control HEADERS ${header})
+potassco_check_headers(TARGET clingo-control HEADERS ${header})
 target_sources(clingo-control PRIVATE ${header} ${source})
-clingo_target_properties(TARGETS clingo-control FOLDER lib TYPE extra)
+potassco_target_properties(TARGETS clingo-control FOLDER lib TYPE extra)
 target_include_directories(clingo-control PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
@@ -59,7 +59,7 @@ target_link_libraries(clingo-control PUBLIC clingo-input clingo-ground clingo-ou
 if(CLINGO_BUILD_TESTS)
     add_executable(test_clingo-control)
     target_sources(test_clingo-control PRIVATE ${test})
-    clingo_target_properties(TARGETS test_clingo-control FOLDER test SUBDIR tests)
+    potassco_target_properties(TARGETS test_clingo-control FOLDER test SUBDIR tests)
     target_include_directories(test_clingo-control PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
     target_link_libraries(test_clingo-control PRIVATE
         clingo-control clingo-input clingo-ground clingo-output clingo-core Catch2::Catch2WithMain)

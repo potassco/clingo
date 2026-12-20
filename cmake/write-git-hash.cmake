@@ -1,4 +1,4 @@
-if(NOT DEFINED GIT_EXECUTABLE OR NOT DEFINED SOURCE_DIR OR NOT DEFINED OUTPUT_FILE)
+if(NOT DEFINED GIT_EXECUTABLE OR NOT DEFINED SOURCE_DIR OR NOT DEFINED OUTPUT_FILE OR NOT DEFINED NAME)
     message(FATAL_ERROR "Missing Git hash script arguments")
 endif()
 
@@ -19,7 +19,7 @@ else()
     set(contents
 "#pragma once
 
-#define CLINGO_GIT_HASH ${git_hash}
+#define ${NAME} \"${git_hash}\"
 ")
 endif()
 

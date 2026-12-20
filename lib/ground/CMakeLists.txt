@@ -15,8 +15,8 @@ set(header-group-clingo-ground
     "include/clingo/ground/profile.hh"
     "include/clingo/ground/program.hh"
     "include/clingo/ground/script.hh"
-    "include/clingo/ground/statement.hh"
     "include/clingo/ground/sort.hh"
+    "include/clingo/ground/statement.hh"
     "include/clingo/ground/term.hh"
     "include/clingo/ground/theory_atom.hh"
     "include/clingo/ground/theory_term.hh")
@@ -38,8 +38,8 @@ set(source-group
     "src/literal.cc"
     "src/matcher.cc"
     "src/profile.cc"
-    "src/statement.cc"
     "src/sort.cc"
+    "src/statement.cc"
     "src/term.cc"
     "src/theory_atom.cc"
     "src/theory_term.cc")
@@ -57,9 +57,9 @@ set(test
 # ]]]
 
 add_library(clingo-ground OBJECT)
-clingo_check_headers(TARGET clingo-ground HEADERS ${header})
+potassco_check_headers(TARGET clingo-ground HEADERS ${header})
 target_sources(clingo-ground PRIVATE ${header} ${source})
-clingo_target_properties(TARGETS clingo-ground FOLDER lib TYPE extra)
+potassco_target_properties(TARGETS clingo-ground FOLDER lib TYPE extra)
 target_include_directories(clingo-ground
     PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 target_link_libraries(clingo-ground PUBLIC clingo-core)
@@ -71,7 +71,7 @@ endif()
 if(CLINGO_BUILD_TESTS)
     add_executable(test_clingo-ground)
     target_sources(test_clingo-ground PRIVATE ${test})
-    clingo_target_properties(TARGETS test_clingo-ground FOLDER test SUBDIR tests)
+    potassco_target_properties(TARGETS test_clingo-ground FOLDER test SUBDIR tests)
     target_include_directories(test_clingo-ground PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
     target_link_libraries(test_clingo-ground PRIVATE clingo-ground clingo-core Catch2::Catch2WithMain)
     catch_discover_tests(test_clingo-ground DL_PATH "$<TARGET_FILE_DIR:clingo>")

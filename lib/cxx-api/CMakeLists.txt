@@ -60,9 +60,9 @@ set(test
 list(FILTER test EXCLUDE REGEX "/(app|app_error)\\.cc$")
 
 add_library(clingo-cxx-api INTERFACE)
-clingo_check_headers(TARGET clingo-cxx-api HEADERS ${header})
+potassco_check_headers(TARGET clingo-cxx-api HEADERS ${header})
 target_sources(clingo-cxx-api PRIVATE ${header})
-clingo_target_properties(TARGETS clingo-cxx-api FOLDER lib TYPE default)
+potassco_target_properties(TARGETS clingo-cxx-api FOLDER lib TYPE default)
 target_include_directories(clingo-cxx-api INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
@@ -76,7 +76,7 @@ endif()
 if(CLINGO_BUILD_TESTS)
     add_executable(test_clingo-cxx-api)
     target_sources(test_clingo-cxx-api PRIVATE ${test})
-    clingo_target_properties(TARGETS test_clingo-cxx-api FOLDER test SUBDIR tests)
+    potassco_target_properties(TARGETS test_clingo-cxx-api FOLDER test SUBDIR tests)
     target_include_directories(test_clingo-cxx-api PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
     target_link_libraries(test_clingo-cxx-api PRIVATE clingo-cxx-api Catch2::Catch2WithMain)
     if(EMSCRIPTEN)
@@ -89,14 +89,14 @@ if(CLINGO_BUILD_TESTS)
 
     add_executable(test_clingo-cxx-app)
     target_sources(test_clingo-cxx-app PRIVATE "tests/app.cc")
-    clingo_target_properties(TARGETS test_clingo-cxx-app FOLDER test SUBDIR tests)
+    potassco_target_properties(TARGETS test_clingo-cxx-app FOLDER test SUBDIR tests)
     target_include_directories(test_clingo-cxx-app PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
     target_link_libraries(test_clingo-cxx-app PRIVATE clingo-cxx-api Catch2::Catch2WithMain)
     catch_discover_tests(test_clingo-cxx-app DL_PATH "$<TARGET_FILE_DIR:clingo>")
 
     add_executable(test_clingo-cxx-app-error)
     target_sources(test_clingo-cxx-app-error PRIVATE "tests/app_error.cc")
-    clingo_target_properties(TARGETS test_clingo-cxx-app-error FOLDER test SUBDIR tests)
+    potassco_target_properties(TARGETS test_clingo-cxx-app-error FOLDER test SUBDIR tests)
     target_include_directories(test_clingo-cxx-app-error PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
     target_link_libraries(test_clingo-cxx-app-error PRIVATE clingo-cxx-api)
 

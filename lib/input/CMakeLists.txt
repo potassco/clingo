@@ -118,9 +118,9 @@ set(test
 # ]]]
 
 add_library(clingo-input OBJECT)
-clingo_check_headers(TARGET clingo-input HEADERS ${header})
+potassco_check_headers(TARGET clingo-input HEADERS ${header})
 target_sources(clingo-input PRIVATE ${header} ${source})
-clingo_target_properties(TARGETS clingo-input FOLDER lib TYPE extra)
+potassco_target_properties(TARGETS clingo-input FOLDER lib TYPE extra)
 target_include_directories(clingo-input
     PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     PRIVATE "$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/src>")
@@ -129,7 +129,7 @@ target_link_libraries(clingo-input PUBLIC clingo-core)
 if(CLINGO_BUILD_TESTS)
     add_executable(test_clingo-input)
     target_sources(test_clingo-input PRIVATE ${test})
-    clingo_target_properties(TARGETS test_clingo-input FOLDER test SUBDIR tests)
+    potassco_target_properties(TARGETS test_clingo-input FOLDER test SUBDIR tests)
     target_include_directories(test_clingo-input PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
     target_link_libraries(test_clingo-input PRIVATE clingo-input clingo-core Catch2::Catch2WithMain)
     catch_discover_tests(test_clingo-input DL_PATH "$<TARGET_FILE_DIR:clingo>")
