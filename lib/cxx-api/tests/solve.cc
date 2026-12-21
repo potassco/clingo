@@ -9,6 +9,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -549,6 +550,33 @@ TEST_CASE("solve error", "[cxx][solve][error]") {
     auto models = std::vector<std::vector<std::string>>{};
     REQUIRE(ctl.solve({}, MCB{models}).satisfiable());
     REQUIRE(models.size() == 2);
+}
+
+TEST_CASE("solve stats error", "[cxx][solve][error]") {
+    class Throw : public SolveEventHandler {
+      public:
+        explicit Throw(std::optional<SolveResult> &finished) : finished_{&finished} {}
+
+      private:
+        void do_stats([[maybe_unused]] Stats step, [[maybe_unused]] Stats accu) override {
+            throw std::runtime_error{"stats"};
+        }
+        void do_finish(SolveResult result) noexcept override { *finished_ = result; }
+
+        std::optional<SolveResult> *finished_;
+    };
+    auto lib = Library{};
+    auto ctl = Control{lib, {"0"}};
+    ctl.parse_string("{ a }.");
+    ctl.ground({{"base", {}}});
+    auto flags = GENERATE(SolveFlags::empty, SolveFlags::async);
+    // the finish event is delivered although the statistics callback failed,
+    // whose error is reported by get
+    auto finished = std::optional<SolveResult>{};
+    auto hnd = ctl.start_solve({}, flags, Throw{finished});
+    REQUIRE_THROWS(hnd.get());
+    REQUIRE(finished.has_value());
+    REQUIRE(finished->satisfiable());
 }
 
 TEST_CASE("solve unsat", "[cxx][solve][unsat]") {

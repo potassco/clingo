@@ -662,24 +662,31 @@ class SolveEventHandlerAdapter : public Clasp::EventHandler {
     }
     //! Intercept finish events and pass them on as on_stats and on_finish events.
     //!
-    //! Once the finish event has been delivered, the search is no longer
-    //! active.
+    //! The finish event is delivered even if reporting the statistics fails.
+    //! Once it has been delivered, the search is no longer active.
     //!
     //! @note Log events only go to the event handler of the shared context.
     void onEvent(Clasp::Event const &event) override {
         using namespace Clasp;
         if (auto const *res = event_cast<ClaspFacade::StepReady>(event); res != nullptr) {
+            // NOTE: exceptions must not escape finish events because this can
+            // interfere with solver cleanup; the first one is rethrown by
+            // onFinalize
             if (eh_) {
                 try {
                     auto guard = std::scoped_lock{*lock_};
-                    if (auto *stats = mdl_->clasp().getStats(); stats != nullptr) {
-                        eh_->on_stats(*stats);
+                    try {
+                        if (auto *stats = mdl_->clasp().getStats(); stats != nullptr) {
+                            eh_->on_stats(*stats);
+                        }
+                    } catch (...) {
+                        ptr_ = std::current_exception();
                     }
                     eh_->on_finish(convert(res->summary->result));
                 } catch (...) {
-                    // NOTE: ensure that exceptions don't escape finish events as this can interfere with solver
-                    // cleanup
-                    ptr_ = std::current_exception();
+                    if (!ptr_) {
+                        ptr_ = std::current_exception();
+                    }
                 }
             }
             // NOTE: only cleared after the lock has been released because a
