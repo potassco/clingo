@@ -237,6 +237,42 @@ class TestControl:
         )
         assert res.returncode == 0, res.stderr
 
+    @needs_processes
+    @needs_threads
+    def test_exit_while_solving(self):
+        """
+        Test exiting while solver threads call into Python.
+        """
+        # the main thread exits while a daemon thread solves and solver threads
+        # call the propagator and the logger
+        code = dedent("""\
+            import threading, time
+            from clingo.control import Control
+            from clingo.core import Library, Logger, MessageCode
+            from clingo.propagate import Propagator
+            logger = Logger(lambda msg: None, limit=0)
+            class Prop(Propagator):
+                def check(self, *args):
+                    logger.log(MessageCode.Warn, "x")
+            def work():
+                ctl = Control(Library(), ["-t4", "0"], logger=logger)
+                ctl.register_propagator(Prop())
+                ctl.parse_string("{a(1..24)}.")
+                ctl.ground()
+                ctl.solve()
+            threading.Thread(target=work, daemon=True).start()
+            time.sleep(0.1)
+            """)
+        for _ in range(3):
+            res = subprocess.run(
+                [sys.executable, "-c", code],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=60,
+            )
+            assert res.returncode == 0, res.stderr
+
     @needs_threads
     def test_start_ground_finish_error(self, monkeypatch):
         """

@@ -75,7 +75,27 @@ void remove_submodules() {
 //! The module uses multi-phase initialization so that it is already in
 //! sys.modules when this function runs. Otherwise, importing a submodule while
 //! linking would import the clingo module again.
+//! Close the gate for threads taking the GIL (see PythonGate).
+auto close_gate([[maybe_unused]] PyObject *self, [[maybe_unused]] PyObject *args) -> PyObject * {
+    PythonGate::close();
+    Py_RETURN_NONE;
+}
+
+PyMethodDef close_gate_def = {"_close_gate", close_gate, METH_NOARGS, nullptr};
+
+//! Register an atexit handler closing the gate for threads taking the GIL.
+auto register_close_gate() -> bool {
+    PythonGate::open();
+    auto atexit = steal(PyImport_ImportModule("atexit"));
+    auto fun = steal(atexit.get() != nullptr ? PyCFunction_New(&close_gate_def, nullptr) : nullptr);
+    auto res = steal(fun.get() != nullptr ? PyObject_CallMethod(atexit.get(), "register", "O", fun.get()) : nullptr);
+    return res.get() != nullptr;
+}
+
 auto clingo_exec(PyObject *clingo) -> int {
+    if (!register_close_gate()) {
+        return -1;
+    }
     std::array<PyGuard, submodules.size()> mods;
     for (size_t i = 0; i < submodules.size(); ++i) {
         mods.at(i) = steal(submodules.at(i).create(clingo));

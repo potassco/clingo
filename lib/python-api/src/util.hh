@@ -6,8 +6,11 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cassert>
+#include <chrono>
 #include <concepts>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -16,9 +19,11 @@
 #include <initializer_list>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <new>
 #include <span>
 #include <string_view>
+#include <thread>
 #include <type_traits>
 #include <utility>
 
@@ -99,18 +104,123 @@ template <class T, auto Destroy> class Guard {
 
 using PyGuard = Guard<PyObject *, Py_DECREF>;
 
+//! Gate for threads taking the GIL while the interpreter might shut down.
+//!
+//! Python 3.12 terminates threads taking the GIL during finalization using
+//! pthread_exit. This unwinds through C++ frames, which crashes or leaves locks
+//! of the solver held. Therefore, an atexit handler closes the gate before the
+//! interpreter finalizes. Closing waits until the threads that entered the gate
+//! left it; afterward, threads that would take the GIL hang instead, like they
+//! do in Python 3.14. The thread closing the gate can still take the GIL.
+class PythonGate {
+  public:
+    //! Enter the gate before taking the GIL; returns false if it is closed.
+    static auto enter() -> bool {
+        if (depth_ > 0 || owner_.load() == std::this_thread::get_id()) {
+            ++depth_;
+            return true;
+        }
+        active_.fetch_add(1);
+        if (closed_.load()) {
+            release_();
+            return false;
+        }
+        depth_ = 1;
+        return true;
+    }
+
+    //! Leave the gate after releasing the GIL.
+    static void leave() {
+        if (--depth_ == 0 && owner_.load() != std::this_thread::get_id()) {
+            release_();
+        }
+    }
+
+    //! Close the gate and wait for the threads in it (called with the GIL held).
+    static void close() {
+        // NOTE: a thread already in the gate does not wait for itself
+        auto own = depth_ > 0 ? size_t{1} : size_t{0};
+        owner_.store(std::this_thread::get_id());
+        closed_.store(true);
+        Py_BEGIN_ALLOW_THREADS {
+            auto lock = std::unique_lock{mutex_};
+            cv_.wait(lock, [own] { return active_.load() == own; });
+        }
+        Py_END_ALLOW_THREADS;
+        if (own > 0) {
+            active_.fetch_sub(1);
+        }
+    }
+
+    //! Open the gate again (when the module is initialized).
+    static void open() {
+        owner_.store(std::thread::id{});
+        closed_.store(false);
+    }
+
+    //! Block the calling thread forever.
+    [[noreturn]] static void hang() {
+        while (true) {
+            std::this_thread::sleep_for(std::chrono::hours{1});
+        }
+    }
+
+  private:
+    static void release_() {
+        active_.fetch_sub(1);
+        if (closed_.load()) {
+            auto lock = std::scoped_lock{mutex_};
+            cv_.notify_all();
+        }
+    }
+
+    static inline std::atomic<bool> closed_{false};
+    static inline std::atomic<size_t> active_{0};
+    static inline std::atomic<std::thread::id> owner_{};
+    static inline std::mutex mutex_;
+    static inline std::condition_variable cv_;
+    static inline thread_local size_t depth_{0};
+};
+
+//! Take the GIL in a thread that might not hold it.
+//!
+//! Hangs if the interpreter is shutting down (see PythonGate).
 class GILGuard {
   public:
-    GILGuard() : state_{PyGILState_Ensure()} {}
-    ~GILGuard() { PyGILState_Release(state_); }
+    GILGuard() {
+        if (!PythonGate::enter()) {
+            PythonGate::hang();
+        }
+        state_ = PyGILState_Ensure();
+    }
+    //! Try to take the GIL; fails if the interpreter is shutting down.
+    explicit GILGuard([[maybe_unused]] std::try_to_lock_t tag) : owns_{PythonGate::enter()} {
+        if (owns_) {
+            state_ = PyGILState_Ensure();
+        }
+    }
+    ~GILGuard() {
+        if (owns_) {
+            PyGILState_Release(state_);
+            PythonGate::leave();
+        }
+    }
 
     GILGuard(GILGuard const &) = delete;
     auto operator=(GILGuard const &) -> GILGuard & = delete;
 
+    //! Whether the GIL was taken.
+    [[nodiscard]] auto owns() const -> bool { return owns_; }
+
   private:
-    PyGILState_STATE state_;
+    PyGILState_STATE state_{};
+    bool owns_{true};
 };
 
+//! Release the GIL while the guard is alive.
+//!
+//! Hangs instead of taking the GIL again if the interpreter is shutting down
+//! (see PythonGate).
 class GILReleaseGuard {
   public:
     GILReleaseGuard() : state_(PyEval_SaveThread()) {}
@@ -118,7 +228,13 @@ class GILReleaseGuard {
     auto operator=(GILReleaseGuard const &) -> GILReleaseGuard & = delete;
     GILReleaseGuard(GILReleaseGuard &&) = delete;
     auto operator=(GILReleaseGuard &&) -> GILReleaseGuard & = delete;
-    ~GILReleaseGuard() { PyEval_RestoreThread(state_); }
+    ~GILReleaseGuard() {
+        if (!PythonGate::enter()) {
+            PythonGate::hang();
+        }
+        PyEval_RestoreThread(state_);
+        PythonGate::leave();
+    }
 
   private:
     PyThreadState *state_;

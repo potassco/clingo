@@ -426,9 +426,10 @@ void logger_output(clingo_message_t const *message, void *data) {
         print_stderr(message);
         return;
     }
-    auto gil = GILGuard{};
+    // NOTE: messages are printed to stderr while the interpreter shuts down
+    auto gil = GILGuard{std::try_to_lock};
     auto *out = static_cast<LoggerOutput *>(data);
-    if (out->output == nullptr) {
+    if (!gil.owns() || out->output == nullptr) {
         print_stderr(message);
         return;
     }
