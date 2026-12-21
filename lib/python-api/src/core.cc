@@ -181,7 +181,13 @@ namespace {
 // and messages are printed to stderr.
 
 struct CoreModuleState {
-    PyObject *message_type_enum{nullptr};
+    PyObject *message_code_enum{nullptr};
+    //! The clingo.core.Note named tuple.
+    PyObject *note_type{nullptr};
+    //! The clingo.core.Message named tuple.
+    PyObject *message_type{nullptr};
+    //! The types used by output functions of loggers (see LoggerTypes).
+    PyObject *logger_types{nullptr};
     PyObject *logger_type{nullptr};
     PyObject *library_type{nullptr};
     PyObject *position_type{nullptr};
@@ -198,7 +204,8 @@ struct CoreModuleState {
 };
 
 constexpr auto state_members = std::array{
-    &CoreModuleState::message_type_enum, &CoreModuleState::logger_type,     &CoreModuleState::library_type,
+    &CoreModuleState::message_code_enum, &CoreModuleState::note_type,       &CoreModuleState::message_type,
+    &CoreModuleState::logger_types,      &CoreModuleState::logger_type,     &CoreModuleState::library_type,
     &CoreModuleState::position_type,     &CoreModuleState::location_type,   &CoreModuleState::keys_view_type,
     &CoreModuleState::values_view_type,  &CoreModuleState::items_view_type, &CoreModuleState::set_abc,
     &CoreModuleState::mapping_abc,
@@ -326,15 +333,22 @@ template <class T> auto to_str(T obj, bool (*to_string)(T, clingo_string_builder
 
 // logger
 
+//! Indices of the types in the tuple of types used by logger output functions.
+enum class LoggerTypes : uint8_t { code, location, note, message, size };
+
+//! Get one of the types used by logger output functions.
+auto logger_type(PyObject *types, LoggerTypes idx) -> PyObject * {
+    return PyTuple_GetItem(types, static_cast<Py_ssize_t>(idx));
+}
+
 //! The output data of a clingo logger created from Python.
 //!
 //! The data is owned by the clingo logger and borrows the output function and
-//! the message type enum from the logger object, which detaches them before it
+//! the tuple of types from the logger object, which detaches them before it
 //! releases them.
 struct LoggerOutput {
     PyObject *output{nullptr};
-    PyObject *message_type{nullptr};
-    PyObject *location_type{nullptr};
+    PyObject *types{nullptr};
 };
 
 struct PyLoggerObject {
@@ -342,10 +356,8 @@ struct PyLoggerObject {
     clingo_logger_t *logger;
     //! The output function (nullptr to print to stderr).
     PyObject *output;
-    //! The message type enum passed to the output function.
-    PyObject *message_type;
-    //! The location type passed to the output function.
-    PyObject *location_type;
+    //! The types used to construct messages passed to the output function.
+    PyObject *types;
     //! The output data of the clingo logger (nullptr if not created by this object).
     LoggerOutput *data;
 };
@@ -354,83 +366,83 @@ auto logger_cast(PyObject *obj) -> PyLoggerObject * {
     return reinterpret_cast<PyLoggerObject *>(obj);
 }
 
-void print_stderr(clingo_message_t code, char const *message, size_t size, clingo_location_t const *location,
-                  clingo_note_t const *notes, size_t notes_size) {
+void print_stderr(clingo_message_t const *message) {
     // NOTE: a default logger prints the message like clingo does
     clingo_logger_t *logger = nullptr;
     if (clingo_logger_new(nullptr, nullptr, nullptr, 0, &logger)) {
-        clingo_logger_print(logger, code, message, size, location, notes, notes_size);
+        clingo_logger_print(logger, message);
         clingo_logger_release(logger);
         return;
     }
     clingo_clear_error();
-    fprintf(stderr, "%.*s\n", static_cast<int>(size), message); // NOLINT(cppcoreguidelines-pro-type-vararg)
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+    fprintf(stderr, "%.*s\n", static_cast<int>(message->size), message->text);
     fflush(stderr);
 }
 
-//! Convert the notes of a message into a list of pairs of texts and locations.
-auto py_notes_new(PyObject *location_type, clingo_note_t const *notes, size_t notes_size) -> PyObject * {
-    auto res = steal(PyList_New(static_cast<Py_ssize_t>(notes_size)));
-    if (res.get() == nullptr) {
+//! Convert an optional C location into a Python location or None.
+auto py_location_or_none(PyObject *types, clingo_location_t const *loc) -> PyObject * {
+    // NOTE: the library of the location is unknown here, so it is not checked
+    return loc != nullptr ? py_location_new(logger_type(types, LoggerTypes::location), 0, loc) : Py_NewRef(Py_None);
+}
+
+//! Convert a text into a Python string replacing invalid UTF-8.
+auto py_text(char const *text, size_t size) -> PyObject * {
+    return PyUnicode_DecodeUTF8(text, static_cast<Py_ssize_t>(size), "replace");
+}
+
+//! Convert a C message into a clingo.core.Message.
+auto py_message_new(PyObject *types, clingo_message_t const *message) -> PyObject * {
+    auto notes = std::span{message->notes, message->notes_size};
+    auto py_notes = steal(PyTuple_New(static_cast<Py_ssize_t>(notes.size())));
+    if (py_notes.get() == nullptr) {
         return nullptr;
     }
     auto idx = Py_ssize_t{0};
-    for (auto const &note : std::span{notes, notes_size}) {
-        auto py_msg = steal(PyUnicode_DecodeUTF8(note.message, static_cast<Py_ssize_t>(note.size), "replace"));
-        if (py_msg.get() == nullptr) {
-            return nullptr;
-        }
-        // NOTE: the library of the location is unknown here, so it is not checked
-        auto py_loc =
-            steal(note.location != nullptr ? py_location_new(location_type, 0, note.location) : Py_NewRef(Py_None));
-        if (py_loc.get() == nullptr) {
-            return nullptr;
-        }
-        auto *pair = PyTuple_Pack(2, py_msg.get(), py_loc.get());
-        if (pair == nullptr) {
-            return nullptr;
-        }
-        if (PyList_SetItem(res.get(), idx++, pair) < 0) {
+    for (auto const &note : notes) {
+        auto py_note_text = steal(py_text(note.text, note.size));
+        auto py_note_loc = steal(py_note_text.get() != nullptr ? py_location_or_none(types, note.location) : nullptr);
+        auto *py_note = py_note_loc.get() != nullptr
+                            ? PyObject_CallFunctionObjArgs(logger_type(types, LoggerTypes::note), py_note_text.get(),
+                                                           py_note_loc.get(), nullptr)
+                            : nullptr;
+        if (py_note == nullptr || PyTuple_SetItem(py_notes.get(), idx++, py_note) < 0) {
             return nullptr;
         }
     }
-    return res.release();
+    auto py_code = steal(PyObject_CallFunction(logger_type(types, LoggerTypes::code), "i", message->code));
+    auto py_msg_text = steal(py_code.get() != nullptr ? py_text(message->text, message->size) : nullptr);
+    auto py_loc = steal(py_msg_text.get() != nullptr ? py_location_or_none(types, message->location) : nullptr);
+    if (py_loc.get() == nullptr) {
+        return nullptr;
+    }
+    return PyObject_CallFunctionObjArgs(logger_type(types, LoggerTypes::message), py_code.get(), py_msg_text.get(),
+                                        py_loc.get(), py_notes.get(), nullptr);
 }
 
-void logger_output(clingo_message_t code, char const *message, size_t size, clingo_location_t const *location,
-                   clingo_note_t const *notes, size_t notes_size, void *data) {
+void logger_output(clingo_message_t const *message, void *data) {
     // NOTE: Python objects cannot be used anymore once the interpreter is gone
     if (Py_IsInitialized() == 0) {
-        print_stderr(code, message, size, location, notes, notes_size);
+        print_stderr(message);
         return;
     }
     auto gil = GILGuard{};
     auto *out = static_cast<LoggerOutput *>(data);
     if (out->output == nullptr) {
-        print_stderr(code, message, size, location, notes, notes_size);
+        print_stderr(message);
         return;
     }
     // NOTE: the output function might release the logger object
     auto output = PyGuard{Py_NewRef(out->output)};
-    auto message_type = PyGuard{Py_NewRef(out->message_type)};
-    auto location_type = PyGuard{Py_NewRef(out->location_type)};
+    auto types = PyGuard{Py_NewRef(out->types)};
     // NOTE: messages might be reported while an exception is pending
     PyObject *type = nullptr;
     PyObject *value = nullptr;
     PyObject *trace = nullptr;
     PyErr_Fetch(&type, &value, &trace);
-    auto py_code = steal(PyObject_CallFunction(message_type.get(), "i", code));
-    auto py_msg = steal(
-        py_code.get() != nullptr ? PyUnicode_DecodeUTF8(message, static_cast<Py_ssize_t>(size), "replace") : nullptr);
-    // NOTE: the library of the location is unknown here, so it is not checked
-    auto py_loc = PyGuard{nullptr};
-    if (py_msg.get() != nullptr) {
-        py_loc.get() = location != nullptr ? py_location_new(location_type.get(), 0, location) : Py_NewRef(Py_None);
-    }
-    auto py_notes = steal(py_loc.get() != nullptr ? py_notes_new(location_type.get(), notes, notes_size) : nullptr);
-    auto res = steal(py_notes.get() != nullptr ? PyObject_CallFunctionObjArgs(output.get(), py_code.get(), py_msg.get(),
-                                                                              py_loc.get(), py_notes.get(), nullptr)
-                                               : nullptr);
+    auto py_msg = steal(py_message_new(types.get(), message));
+    auto res =
+        steal(py_msg.get() != nullptr ? PyObject_CallFunctionObjArgs(output.get(), py_msg.get(), nullptr) : nullptr);
     if (res.get() == nullptr) {
         PyErr_WriteUnraisable(output.get());
     }
@@ -457,26 +469,25 @@ void logger_detach(PyObject *self) noexcept {
     auto *l = logger_cast(self);
     if (l->data != nullptr) {
         l->data->output = nullptr;
-        l->data->message_type = nullptr;
-        l->data->location_type = nullptr;
+        l->data->types = nullptr;
         l->data = nullptr;
     }
 }
 
-auto parse_message_type(PyObject *self, PyObject *obj, clingo_message_t *code) -> bool {
+auto parse_message_code(PyObject *self, PyObject *obj, clingo_message_code_t *code) -> bool {
     auto *state = state_of(self);
     if (state == nullptr) {
         return false;
     }
-    auto res = PyObject_IsInstance(obj, state->message_type_enum);
+    auto res = PyObject_IsInstance(obj, state->message_code_enum);
     if (res < 0) {
         return false;
     }
     if (res == 0) {
-        PyErr_SetString(PyExc_TypeError, "message_type must be a clingo.core.MessageType");
+        PyErr_SetString(PyExc_TypeError, "code must be a clingo.core.MessageCode");
         return false;
     }
-    return parse_num(obj, code, "message_type");
+    return parse_num(obj, code, "code");
 }
 
 //! Get an optional location from a Python object.
@@ -495,6 +506,10 @@ auto parse_location(PyObject *self, PyObject *loc, clingo_location_t const **loc
 
 //! Get a string view from a Python string.
 auto parse_text(PyObject *obj, char const **text, size_t *size) -> bool {
+    if (PyUnicode_Check(obj) == 0) {
+        PyErr_SetString(PyExc_TypeError, "text must be a str");
+        return false;
+    }
     Py_ssize_t len = 0;
     *text = PyUnicode_AsUTF8AndSize(obj, &len);
     *size = static_cast<size_t>(len);
@@ -506,9 +521,7 @@ auto parse_text(PyObject *obj, char const **text, size_t *size) -> bool {
 //! The texts and locations are borrowed from the Python objects kept alive by
 //! this object.
 struct PyMessage {
-    clingo_message_t code{0};
-    std::string_view message;
-    clingo_location_t const *location{nullptr};
+    clingo_message_t message{};
     std::vector<clingo_note_t> notes;
     std::vector<PyGuard> keep;
 };
@@ -530,7 +543,7 @@ auto parse_notes(PyObject *self, PyObject *obj, PyMessage *msg) -> bool {
         if (size != 2) {
             if (size >= 0 || PyErr_ExceptionMatches(PyExc_TypeError) != 0) {
                 PyErr_Clear();
-                PyErr_SetString(PyExc_TypeError, "note must be a pair (message, location)");
+                PyErr_SetString(PyExc_TypeError, "note must be a pair (text, location)");
             }
             return false;
         }
@@ -538,7 +551,7 @@ auto parse_notes(PyObject *self, PyObject *obj, PyMessage *msg) -> bool {
         auto text = steal(PySequence_GetItem(item.get(), 0));
         auto loc = steal(text.get() != nullptr ? PySequence_GetItem(item.get(), 1) : nullptr);
         auto note = clingo_note_t{};
-        if (loc.get() == nullptr || !parse_text(text.get(), &note.message, &note.size) ||
+        if (loc.get() == nullptr || !parse_text(text.get(), &note.text, &note.size) ||
             !parse_location(self, loc.get(), &note.location)) {
             return false;
         }
@@ -550,19 +563,19 @@ auto parse_notes(PyObject *self, PyObject *obj, PyMessage *msg) -> bool {
 
 auto parse_message(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames, char const *fname,
                    PyMessage *msg) -> bool {
-    PyObject *type = unset_arg();
+    PyObject *code = unset_arg();
     PyObject *text = unset_arg();
     PyObject *loc = nullptr;
     PyObject *notes = nullptr;
-    char const *str = nullptr;
-    size_t size = 0;
-    if (!parse_args(fname, {"message_type", "message"}, {"location", "notes"}, args, nargs, kwnames,
-                    {&type, &text, &loc, &notes}) ||
-        !parse_message_type(self, type, &msg->code) || !parse_location(self, loc, &msg->location) ||
-        !parse_text(text, &str, &size) || !parse_notes(self, notes, msg)) {
+    auto &m = msg->message;
+    if (!parse_args(fname, {"code", "text"}, {"location", "notes"}, args, nargs, kwnames,
+                    {&code, &text, &loc, &notes}) ||
+        !parse_message_code(self, code, &m.code) || !parse_location(self, loc, &m.location) ||
+        !parse_text(text, &m.text, &m.size) || !parse_notes(self, notes, msg)) {
         return false;
     }
-    msg->message = {str, size};
+    m.notes = msg->notes.data();
+    m.notes_size = msg->notes.size();
     return true;
 }
 
@@ -601,12 +614,10 @@ auto py_logger_tp_new(PyTypeObject *type, PyObject *args, PyObject *kwargs) -> P
     }
     auto *l = logger_cast(obj);
     l->output = Py_NewRef(output);
-    l->message_type = Py_NewRef(state->message_type_enum);
-    l->location_type = Py_NewRef(state->location_type);
+    l->types = Py_NewRef(state->logger_types);
     l->data = data;
     data->output = l->output;
-    data->message_type = l->message_type;
-    data->location_type = l->location_type;
+    data->types = l->types;
     return obj;
 }
 
@@ -614,8 +625,7 @@ auto py_logger_traverse(PyObject *self, visitproc visit, void *arg) -> int {
     auto *l = logger_cast(self);
     Py_VISIT(Py_TYPE(self));
     Py_VISIT(l->output);
-    Py_VISIT(l->message_type);
-    Py_VISIT(l->location_type);
+    Py_VISIT(l->types);
     return 0;
 }
 
@@ -623,8 +633,7 @@ auto py_logger_clear(PyObject *self) -> int {
     auto *l = logger_cast(self);
     logger_detach(self);
     Py_CLEAR(l->output);
-    Py_CLEAR(l->message_type);
-    Py_CLEAR(l->location_type);
+    Py_CLEAR(l->types);
     return 0;
 }
 
@@ -637,9 +646,9 @@ void py_logger_dealloc(PyObject *self) {
     Py_DECREF(type);
 }
 
-auto py_logger_check(PyObject *self, PyObject *message_type) -> PyObject * {
-    auto code = clingo_message_t{0};
-    if (!parse_message_type(self, message_type, &code)) {
+auto py_logger_check(PyObject *self, PyObject *code_obj) -> PyObject * {
+    auto code = clingo_message_code_t{0};
+    if (!parse_message_code(self, code_obj, &code)) {
         return nullptr;
     }
     return PyBool_FromLong(clingo_logger_check(logger_cast(self)->logger, code) ? 1 : 0);
@@ -650,8 +659,7 @@ auto py_logger_print(PyObject *self, PyObject *const *args, Py_ssize_t nargs, Py
     if (!parse_message(self, args, nargs, kwnames, "print", &msg)) {
         return nullptr;
     }
-    clingo_logger_print(logger_cast(self)->logger, msg.code, msg.message.data(), msg.message.size(), msg.location,
-                        msg.notes.data(), msg.notes.size());
+    clingo_logger_print(logger_cast(self)->logger, &msg.message);
     Py_RETURN_NONE;
 }
 
@@ -660,19 +668,18 @@ auto py_logger_log(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyOb
     if (!parse_message(self, args, nargs, kwnames, "log", &msg)) {
         return nullptr;
     }
-    clingo_logger_log(logger_cast(self)->logger, msg.code, msg.message.data(), msg.message.size(), msg.location,
-                      msg.notes.data(), msg.notes.size());
+    clingo_logger_log(logger_cast(self)->logger, &msg.message);
     Py_RETURN_NONE;
 }
 
 auto py_logger_enable(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames) -> PyObject * {
-    PyObject *type = unset_arg();
+    PyObject *code_obj = unset_arg();
     PyObject *enable_obj = nullptr;
-    if (!parse_args("enable", {"message_type"}, {"enable"}, args, nargs, kwnames, {&type, &enable_obj})) {
+    if (!parse_args("enable", {"code"}, {"enable"}, args, nargs, kwnames, {&code_obj, &enable_obj})) {
         return nullptr;
     }
-    auto code = clingo_message_t{0};
-    if (!parse_message_type(self, type, &code)) {
+    auto code = clingo_message_code_t{0};
+    if (!parse_message_code(self, code_obj, &code)) {
         return nullptr;
     }
     auto enable = enable_obj != nullptr ? PyObject_IsTrue(enable_obj) : 1;
@@ -683,9 +690,9 @@ auto py_logger_enable(PyObject *self, PyObject *const *args, Py_ssize_t nargs, P
     Py_RETURN_NONE;
 }
 
-auto py_logger_enabled(PyObject *self, PyObject *message_type) -> PyObject * {
-    auto code = clingo_message_t{0};
-    if (!parse_message_type(self, message_type, &code)) {
+auto py_logger_enabled(PyObject *self, PyObject *code_obj) -> PyObject * {
+    auto code = clingo_message_code_t{0};
+    if (!parse_message_code(self, code_obj, &code)) {
         return nullptr;
     }
     return PyBool_FromLong(clingo_logger_enabled(logger_cast(self)->logger, code) ? 1 : 0);
@@ -713,7 +720,7 @@ auto py_logger_get_level(PyObject *self, [[maybe_unused]] void *closure) -> PyOb
     if (state == nullptr) {
         return nullptr;
     }
-    return PyObject_CallFunction(state->message_type_enum, "i",
+    return PyObject_CallFunction(state->message_code_enum, "i",
                                  static_cast<int>(clingo_logger_get_level(logger_cast(self)->logger)));
 }
 
@@ -722,8 +729,8 @@ auto py_logger_set_level(PyObject *self, PyObject *value, [[maybe_unused]] void 
         PyErr_SetString(PyExc_AttributeError, "cannot delete level");
         return -1;
     }
-    auto code = clingo_message_t{0};
-    if (!parse_message_type(self, value, &code)) {
+    auto code = clingo_message_code_t{0};
+    if (!parse_message_code(self, value, &code)) {
         return -1;
     }
     clingo_logger_set_level(logger_cast(self)->logger, code);
@@ -1278,16 +1285,16 @@ auto core_methods = std::array{
     PyMethodDef{nullptr, nullptr, 0, nullptr},
 };
 
-constexpr auto message_type_members = std::array<IntEnumMember, 9>{
-    IntEnumMember{"Trace", static_cast<int>(clingo_message_trace)},
-    IntEnumMember{"Debug", static_cast<int>(clingo_message_debug)},
-    IntEnumMember{"Info", static_cast<int>(clingo_message_info)},
-    IntEnumMember{"OperationUndefined", static_cast<int>(clingo_message_operation_undefined)},
-    IntEnumMember{"AtomUndefined", static_cast<int>(clingo_message_atom_undefined)},
-    IntEnumMember{"FileIncluded", static_cast<int>(clingo_message_file_included)},
-    IntEnumMember{"GlobalVariable", static_cast<int>(clingo_message_global_variable)},
-    IntEnumMember{"Warn", static_cast<int>(clingo_message_warn)},
-    IntEnumMember{"Error", static_cast<int>(clingo_message_error)},
+constexpr auto message_code_members = std::array<IntEnumMember, 9>{
+    IntEnumMember{"Trace", static_cast<int>(clingo_message_code_trace)},
+    IntEnumMember{"Debug", static_cast<int>(clingo_message_code_debug)},
+    IntEnumMember{"Info", static_cast<int>(clingo_message_code_info)},
+    IntEnumMember{"OperationUndefined", static_cast<int>(clingo_message_code_operation_undefined)},
+    IntEnumMember{"AtomUndefined", static_cast<int>(clingo_message_code_atom_undefined)},
+    IntEnumMember{"FileIncluded", static_cast<int>(clingo_message_code_file_included)},
+    IntEnumMember{"GlobalVariable", static_cast<int>(clingo_message_code_global_variable)},
+    IntEnumMember{"Warn", static_cast<int>(clingo_message_code_warn)},
+    IntEnumMember{"Error", static_cast<int>(clingo_message_code_error)},
 };
 
 auto core_module_traverse(PyObject *module, visitproc visit, void *arg) -> int {
@@ -1432,6 +1439,27 @@ auto py_location_get(PyObject *type, uint64_t serial, PyObject *obj) -> clingo_l
     return location_cast(obj)->loc;
 }
 
+//! Create a named tuple type and add it to the given module.
+//!
+//! @param mod the module
+//! @param name the name of the type
+//! @param fields the space-separated field names
+//! @param defaults the defaults of the last fields (a new reference, may be nullptr on error)
+//! @param out the resulting type (a new reference)
+auto add_named_tuple(PyObject *mod, char const *name, char const *fields, PyObject *defaults, PyObject **out) -> bool {
+    auto py_defaults = steal(defaults);
+    auto collections = steal(py_defaults.get() != nullptr ? PyImport_ImportModule("collections") : nullptr);
+    auto namedtuple =
+        steal(collections.get() != nullptr ? PyObject_GetAttrString(collections.get(), "namedtuple") : nullptr);
+    auto mod_name = steal(namedtuple.get() != nullptr ? PyObject_GetAttrString(mod, "__name__") : nullptr);
+    auto args = steal(mod_name.get() != nullptr ? Py_BuildValue("(ss)", name, fields) : nullptr);
+    auto kwargs =
+        steal(args.get() != nullptr ? Py_BuildValue("{sOsO}", "defaults", py_defaults.get(), "module", mod_name.get())
+                                    : nullptr);
+    *out = kwargs.get() != nullptr ? PyObject_Call(namedtuple.get(), args.get(), kwargs.get()) : nullptr;
+    return *out != nullptr && PyModule_AddObjectRef(mod, name, *out) == 0;
+}
+
 auto create_core(PyObject *parent) -> PyObject * {
     auto core_mod = PyGuard{nullptr};
     if (!add_submodule(parent, &core_def, &core_mod.get())) {
@@ -1439,12 +1467,20 @@ auto create_core(PyObject *parent) -> PyObject * {
     }
     auto *state = get_state(core_mod.get());
     if (state == nullptr ||
-        !add_int_enum(core_mod.get(), "MessageType", message_type_members, &state->message_type_enum, {}) ||
+        !add_int_enum(core_mod.get(), "MessageCode", message_code_members, &state->message_code_enum, {}) ||
         !add_type(core_mod.get(), "Logger", &py_logger_spec, &state->logger_type) ||
         !add_type(core_mod.get(), "Library", &py_library_spec, &state->library_type) ||
         !add_type(core_mod.get(), "Position", &py_position_spec, &state->position_type) ||
         !add_type(core_mod.get(), "Location", &py_location_spec, &state->location_type) ||
-        !add_view_types(core_mod.get(), &state->keys_view_type, &state->values_view_type, &state->items_view_type)) {
+        !add_view_types(core_mod.get(), &state->keys_view_type, &state->values_view_type, &state->items_view_type) ||
+        !add_named_tuple(core_mod.get(), "Note", "text location", Py_BuildValue("(O)", Py_None), &state->note_type) ||
+        !add_named_tuple(core_mod.get(), "Message", "code text location notes", Py_BuildValue("(O())", Py_None),
+                         &state->message_type)) {
+        return nullptr;
+    }
+    state->logger_types = PyTuple_Pack(static_cast<Py_ssize_t>(LoggerTypes::size), state->message_code_enum,
+                                       state->location_type, state->note_type, state->message_type);
+    if (state->logger_types == nullptr) {
         return nullptr;
     }
     auto abc = steal(PyImport_ImportModule("collections.abc"));

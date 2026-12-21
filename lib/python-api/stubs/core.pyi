@@ -13,7 +13,7 @@ Examples
 
 from collections.abc import Callable, Generator, Sequence
 from enum import IntEnum
-from typing import Any, Protocol, TypeVar, type_check_only
+from typing import Any, NamedTuple, Protocol, TypeVar, type_check_only
 
 from typing_extensions import CapsuleType
 
@@ -21,7 +21,9 @@ __all__: list[str] = [
     "Library",
     "Location",
     "Logger",
-    "MessageType",
+    "Message",
+    "MessageCode",
+    "Note",
     "Position",
     "version",
 ]
@@ -34,7 +36,7 @@ def version() -> tuple[int, int, int]:
         A tuple (major, minor, revision) representing the Clingo version.
     """
 
-class MessageType(IntEnum):
+class MessageCode(IntEnum):
     """
     Message categories emitted by the logger.
     """
@@ -76,20 +78,61 @@ class MessageType(IntEnum):
     A warning message.
     """
 
+class Note(NamedTuple):
+    """
+    A note attached to a message pointing to related source code.
+
+    Wherever notes are accepted, plain pairs of texts and locations can be
+    used, too.
+    """
+
+    text: str
+    """
+    The text of the note.
+    """
+    location: Location | None = None
+    """
+    The location of the note.
+    """
+
+class Message(NamedTuple):
+    """
+    A message reported via a logger.
+
+    The texts include neither locations nor message codes. Fields might be
+    added in future versions, so access them by name. Since the fields match
+    the parameters of `Logger.print` and `Logger.log`, a message can be
+    forwarded using `logger.print(*message)`.
+    """
+
+    code: MessageCode
+    """
+    The message code.
+    """
+    text: str
+    """
+    The text of the message.
+    """
+    location: Location | None = None
+    """
+    The location of the message.
+    """
+    notes: tuple[Note, ...] = ()
+    """
+    The notes of the message.
+    """
+
 class Logger:
     """
     A logger deciding which messages are reported and passing them on.
 
-    A logger drops messages below its log level and with disabled types, and
+    A logger drops messages below its log level and with disabled codes, and
     reports at most `limit` info messages and warnings; trace and debug
     messages do not count. Errors are always reported and do not count either.
-    Reported messages are passed to the output function of the logger or, if
-    it has none, printed to stderr in the form `<location>: <type>: <message>`
-    followed by one line `<location>: note: <message>` per note. The output
-    function receives the message type, the text of the message without
-    location and type, the location of the message (`None` if it has none),
-    and its notes. Notes point to related source code and are given as a list
-    of pairs of texts and locations.
+    Reported messages are passed as `Message` objects to the output function
+    of the logger or, if it has none, printed to stderr in the form
+    `<location>: <type>: <text>` followed by one line `<location>: note:
+    <text>` per note.
 
     Loggers can be passed to control objects, rewrite contexts, programs,
     applications, and the parse functions. Passing a logger to several objects
@@ -104,36 +147,30 @@ class Logger:
     --------
 
     ```python
-    >>> from clingo.core import Library, Logger, MessageType
+    >>> from clingo.core import Library, Logger, MessageCode
     >>> from clingo.control import Control
     >>> messages = []
-    >>> logger = Logger(lambda t, m, l, n: messages.append((t, m, str(l))), limit=0)
+    >>> logger = Logger(lambda m: messages.append((m.code, m.text, str(m.location))), limit=0)
     >>> ctl = Control(Library(), logger=logger)
     >>> ctl.parse_string("a :- b.")
     >>> ctl.ground()
     <GroundResult.Ok: 0>
-    >>> ctl.logger.log(MessageType.Warn, "a warning")
+    >>> ctl.logger.log(MessageCode.Warn, "a warning")
     >>> for message in messages:
     ...     print(message)
     ...
-    (<MessageType.AtomUndefined: 4>, 'undefined predicate b/0', '<string>:1:6-7')
-    (<MessageType.Warn: 7>, 'a warning', 'None')
+    (<MessageCode.AtomUndefined: 4>, 'undefined predicate b/0', '<string>:1:6-7')
+    (<MessageCode.Warn: 7>, 'a warning', 'None')
     ```
     """
 
     def __init__(
         self,
-        output: (
-            Callable[
-                [MessageType, str, Location | None, list[tuple[str, Location | None]]],
-                None,
-            ]
-            | None
-        ) = None,
+        output: Callable[[Message], None] | None = None,
         limit: int = 25,
     ) -> None:
         """
-        Create a logger with log level info and no disabled message types.
+        Create a logger with log level info and no disabled message codes.
 
         Args:
             output: The function to output reported messages. If omitted,
@@ -142,15 +179,15 @@ class Logger:
                 (0 for no limit).
         """
 
-    def check(self, message_type: MessageType) -> bool:
+    def check(self, code: MessageCode) -> bool:
         """
-        Decide whether a message with the given type is reported.
+        Decide whether a message with the given code is reported.
 
         Info messages and warnings count against the limit, so if the function
         returns true, the message has to be passed to `print`.
 
         Args:
-            message_type: The type of the message.
+            code: The code of the message.
 
         Returns:
             Whether to report the message.
@@ -158,58 +195,58 @@ class Logger:
 
     def print(
         self,
-        message_type: MessageType,
-        message: str,
+        code: MessageCode,
+        text: str,
         location: Location | None = None,
-        notes: Sequence[tuple[str, Location | None]] = (),
+        notes: Sequence[Note | tuple[str, Location | None]] = (),
     ) -> None:
         """
         Output a message unconditionally.
 
         Args:
-            message_type: The type of the message.
-            message: The text of the message.
+            code: The code of the message.
+            text: The text of the message.
             location: The location of the message.
-            notes: The notes of the message as pairs of texts and locations.
+            notes: The notes of the message.
         """
 
     def log(
         self,
-        message_type: MessageType,
-        message: str,
+        code: MessageCode,
+        text: str,
         location: Location | None = None,
-        notes: Sequence[tuple[str, Location | None]] = (),
+        notes: Sequence[Note | tuple[str, Location | None]] = (),
     ) -> None:
         """
         Report a message if `check` accepts it.
 
         Args:
-            message_type: The type of the message.
-            message: The text of the message.
+            code: The code of the message.
+            text: The text of the message.
             location: The location of the message.
-            notes: The notes of the message as pairs of texts and locations.
+            notes: The notes of the message.
         """
 
-    def enable(self, message_type: MessageType, enable: bool = True) -> None:
+    def enable(self, code: MessageCode, enable: bool = True) -> None:
         """
-        Enable or disable messages with the given type.
+        Enable or disable messages with the given code.
 
         Errors cannot be disabled.
 
         Args:
-            message_type: The type of the messages.
+            code: The code of the messages.
             enable: Whether to enable the messages.
         """
 
-    def enabled(self, message_type: MessageType) -> bool:
+    def enabled(self, code: MessageCode) -> bool:
         """
-        Check whether messages with the given type might be reported.
+        Check whether messages with the given code might be reported.
 
         Unlike `check`, this only takes the log level and the disabled message
-        types into account.
+        codes into account.
 
         Args:
-            message_type: The type of the messages.
+            code: The code of the messages.
 
         Returns:
             Whether the messages are enabled.
@@ -227,16 +264,16 @@ class Logger:
     @limit.setter
     def limit(self, value: int) -> None: ...
     @property
-    def level(self) -> MessageType:
+    def level(self) -> MessageCode:
         """
         The log level.
 
-        Messages with types below the level are dropped; errors are always
-        reported. The default level is `MessageType.Info`.
+        Messages with codes below the level are dropped; errors are always
+        reported. The default level is `MessageCode.Info`.
         """
 
     @level.setter
-    def level(self, value: MessageType) -> None: ...
+    def level(self, value: MessageCode) -> None: ...
 
 class Library:
     """

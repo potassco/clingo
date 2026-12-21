@@ -458,6 +458,13 @@ class PropagateInit : public PropagateControl {
         return Library{Detail::call<clingo_propagate_init_library>(init_), true};
     }
 
+    //! Get the logger of the control object the propagator is registered with.
+    //!
+    //! @return the logger
+    [[nodiscard]] auto logger() const -> Logger {
+        return Logger{Detail::call<clingo_propagate_init_logger>(init_), true};
+    }
+
     //! Get the base object associated with the propagator.
     //!
     //! @return the base object associated with the propagator

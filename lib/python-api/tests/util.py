@@ -6,7 +6,7 @@ import sys
 from collections.abc import Callable
 
 import pytest
-from clingo.core import Location, Logger, MessageType
+from clingo.core import Logger, Message, MessageCode
 from clingo.solve import Model
 from clingo.symbol import Symbol
 
@@ -17,37 +17,31 @@ needs_threads = pytest.mark.skipif(WASM, reason="threads are not supported")
 needs_processes = pytest.mark.skipif(WASM, reason="processes are not supported")
 
 
-def format_message(
-    code: MessageType,
-    message: str,
-    location: Location | None,
-    notes: list[tuple[str, Location | None]],
-) -> str:
+def format_message(msg: Message) -> str:
     """
     Format a message like clingo does when printing to stderr.
     """
-    if code < MessageType.Info:
-        kind = code.name.lower()
-    elif code < MessageType.Warn:
+    if msg.code < MessageCode.Info:
+        kind = msg.code.name.lower()
+    elif msg.code < MessageCode.Warn:
         kind = "info"
-    elif code < MessageType.Error:
+    elif msg.code < MessageCode.Error:
         kind = "warning"
     else:
         kind = "error"
-    lines = [(message, location, kind)] + [(m, l, "note") for m, l in notes]
+    lines = [(msg.text, msg.location, kind)]
+    lines.extend((note.text, note.location, "note") for note in msg.notes)
     return "\n".join(
-        f"{l}: {k}: {m}" if l is not None else f"{k}: {m}" for m, l, k in lines
+        f"{loc}: {k}: {text}" if loc is not None else f"{k}: {text}"
+        for text, loc, k in lines
     )
 
 
-def function_logger(fun: Callable[[MessageType, str], None]) -> Logger:
+def function_logger(fun: Callable[[MessageCode, str], None]) -> Logger:
     """
     Create a logger without limit forwarding formatted messages to a function.
     """
-    return Logger(
-        lambda code, msg, loc, notes: fun(code, format_message(code, msg, loc, notes)),
-        limit=0,
-    )
+    return Logger(lambda msg: fun(msg.code, format_message(msg)), limit=0)
 
 
 class MCB:

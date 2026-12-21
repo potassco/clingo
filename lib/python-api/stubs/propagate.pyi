@@ -6,7 +6,7 @@ Functions and classes to implement custom propagators.
 ```python
 >>> from collections.abc import Sequence
 >>> from clingo.control import Control
->>> from clingo.core import Library
+>>> from clingo.core import Library, Logger
 >>> from clingo.propagate import Assignment, PropagateControl, PropagateInit, Propagator
 >>> from clingo.symbol import Function
 >>>
@@ -739,6 +739,12 @@ class PropagateInit(PropagateControl):
     def library(self) -> Library:
         """
         Get the library object managing symbols.
+        """
+
+    @property
+    def logger(self) -> Logger:
+        """
+        Get the logger of the control object the propagator is registered with.
         """
 
     @property

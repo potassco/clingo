@@ -84,12 +84,15 @@ struct PyPropagateInitObject {
     PyPropagateControlObject base;
     clingo_propagate_init_t *init;
     PyObject *library;
+    PyObject *logger;
 };
 
 struct PyPropagatorHandleObject {
     PyObject_HEAD
     PyObject *propagator;
     PyObject *library;
+    //! The logger object of the control object.
+    PyObject *logger;
     // NOTE: per solver thread wrappers stored as [assignment, control, ...]
     PyObject **cache;
     size_t cache_size;
@@ -1242,6 +1245,15 @@ auto py_init_solver_literal(PyObject *self, PyObject *const *args, Py_ssize_t na
     return PyLong_FromLong(res);
 }
 
+auto py_init_logger(PyObject *self, [[maybe_unused]] void *closure) -> PyObject * {
+    auto *logger = as<PyPropagateInitObject>(self)->logger;
+    if (logger == nullptr) {
+        PyErr_SetString(PyExc_RuntimeError, "logger not available");
+        return nullptr;
+    }
+    return Py_NewRef(logger);
+}
+
 auto py_init_library(PyObject *self, [[maybe_unused]] void *closure) -> PyObject * {
     auto *library = as<PyPropagateInitObject>(self)->library;
     if (library == nullptr) {
@@ -1354,11 +1366,13 @@ auto py_init_number_of_threads(PyObject *self, [[maybe_unused]] void *closure) -
 auto py_init_traverse(PyObject *self, visitproc visit, void *arg) -> int {
     Py_VISIT(Py_TYPE(self));
     Py_VISIT(as<PyPropagateInitObject>(self)->library);
+    Py_VISIT(as<PyPropagateInitObject>(self)->logger);
     return 0;
 }
 
 auto py_init_clear(PyObject *self) -> int {
     Py_CLEAR(as<PyPropagateInitObject>(self)->library);
+    Py_CLEAR(as<PyPropagateInitObject>(self)->logger);
     return 0;
 }
 
@@ -1386,6 +1400,7 @@ auto py_init_methods = std::array{
 
 auto py_init_getset = std::array{
     PyGetSetDef{"library", py_init_library, nullptr, PyDoc_STR("The library object managing symbols."), nullptr},
+    PyGetSetDef{"logger", py_init_logger, nullptr, PyDoc_STR("The logger of the control object."), nullptr},
     PyGetSetDef{"base", py_init_base, nullptr, PyDoc_STR("The base object to inspect the grounder's base."), nullptr},
     PyGetSetDef{
         "check_mode",
@@ -1565,6 +1580,7 @@ auto py_handle_traverse(PyObject *self, visitproc visit, void *arg) -> int {
     Py_VISIT(Py_TYPE(self));
     Py_VISIT(h->propagator);
     Py_VISIT(h->library);
+    Py_VISIT(h->logger);
     for (size_t i = 0; i < h->cache_size; ++i) {
         Py_VISIT(h->cache[i]);
     }
@@ -1576,6 +1592,7 @@ auto py_handle_clear(PyObject *self) -> int {
     // NOTE: running callbacks hold their own references
     Py_CLEAR(h->propagator);
     Py_CLEAR(h->library);
+    Py_CLEAR(h->logger);
     handle_clear_cache(h);
     return 0;
 }
@@ -1727,6 +1744,7 @@ auto init_cb(clingo_assignment_t const *ass, clingo_propagate_init_t *init, void
     }
     auto *library = call.handle->library;
     as<PyPropagateInitObject>(init_obj.get())->library = Py_XNewRef(library);
+    as<PyPropagateInitObject>(init_obj.get())->logger = Py_XNewRef(call.handle->logger);
     auto ass_bind = AssignmentBinding{ass_obj.get(), ass};
     auto ctl_bind = ControlBinding{init_obj.get(), ctl};
     auto init_bind = InitBinding{init_obj.get(), init};
@@ -1961,7 +1979,7 @@ auto py_propagator_type() -> PyObject * {
 }
 
 auto py_register_propagator(PyObject *type, clingo_control_t *ctl, PyObject *keeper, PyObject *library,
-                            PyObject *propagator) -> bool {
+                            PyObject *logger, PyObject *propagator) -> bool {
     auto *state = get_state_from_type(type);
     if (state == nullptr) {
         return false;
@@ -1981,6 +1999,7 @@ auto py_register_propagator(PyObject *type, clingo_control_t *ctl, PyObject *kee
     auto *h = as<PyPropagatorHandleObject>(obj.get());
     h->propagator = Py_NewRef(propagator);
     h->library = Py_XNewRef(library);
+    h->logger = Py_XNewRef(logger);
     auto overrides = std::array{
         std::pair{&h->has_init, state->str_init},           std::pair{&h->has_attach, state->str_attach},
         std::pair{&h->has_propagate, state->str_propagate}, std::pair{&h->has_undo, state->str_undo},

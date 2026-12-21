@@ -9,9 +9,7 @@ namespace CppClingo::Input::Test {
 TEST_CASE("parsev2") {
     std::vector<std::pair<MessageCode, std::string>> messages;
     auto store = make_symbol_store(true, false);
-    auto log = Logger{[&](MessageCode code, std::string_view str, Location const *loc, std::span<Note const> notes) {
-        messages.emplace_back(code, Logger::format(code, str, loc, notes));
-    }};
+    auto log = Logger{[&](Message const &msg) { messages.emplace_back(msg.code, Logger::format(msg)); }};
     auto parser = Parser{log, *store};
 
     SECTION("symbol") {

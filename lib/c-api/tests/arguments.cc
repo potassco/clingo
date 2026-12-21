@@ -21,6 +21,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Clingo::Test {
@@ -59,26 +60,25 @@ auto failed_range(bool res, std::string_view name) -> bool {
 
 //! Logger counting how often its data was freed.
 struct Logger {
-    static void log([[maybe_unused]] clingo_message_t code, [[maybe_unused]] char const *message,
-                    [[maybe_unused]] size_t size, [[maybe_unused]] clingo_location_t const *location,
-                    [[maybe_unused]] clingo_note_t const *notes, [[maybe_unused]] size_t notes_size,
-                    [[maybe_unused]] void *data) {}
+    static void log([[maybe_unused]] clingo_message_t const *message, [[maybe_unused]] void *data) {}
     static void free(void *data) { ++*static_cast<int *>(data); }
 };
 
 } // namespace
 
 TEST_CASE("c-api-logger") {
-    using Messages = std::vector<std::pair<clingo_message_t, std::string>>;
-    auto output = [](clingo_message_t code, char const *message, size_t size, clingo_location_t const *location,
-                     clingo_note_t const *notes, size_t notes_size, void *data) {
-        auto text = std::string{message, size};
-        for (auto const &note : std::span{notes, notes_size}) {
+    using Messages = std::vector<std::pair<clingo_message_code_t, std::string>>;
+    auto output = [](clingo_message_t const *message, void *data) {
+        auto text = std::string{message->text, message->size};
+        for (auto const &note : std::span{message->notes, message->notes_size}) {
             REQUIRE(note.location == nullptr);
-            text.append(" [").append(note.message, note.size).append("]");
+            text.append(" [").append(note.text, note.size).append("]");
         }
-        static_cast<Messages *>(data)->emplace_back(code, std::move(text));
-        REQUIRE(location == nullptr);
+        static_cast<Messages *>(data)->emplace_back(message->code, std::move(text));
+        REQUIRE(message->location == nullptr);
+    };
+    auto message = [](clingo_message_code_t code, char const *text) {
+        return clingo_message_t{code, text, std::strlen(text), nullptr, nullptr, 0};
     };
     auto msgs = Messages{};
     clingo_logger_t *logger = nullptr;
@@ -92,41 +92,66 @@ TEST_CASE("c-api-logger") {
     REQUIRE(clingo_logger_new(output, nullptr, &msgs, 1, &logger));
     REQUIRE(clingo_logger_get_limit(logger) == 1);
     // the limit counts info messages and warnings but not errors
-    clingo_logger_log(logger, clingo_message_warn, "a", 1, nullptr, nullptr, 0);
-    clingo_logger_log(logger, clingo_message_warn, "b", 1, nullptr, nullptr, 0);
-    clingo_logger_log(logger, clingo_message_error, "c", 1, nullptr, nullptr, 0);
-    REQUIRE(!clingo_logger_check(logger, clingo_message_info));
+    auto msg_a = message(clingo_message_code_warn, "a");
+    clingo_logger_log(logger, &msg_a);
+    auto msg_b = message(clingo_message_code_warn, "b");
+    clingo_logger_log(logger, &msg_b);
+    auto msg_c = message(clingo_message_code_error, "c");
+    clingo_logger_log(logger, &msg_c);
+    REQUIRE(!clingo_logger_check(logger, clingo_message_code_info));
     auto notes = std::array{clingo_note_t{"x", 1, nullptr}, clingo_note_t{"y", 1, nullptr}};
-    clingo_logger_print(logger, clingo_message_info, "d", 1, nullptr, notes.data(), notes.size());
+    auto msg_d = clingo_message_t{clingo_message_code_info, "d", 1, nullptr, notes.data(), notes.size()};
+    clingo_logger_print(logger, &msg_d);
     // unknown codes are treated as errors
-    static constexpr auto unknown = clingo_message_t{42};
-    clingo_logger_log(logger, unknown, "e", 1, nullptr, nullptr, 0);
+    static constexpr auto unknown = clingo_message_code_t{42};
+    auto msg_e = message(unknown, "e");
+    clingo_logger_log(logger, &msg_e);
     REQUIRE(clingo_logger_enabled(logger, -1));
-    REQUIRE(msgs == Messages{{clingo_message_warn, "a"},
-                             {clingo_message_error, "c"},
-                             {clingo_message_info, "d [x] [y]"},
-                             {clingo_message_error, "e"}});
+    REQUIRE(msgs == Messages{{clingo_message_code_warn, "a"},
+                             {clingo_message_code_error, "c"},
+                             {clingo_message_code_info, "d [x] [y]"},
+                             {clingo_message_code_error, "e"}});
     clingo_logger_set_limit(logger, 0);
-    REQUIRE(clingo_logger_check(logger, clingo_message_info));
-    REQUIRE(!clingo_logger_enabled(logger, clingo_message_debug));
-    clingo_logger_enable(logger, clingo_message_atom_undefined, false);
-    REQUIRE(!clingo_logger_enabled(logger, clingo_message_atom_undefined));
-    REQUIRE(!clingo_logger_check(logger, clingo_message_atom_undefined));
-    clingo_logger_enable(logger, clingo_message_error, false);
-    REQUIRE(clingo_logger_enabled(logger, clingo_message_error));
+    REQUIRE(clingo_logger_check(logger, clingo_message_code_info));
+    REQUIRE(!clingo_logger_enabled(logger, clingo_message_code_debug));
+    clingo_logger_enable(logger, clingo_message_code_atom_undefined, false);
+    REQUIRE(!clingo_logger_enabled(logger, clingo_message_code_atom_undefined));
+    REQUIRE(!clingo_logger_check(logger, clingo_message_code_atom_undefined));
+    clingo_logger_enable(logger, clingo_message_code_error, false);
+    REQUIRE(clingo_logger_enabled(logger, clingo_message_code_error));
     // messages below the log level are dropped
-    REQUIRE(clingo_logger_get_level(logger) == clingo_message_info);
-    clingo_logger_set_level(logger, clingo_message_warn);
-    REQUIRE(clingo_logger_get_level(logger) == clingo_message_warn);
-    REQUIRE(!clingo_logger_check(logger, clingo_message_global_variable));
-    REQUIRE(clingo_logger_check(logger, clingo_message_warn));
+    REQUIRE(clingo_logger_get_level(logger) == clingo_message_code_info);
+    clingo_logger_set_level(logger, clingo_message_code_warn);
+    REQUIRE(clingo_logger_get_level(logger) == clingo_message_code_warn);
+    REQUIRE(!clingo_logger_check(logger, clingo_message_code_global_variable));
+    REQUIRE(clingo_logger_check(logger, clingo_message_code_warn));
     clingo_logger_set_level(logger, unknown);
-    REQUIRE(clingo_logger_get_level(logger) == clingo_message_error);
-    REQUIRE(!clingo_logger_check(logger, clingo_message_warn));
-    REQUIRE(clingo_logger_check(logger, clingo_message_error));
+    REQUIRE(clingo_logger_get_level(logger) == clingo_message_code_error);
+    REQUIRE(!clingo_logger_check(logger, clingo_message_code_warn));
+    REQUIRE(clingo_logger_check(logger, clingo_message_code_error));
     clingo_logger_acquire(nullptr);
     clingo_logger_release(nullptr);
     clingo_logger_release(logger);
+}
+
+TEST_CASE("c-api-logger-release") {
+    // the output callback may release the last reference to its logger
+    struct Data {
+        clingo_logger_t *logger = nullptr;
+        int calls = 0;
+    };
+    auto output = [](clingo_message_t const *message, void *data) {
+        auto *self = static_cast<Data *>(data);
+        ++self->calls;
+        REQUIRE(message->code == clingo_message_code_warn);
+        clingo_logger_release(std::exchange(self->logger, nullptr));
+    };
+    auto data = Data{};
+    REQUIRE(clingo_logger_new(output, nullptr, &data, 0, &data.logger));
+    auto msg = clingo_message_t{clingo_message_code_warn, "x", 1, nullptr, nullptr, 0};
+    clingo_logger_print(data.logger, &msg);
+    REQUIRE(data.calls == 1);
+    REQUIRE(data.logger == nullptr);
 }
 
 TEST_CASE("c-api-error") {

@@ -47,44 +47,45 @@ extern "C" void clingo_result_string(clingo_result_t code, clingo_string_t *valu
     value->size = str.size();
 }
 
-static_assert(static_cast<int>(CppClingo::MessageCode::trace) == clingo_message_trace);
-static_assert(static_cast<int>(CppClingo::MessageCode::debug) == clingo_message_debug);
-static_assert(static_cast<int>(CppClingo::MessageCode::info) == clingo_message_info);
-static_assert(static_cast<int>(CppClingo::MessageCode::info_operation_undefined) == clingo_message_operation_undefined);
-static_assert(static_cast<int>(CppClingo::MessageCode::info_atom_undefined) == clingo_message_atom_undefined);
-static_assert(static_cast<int>(CppClingo::MessageCode::info_file_included) == clingo_message_file_included);
-static_assert(static_cast<int>(CppClingo::MessageCode::info_global_variable) == clingo_message_global_variable);
-static_assert(static_cast<int>(CppClingo::MessageCode::warn) == clingo_message_warn);
-static_assert(static_cast<int>(CppClingo::MessageCode::error) == clingo_message_error);
+static_assert(static_cast<int>(CppClingo::MessageCode::trace) == clingo_message_code_trace);
+static_assert(static_cast<int>(CppClingo::MessageCode::debug) == clingo_message_code_debug);
+static_assert(static_cast<int>(CppClingo::MessageCode::info) == clingo_message_code_info);
+static_assert(static_cast<int>(CppClingo::MessageCode::info_operation_undefined) ==
+              clingo_message_code_operation_undefined);
+static_assert(static_cast<int>(CppClingo::MessageCode::info_atom_undefined) == clingo_message_code_atom_undefined);
+static_assert(static_cast<int>(CppClingo::MessageCode::info_file_included) == clingo_message_code_file_included);
+static_assert(static_cast<int>(CppClingo::MessageCode::info_global_variable) == clingo_message_code_global_variable);
+static_assert(static_cast<int>(CppClingo::MessageCode::warn) == clingo_message_code_warn);
+static_assert(static_cast<int>(CppClingo::MessageCode::error) == clingo_message_code_error);
 
-extern "C" void clingo_message_string(clingo_message_t code, clingo_string_t *value) {
+extern "C" void clingo_message_code_string(clingo_message_code_t code, clingo_string_t *value) {
     auto str = [code]() -> std::string_view {
-        switch (static_cast<clingo_message_e>(code)) {
-            case clingo_message_trace: {
+        switch (static_cast<clingo_message_code_e>(code)) {
+            case clingo_message_code_trace: {
                 return "trace";
             }
-            case clingo_message_debug: {
+            case clingo_message_code_debug: {
                 return "debug";
             }
-            case clingo_message_info: {
+            case clingo_message_code_info: {
                 return "info";
             }
-            case clingo_message_operation_undefined: {
+            case clingo_message_code_operation_undefined: {
                 return "operation undefined";
             }
-            case clingo_message_atom_undefined: {
+            case clingo_message_code_atom_undefined: {
                 return "atom undefined";
             }
-            case clingo_message_file_included: {
+            case clingo_message_code_file_included: {
                 return "file included";
             }
-            case clingo_message_global_variable: {
+            case clingo_message_code_global_variable: {
                 return "global variable";
             }
-            case clingo_message_warn: {
+            case clingo_message_code_warn: {
                 return "warning";
             }
-            case clingo_message_error: {
+            case clingo_message_code_error: {
                 return "error";
             }
         }
@@ -119,36 +120,28 @@ extern "C" void clingo_logger_release(clingo_logger_t *logger) {
     }
 }
 
-extern "C" auto clingo_logger_check(clingo_logger_t *logger, clingo_message_t code) -> bool {
+extern "C" auto clingo_logger_check(clingo_logger_t *logger, clingo_message_code_t code) -> bool {
     return logger->log.check(to_message_code(code));
 }
 
-static auto cpp_notes(clingo_note_t const *notes, size_t size) -> std::vector<CppClingo::Note> {
-    auto res = std::vector<CppClingo::Note>{};
-    res.reserve(size);
-    for (auto const &note : std::span{notes, size}) {
-        res.emplace_back(std::string_view{note.message, note.size}, cpp_cast(note.location));
-    }
-    return res;
+extern "C" void clingo_logger_print(clingo_logger_t *logger, clingo_message_t const *message) {
+    // NOTE: the output function might release the last reference to the logger
+    auto ref = LoggerRef{logger};
+    logger->log.print(to_message_code(message->code), {message->text, message->size}, cpp_cast(message->location),
+                      {cpp_cast(message->notes), message->notes_size});
 }
 
-extern "C" void clingo_logger_print(clingo_logger_t *logger, clingo_message_t code, char const *message, size_t size,
-                                    clingo_location_t const *location, clingo_note_t const *notes, size_t notes_size) {
-    logger->log.print(to_message_code(code), {message, size}, cpp_cast(location), cpp_notes(notes, notes_size));
-}
-
-extern "C" void clingo_logger_log(clingo_logger_t *logger, clingo_message_t code, char const *message, size_t size,
-                                  clingo_location_t const *location, clingo_note_t const *notes, size_t notes_size) {
-    if (logger->log.check(to_message_code(code))) {
-        clingo_logger_print(logger, code, message, size, location, notes, notes_size);
+extern "C" void clingo_logger_log(clingo_logger_t *logger, clingo_message_t const *message) {
+    if (logger->log.check(to_message_code(message->code))) {
+        clingo_logger_print(logger, message);
     }
 }
 
-extern "C" void clingo_logger_enable(clingo_logger_t *logger, clingo_message_t code, bool enable) {
+extern "C" void clingo_logger_enable(clingo_logger_t *logger, clingo_message_code_t code, bool enable) {
     logger->log.enable(to_message_code(code), enable);
 }
 
-extern "C" auto clingo_logger_enabled(clingo_logger_t const *logger, clingo_message_t code) -> bool {
+extern "C" auto clingo_logger_enabled(clingo_logger_t const *logger, clingo_message_code_t code) -> bool {
     return logger->log.enabled(to_message_code(code));
 }
 
@@ -160,13 +153,13 @@ extern "C" auto clingo_logger_get_limit(clingo_logger_t const *logger) -> size_t
     return logger->log.limit();
 }
 
-extern "C" void clingo_logger_set_level(clingo_logger_t *logger, clingo_message_t level) {
+extern "C" void clingo_logger_set_level(clingo_logger_t *logger, clingo_message_code_t level) {
     // NOTE: any message code is a valid level
     logger->log.set_level(static_cast<CppClingo::LogLevel>(to_message_code(level)));
 }
 
-extern "C" auto clingo_logger_get_level(clingo_logger_t const *logger) -> clingo_message_t {
-    return static_cast<clingo_message_t>(logger->log.level());
+extern "C" auto clingo_logger_get_level(clingo_logger_t const *logger) -> clingo_message_code_t {
+    return static_cast<clingo_message_code_t>(logger->log.level());
 }
 
 extern "C" auto clingo_lib_new(clingo_lib_flags_t flags, clingo_lib_t **lib) -> bool {

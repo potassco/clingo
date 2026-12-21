@@ -38,12 +38,12 @@ TEST_CASE("core logger", "[cxx][core][logger]") {
     auto msgs = std::vector<std::pair<MessageCode, std::string>>{};
     auto locs = std::vector<std::string>{};
     auto notes = std::vector<std::string>{};
-    auto logger = Logger{[&](MessageCode code, std::string_view msg, Location const *loc, std::span<Note const> ns) {
-        msgs.emplace_back(code, msg);
-        locs.emplace_back(loc != nullptr ? loc->to_string() : "");
-        for (auto const &note : ns) {
+    auto logger = Logger{[&](Message const &msg) {
+        msgs.emplace_back(msg.code, msg.text);
+        locs.emplace_back(msg.location != nullptr ? msg.location->to_string() : "");
+        for (auto const &note : msg.notes) {
             notes.emplace_back((note.location != nullptr ? note.location->to_string() : "") + ": " +
-                               std::string{note.message});
+                               std::string{note.text});
         }
     }};
     auto codes = [&] {
@@ -91,6 +91,13 @@ TEST_CASE("core logger", "[cxx][core][logger]") {
         auto custom = std::vector<Note>{{"first", &loc}, {"second", nullptr}};
         logger.print(MessageCode::warn, "custom", nullptr, custom);
         REQUIRE(notes == std::vector<std::string>{"f.lp:2:1-1: first", ": second"});
+        // messages can be forwarded as they are
+        notes.clear();
+        auto forward = Logger{[&](Message const &msg) { logger.print(msg); }};
+        forward.log(MessageCode::warn, "forwarded", &loc, custom);
+        REQUIRE(msgs.back() == std::pair{MessageCode::warn, std::string{"forwarded"}});
+        REQUIRE(locs.back() == "f.lp:2:1-1");
+        REQUIRE(notes == std::vector<std::string>{"f.lp:2:1-1: first", ": second"});
     }
     SECTION("filter") {
         logger.enable(MessageCode::operation_undefined, false);
@@ -134,6 +141,13 @@ TEST_CASE("core logger", "[cxx][core][logger]") {
             REQUIRE(logger.enabled(MessageCode::atom_undefined));
         }
     }
+    SECTION("stderr") {
+        // nullptr selects the stderr logger and not the internal constructor
+        auto err = Logger{nullptr, 0};
+        REQUIRE(c_cast(err) != nullptr);
+        REQUIRE(err.limit() == 0);
+        REQUIRE(err.check(MessageCode::warn));
+    }
     SECTION("level") {
         logger.level(MessageCode::warn);
         REQUIRE(logger.level() == MessageCode::warn);
@@ -158,10 +172,9 @@ TEST_CASE("core logger", "[cxx][core][logger]") {
     }
     SECTION("nested") {
         // the output function may use the logger again
-        auto nested = Logger{[&](MessageCode code, std::string_view msg, [[maybe_unused]] Location const *loc,
-                                 [[maybe_unused]] std::span<Note const> notes) {
-            msgs.emplace_back(code, msg);
-            if (code == MessageCode::warn) {
+        auto nested = Logger{[&](Message const &msg) {
+            msgs.emplace_back(msg.code, msg.text);
+            if (msg.code == MessageCode::warn) {
                 logger.log(MessageCode::info, "nested");
             }
         }};

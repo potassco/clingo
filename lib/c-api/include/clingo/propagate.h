@@ -283,6 +283,15 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_propagate_init_freeze_literal(clingo_propa
 //! @param[out] lib the resulting object
 //! @return whether the call was successful
 CLINGO_VISIBILITY_DEFAULT bool clingo_propagate_init_library(clingo_propagate_init_t const *init, clingo_lib_t **lib);
+//! Get the logger of the control object the propagator is registered with.
+//!
+//! The logger is borrowed; it can be kept using clingo_logger_acquire().
+//!
+//! @param[in] init the target
+//! @param[out] logger the resulting logger
+//! @return whether the call was successful
+CLINGO_VISIBILITY_DEFAULT bool clingo_propagate_init_logger(clingo_propagate_init_t const *init,
+                                                            clingo_logger_t **logger);
 //! Get an object to inspect the base.
 //!
 //! @param[in] init the target

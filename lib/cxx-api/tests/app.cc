@@ -44,11 +44,10 @@ class AppTest : public App {
         REQUIRE(flag);
     }
 
-    Logger logger{[this](MessageCode code, std::string_view msg, [[maybe_unused]] Location const *loc,
-                         [[maybe_unused]] std::span<Note const> notes) {
-        if (code == MessageCode::operation_undefined) {
+    Logger logger{[this](Message const &msg) {
+        if (msg.code == MessageCode::operation_undefined) {
             events.emplace_back("logger");
-            REQUIRE(msg.find("operation undefined") != std::string::npos);
+            REQUIRE(msg.text.find("operation undefined") != std::string::npos);
         }
     }};
     MV models;

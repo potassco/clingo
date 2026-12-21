@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from clingo.app import App, AppOptions, Flag, clingo_main
 from clingo.control import Control
-from clingo.core import Library, Logger, MessageType
+from clingo.core import Library, Logger, MessageCode
 from clingo.solve import Model
 from util import MCB, function_logger, needs_processes
 
@@ -122,7 +122,7 @@ def app_main(name: str, args: list[str]) -> int:
     sep = args.index("--")
     app_args, args = args[:sep], args[sep + 1 :]
 
-    def log(code: MessageType, msg: str):
+    def log(code: MessageCode, msg: str):
         emit("message", code.name, re.sub("^.*:(?=[0-9]+:)", "", msg))
 
     logger = function_logger(log)
@@ -200,7 +200,7 @@ class TestApplication:
                 ["configuration", name],
                 [
                     "message",
-                    MessageType.OperationUndefined.name,
+                    MessageCode.OperationUndefined.name,
                     "1:12-15: info: operation undefined:\n  1/0\n",
                 ],
                 ["models", [["a"], ["a", "b"], ["b"]]],

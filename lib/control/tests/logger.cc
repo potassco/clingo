@@ -14,10 +14,7 @@ TEST_CASE("logger_test") {
         auto msgs = V{};
         auto opts = Input::RewriteOptions{};
         auto gopts = Control::GroundOptions{};
-        auto log =
-            Logger{[&msgs](MessageCode code, std::string_view msg, Location const *loc, std::span<Note const> notes) {
-                msgs.emplace_back(Logger::format(code, msg, loc, notes));
-            }};
+        auto log = Logger{[&msgs](Message const &msg) { msgs.emplace_back(Logger::format(msg)); }};
         log.set_level(LogLevel::info);
         auto buf = Util::OutputBuffer{};
         auto out = Output::make_text_output(buf);
@@ -32,10 +29,7 @@ TEST_CASE("logger_test") {
         auto msgs = V{};
         auto opts = Input::RewriteOptions{};
         auto gopts = Control::GroundOptions{};
-        auto log =
-            Logger{[&msgs](MessageCode code, std::string_view msg, Location const *loc, std::span<Note const> notes) {
-                msgs.emplace_back(Logger::format(code, msg, loc, notes));
-            }};
+        auto log = Logger{[&msgs](Message const &msg) { msgs.emplace_back(Logger::format(msg)); }};
         log.set_level(LogLevel::debug);
         auto buf = Util::OutputBuffer{};
         auto out = Output::make_text_output(buf);
@@ -98,10 +92,7 @@ TEST_CASE("logger_test") {
         auto msgs = V{};
         auto opts = Input::RewriteOptions{};
         auto gopts = Control::GroundOptions{};
-        auto log =
-            Logger{[&msgs](MessageCode code, std::string_view msg, Location const *loc, std::span<Note const> notes) {
-                msgs.emplace_back(Logger::format(code, msg, loc, notes));
-            }};
+        auto log = Logger{[&msgs](Message const &msg) { msgs.emplace_back(Logger::format(msg)); }};
         auto buf = Util::OutputBuffer{};
         auto out = Output::make_text_output(buf);
         Control::Grounder grd{log, *store, opts, gopts, *out};
@@ -170,10 +161,7 @@ TEST_CASE("logger_test") {
             auto msgs = V{};
             auto opts = Input::RewriteOptions{};
             auto gopts = Control::GroundOptions{};
-            auto log = Logger{
-                [&msgs](MessageCode code, std::string_view msg, Location const *loc, std::span<Note const> notes) {
-                    msgs.emplace_back(Logger::format(code, msg, loc, notes));
-                }};
+            auto log = Logger{[&msgs](Message const &msg) { msgs.emplace_back(Logger::format(msg)); }};
             auto buf = Util::OutputBuffer{};
             auto out = Output::make_text_output(buf);
             Control::Grounder grd{log, *store, opts, gopts, *out};
@@ -214,10 +202,7 @@ TEST_CASE("grounder_recover") {
     auto msgs = V{};
     auto opts = Input::RewriteOptions{};
     auto gopts = Control::GroundOptions{};
-    auto log =
-        Logger{[&msgs](MessageCode code, std::string_view msg, Location const *loc, std::span<Note const> notes) {
-            msgs.emplace_back(Logger::format(code, msg, loc, notes));
-        }};
+    auto log = Logger{[&msgs](Message const &msg) { msgs.emplace_back(Logger::format(msg)); }};
     auto buf = Util::OutputBuffer{};
     auto out = Output::make_text_output(buf);
     auto grd = Control::Grounder{log, *store, opts, gopts, *out};
@@ -245,8 +230,7 @@ TEST_CASE("grounder_interrupt") {
     auto store = make_symbol_store(true, false);
     auto opts = Input::RewriteOptions{};
     auto gopts = Control::GroundOptions{};
-    auto log = Logger{[]([[maybe_unused]] MessageCode code, [[maybe_unused]] std::string_view msg,
-                         [[maybe_unused]] Location const *loc, [[maybe_unused]] std::span<Note const> notes) {}};
+    auto log = Logger{[]([[maybe_unused]] Message const &msg) {}};
     auto buf = Util::OutputBuffer{};
     auto out = Output::make_text_output(buf);
     auto grd = Control::Grounder{log, *store, opts, gopts, *out};
@@ -272,10 +256,7 @@ TEST_CASE("grounder_unsat_input") {
     auto opts = Input::RewriteOptions{};
     auto gopts = Control::GroundOptions{};
     auto msgs = std::vector<std::string>{};
-    auto log =
-        Logger{[&msgs](MessageCode code, std::string_view msg, Location const *loc, std::span<Note const> notes) {
-            msgs.emplace_back(Logger::format(code, msg, loc, notes));
-        }};
+    auto log = Logger{[&msgs](Message const &msg) { msgs.emplace_back(Logger::format(msg)); }};
     auto buf = Util::OutputBuffer{};
     auto out = Output::make_text_output(buf);
     auto grd = Control::Grounder{log, *store, opts, gopts, *out};

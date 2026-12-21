@@ -17,6 +17,7 @@
 #include <set>
 #include <string_view>
 #include <thread>
+#include <utility>
 
 namespace Clingo::Test {
 
@@ -467,6 +468,30 @@ TEST_CASE_METHOD(Fixture, "propagate init", "[cxx][propagate][init]") {
     auto models = MV{};
     REQUIRE(ctl.solve({}, MCB{models}).satisfiable());
     REQUIRE(models == MV{{"a", "b", "c"}});
+}
+
+TEST_CASE("propagate init logger", "[cxx][propagate][init]") {
+    // propagators report messages via the logger of their control object
+    class LogPropagator : public Propagator {
+      public:
+        explicit LogPropagator(Logger expected) : expected_{std::move(expected)} {}
+        void do_init([[maybe_unused]] Assignment ass, PropagateInit init) override {
+            REQUIRE(c_cast(init.logger()) == c_cast(expected_));
+            init.logger().log(MessageCode::warn, "from init");
+        }
+
+      private:
+        Logger expected_;
+    };
+    auto lib = Library{};
+    auto texts = std::vector<std::string>{};
+    auto logger = Logger{[&](Message const &msg) { texts.emplace_back(msg.text); }};
+    auto ctl = Control{lib, {}, &logger};
+    ctl.parse_string("{a}.");
+    ctl.ground();
+    ctl.register_propagator(std::make_unique<LogPropagator>(logger));
+    REQUIRE(ctl.solve().satisfiable());
+    REQUIRE(texts == std::vector<std::string>{"from init"});
 }
 
 TEST_CASE_METHOD(Fixture, "propagate add_literal", "[cxx][propagate][add_literal]") {

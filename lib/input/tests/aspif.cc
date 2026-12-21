@@ -142,10 +142,7 @@ class TestTheoryBackend : public TheoryBackend, private LogCall {
 
 // Helper function to parse aspif input recording backend calls and messages
 auto run(std::string_view input, std::vector<std::string> &calls, std::vector<std::string> &messages) -> bool {
-    auto log =
-        Logger{[&messages](MessageCode code, std::string_view msg, Location const *loc, std::span<Note const> notes) {
-            messages.emplace_back(Logger::format(code, msg, loc, notes));
-        }};
+    auto log = Logger{[&messages](Message const &msg) { messages.emplace_back(Logger::format(msg)); }};
     auto store = make_symbol_store(true, false);
     auto backend = TestBackend{calls};
     auto theory_backend = TestTheoryBackend{calls};

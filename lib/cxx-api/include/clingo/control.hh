@@ -169,7 +169,9 @@ enum class SolveFlags : clingo_solve_mode_bitset_t // NOLINT
     //! Call event handlers only while a call into clingo waits for the search.
     //!
     //! This is meant for language bindings that do not support multiple
-    //! threads.
+    //! threads. Warnings of the solver are passed to the logger under the same
+    //! rule; if that is not possible without waiting during a search, they are
+    //! printed to stderr instead.
     lock = clingo_solve_mode_lock,
 };
 //! Enable bitset operations for the SolveFlags enumeration.

@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <deque>
 #include <functional>
 #include <limits>
 #include <optional>
@@ -75,9 +76,31 @@ class ground_error : public std::runtime_error {
 //! A note attached to a message.
 //!
 //! Notes point to related source code, for example, to a previous definition.
-struct Note {
-    std::string_view msg; //!< The text of the note.
-    Location const *loc;  //!< The location of the note (may be nullptr).
+//!
+//! The layout of notes matches the one of notes in the C API, so that arrays
+//! of notes can be passed between the APIs without copying.
+class Note {
+  public:
+    //! Construct a note with the given text and optional location.
+    explicit Note(std::string_view text, Location const *loc = nullptr)
+        : text_{text.data()}, size_{text.size()}, loc_{loc} {}
+    //! The text of the note.
+    [[nodiscard]] auto text() const -> std::string_view { return {text_, size_}; }
+    //! The location of the note (may be nullptr).
+    [[nodiscard]] auto loc() const -> Location const * { return loc_; }
+
+  private:
+    char const *text_;
+    size_t size_;
+    Location const *loc_;
+};
+
+//! A message reported via a logger.
+struct Message {
+    MessageCode code;            //!< The message code.
+    std::string_view text;       //!< The text of the message.
+    Location const *loc;         //!< The location of the message (may be nullptr).
+    std::span<Note const> notes; //!< The notes of the message.
 };
 
 //! Logger to report messages to stderr or via an output function.
@@ -100,9 +123,8 @@ class Logger {
   public:
     //! Function to output reported messages.
     //!
-    //! The function receives the message code, the text, the location of the
-    //! message (nullptr if it has none), and its notes.
-    using Output = std::function<void(MessageCode, std::string_view, Location const *, std::span<Note const>)>;
+    //! The message is only valid during the call.
+    using Output = std::function<void(Message const &)>;
     //! Construct a logger.
     //!
     //! @param output the output function (empty to print to stderr)
@@ -123,9 +145,9 @@ class Logger {
     //! true, the message has to be printed.
     [[nodiscard]] auto check(MessageCode code) -> bool;
     //! Report a message if check() accepts it.
-    void log(MessageCode code, std::string_view msg, Location const *loc = nullptr, std::span<Note const> notes = {}) {
+    void log(MessageCode code, std::string_view text, Location const *loc = nullptr, std::span<Note const> notes = {}) {
         if (check(code)) {
-            print(code, msg, loc, notes);
+            print(code, text, loc, notes);
         }
     }
     //! Enable or disable a message code.
@@ -147,16 +169,17 @@ class Logger {
     //! Whether messages are passed to an output function instead of stderr.
     [[nodiscard]] auto has_output() const -> bool { return output_ != nullptr; }
     //! Unconditionally output a message with a given code.
-    void print(MessageCode code, std::string_view msg, Location const *loc = nullptr, std::span<Note const> notes = {});
+    void print(MessageCode code, std::string_view text, Location const *loc = nullptr,
+               std::span<Note const> notes = {}) {
+        print(Message{code, text, loc, notes});
+    }
+    //! Unconditionally output a message.
+    void print(Message const &msg);
     //! Format a message as it is printed to stderr.
     //!
-    //! @param code the message code
-    //! @param msg the text of the message
-    //! @param loc the location of the message (may be nullptr)
-    //! @param notes the notes of the message
-    //! @param color whether to color the message type
-    [[nodiscard]] static auto format(MessageCode code, std::string_view msg, Location const *loc,
-                                     std::span<Note const> notes = {}, bool color = false) -> std::string;
+    //! @param msg the message
+    //! @param color whether to color the message and note types
+    [[nodiscard]] static auto format(Message const &msg, bool color = false) -> std::string;
     //! Whether messages printed to stderr are colored.
     [[nodiscard]] auto color() const -> bool { return color_.load(std::memory_order_relaxed); }
     //! Set the log level.
@@ -199,36 +222,43 @@ class Report {
     ~Report() noexcept(false) // NOLINT
     {
         flush_note_();
-        auto notes = std::vector<Note>{};
-        notes.reserve(notes_.size());
-        for (auto const &[loc, msg] : notes_) {
-            notes.emplace_back(msg, loc ? &*loc : nullptr);
-        }
-        log_.print(code_, out_.view(), loc_ ? &*loc_ : nullptr, notes);
+        log_.print(code_, out_.view(), loc_ ? &*loc_ : nullptr, notes_);
     }
     //! Get message sink.
     [[nodiscard]] auto out() -> std::ostringstream & { return out_; }
     //! Start a new note and get its sink.
-    [[nodiscard]] auto note() -> std::ostringstream & { return note_(std::nullopt); }
+    [[nodiscard]] auto note() -> std::ostringstream & { return note_(nullptr); }
     //! Start a new note with the given location and get its sink.
-    [[nodiscard]] auto note(Location const &loc) -> std::ostringstream & { return note_(loc); }
+    [[nodiscard]] auto note(Location const &loc) -> std::ostringstream & {
+        return note_(&note_locs_.emplace_back(loc));
+    }
 
   private:
-    auto note_(std::optional<Location> loc) -> std::ostringstream & {
+    auto note_(Location const *loc) -> std::ostringstream & {
         flush_note_();
-        notes_.emplace_back(loc, std::string{});
+        note_texts_.emplace_back();
+        notes_.emplace_back(std::string_view{}, loc);
         return note_out_;
     }
+    //! Store the text of the current note.
+    //!
+    //! This does not allocate memory, so that destroying the reporter can only
+    //! fail when printing the message.
     void flush_note_() {
         if (!notes_.empty()) {
-            notes_.back().second = std::move(note_out_).str();
+            auto &text = note_texts_.back();
+            text = std::move(note_out_).str();
             note_out_.str({});
+            notes_.back() = Note{text, notes_.back().loc()};
         }
     }
 
     std::ostringstream out_;
     std::ostringstream note_out_;
-    std::vector<std::pair<std::optional<Location>, std::string>> notes_;
+    // NOTE: deques keep the addresses of their elements stable
+    std::deque<Location> note_locs_;
+    std::deque<std::string> note_texts_;
+    std::vector<Note> notes_;
     Logger &log_;
     MessageCode code_;
     std::optional<Location> loc_;
@@ -275,10 +305,10 @@ inline auto Logger::enabled(MessageCode code) const -> bool {
            (disabled_.load(std::memory_order_relaxed) & bit) == 0;
 }
 
-inline void Logger::print(MessageCode code, std::string_view msg, Location const *loc, std::span<Note const> notes) {
+inline void Logger::print(Message const &msg) {
     if (output_ != nullptr) {
         try {
-            output_(code, msg, loc, notes);
+            output_(msg);
         } catch (std::exception const &e) {
             fprintf(stderr, "logging failed: %s\n", e.what());
             fflush(stderr);
@@ -287,30 +317,29 @@ inline void Logger::print(MessageCode code, std::string_view msg, Location const
             fflush(stderr);
         }
     } else {
-        auto str = format(code, msg, loc, notes, color());
+        auto str = format(msg, color());
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
         fprintf(stderr, "%s\n", str.c_str());
         fflush(stderr);
     }
 }
 
-inline auto Logger::format(MessageCode code, std::string_view msg, Location const *loc, std::span<Note const> notes,
-                           bool color) -> std::string {
+inline auto Logger::format(Message const &msg, bool color) -> std::string {
     auto out = std::ostringstream{};
-    if (loc != nullptr) {
-        out << *loc << ": ";
+    if (msg.loc != nullptr) {
+        out << *msg.loc << ": ";
     }
-    out << message_prefix_(code, color) << ": " << msg;
-    for (auto const &note : notes) {
+    out << message_prefix_(msg.code, color) << ": " << msg.text;
+    for (auto const &note : msg.notes) {
         out << "\n";
-        if (note.loc != nullptr) {
-            out << *note.loc << ": ";
+        if (note.loc() != nullptr) {
+            out << *note.loc() << ": ";
         }
         out << (color ? "\033[36m"
                         "note"
                         "\033[0m"
                       : "note")
-            << ": " << note.msg;
+            << ": " << note.text();
     }
     return std::move(out).str();
 }

@@ -533,26 +533,26 @@ using StringSpan = std::span<std::string_view const>;
 using StringList = std::initializer_list<std::string_view const>;
 
 //! Enumeration of message codes.
-enum class MessageCode : clingo_message_t // NOLINT
+enum class MessageCode : clingo_message_code_t // NOLINT
 {
     //! a trace message
-    trace = clingo_message_trace,
+    trace = clingo_message_code_trace,
     //! a debug message
-    debug = clingo_message_debug,
+    debug = clingo_message_code_debug,
     //! an info message
-    info = clingo_message_info,
+    info = clingo_message_code_info,
     //! undefined operation in program
-    operation_undefined = clingo_message_operation_undefined,
+    operation_undefined = clingo_message_code_operation_undefined,
     //! undefined atom in program
-    atom_undefined = clingo_message_atom_undefined,
+    atom_undefined = clingo_message_code_atom_undefined,
     //! same file included multiple times
-    file_included = clingo_message_file_included,
+    file_included = clingo_message_code_file_included,
     //! global variable in tuple of aggregate element
-    global_variable = clingo_message_global_variable,
+    global_variable = clingo_message_code_global_variable,
     //! a warning message
-    warn = clingo_message_warn,
+    warn = clingo_message_code_warn,
     //! to report multiple errors; a corresponding runtime error is raised later
-    error = clingo_message_error,
+    error = clingo_message_code_error,
 };
 
 //! Flags to create library objects.
@@ -868,8 +868,18 @@ inline void report_logger_error(std::exception_ptr const &exc) noexcept {
 
 //! A note attached to a message pointing to related source code.
 struct Note {
-    std::string_view message;          //!< The text of the note.
+    std::string_view text;             //!< The text of the note.
     Location const *location{nullptr}; //!< The location of the note (may be nullptr).
+};
+
+//! A message reported via a logger.
+//!
+//! The texts include neither locations nor message codes.
+struct Message {
+    MessageCode code;                  //!< The message code.
+    std::string_view text;             //!< The text of the message.
+    Location const *location{nullptr}; //!< The location of the message (may be nullptr).
+    std::span<Note const> notes;       //!< The notes of the message.
 };
 
 //! A logger deciding which messages are reported and passing them on.
@@ -890,17 +900,15 @@ struct Note {
 //! All member functions can be called concurrently. The output function can be
 //! called concurrently, too, for example, from solver threads. It may report
 //! messages itself but must not wait for other threads that might report
-//! messages. Exceptions thrown by it are reported on stderr.
+//! messages. Exceptions thrown by it are reported on stderr. When solving with
+//! SolveFlags::lock, warnings of the solver might be printed to stderr instead
+//! of being passed to the output function.
 class Logger {
   public:
     //! The function to output reported messages.
     //!
-    //! It receives the message code, the text of the message without location
-    //! and message type, the location of the message (nullptr if it has none),
-    //! and its notes. Texts, locations, and notes are only valid during the
-    //! call.
-    using Output = std::function<void(MessageCode code, std::string_view message, Location const *location,
-                                      std::span<Note const> notes)>;
+    //! The message is only valid during the call.
+    using Output = std::function<void(Message const &message)>;
 
     //! The default message limit.
     static constexpr size_t default_limit = 25;
@@ -916,6 +924,17 @@ class Logger {
     //! @param output the output function (empty to print to stderr)
     //! @param limit the message limit (0 for no limit)
     explicit Logger(Output output, size_t limit = default_limit) : rep_{make_(std::move(output), limit), false} {}
+
+    //! Create a logger printing reported messages to stderr.
+    //!
+    //! This overload makes `Logger{nullptr, limit}` select the stderr logger
+    //! instead of the internal constructor. It is a template so that integer
+    //! literals still select the limit-only constructor.
+    //!
+    //! @param limit the message limit (0 for no limit)
+    template <class T>
+        requires std::is_same_v<T, std::nullptr_t>
+    explicit Logger([[maybe_unused]] T output, size_t limit = default_limit) : Logger{limit} {}
 
     //! Construct a logger from an existing C representation.
     //!
@@ -933,7 +952,7 @@ class Logger {
     //! @param code the message code
     //! @return whether to report the message
     [[nodiscard]] auto check(MessageCode code) const -> bool {
-        return clingo_logger_check(rep_.get(), static_cast<clingo_message_t>(code));
+        return clingo_logger_check(rep_.get(), static_cast<clingo_message_code_t>(code));
     }
 
     //! Output a message unconditionally.
@@ -947,26 +966,55 @@ class Logger {
     //! @endcode
     //!
     //! @param code the message code
-    //! @param message the text of the message
+    //! @param text the text of the message
     //! @param location the location of the message (may be nullptr)
     //! @param notes the notes of the message
-    void print(MessageCode code, std::string_view message, Location const *location = nullptr,
+    void print(MessageCode code, std::string_view text, Location const *location = nullptr,
                std::span<Note const> notes = {}) const {
-        auto c_notes = c_notes_(notes);
-        clingo_logger_print(rep_.get(), static_cast<clingo_message_t>(code), message.data(), message.size(),
-                            location != nullptr ? c_cast(*location) : nullptr, c_notes.data(), c_notes.size());
+        print(Message{code, text, location, notes});
+    }
+
+    //! Output a message unconditionally.
+    //!
+    //! @param message the message
+    void print(Message const &message) const {
+        auto c_notes = std::vector<clingo_note_t>{};
+        c_notes.reserve(message.notes.size());
+        for (auto const &note : message.notes) {
+            c_notes.push_back({
+                note.text.data(),
+                note.text.size(),
+                note.location != nullptr ? c_cast(*note.location) : nullptr,
+            });
+        }
+        auto c_msg = clingo_message_t{
+            static_cast<clingo_message_code_t>(message.code),
+            message.text.data(),
+            message.text.size(),
+            message.location != nullptr ? c_cast(*message.location) : nullptr,
+            c_notes.data(),
+            c_notes.size(),
+        };
+        clingo_logger_print(rep_.get(), &c_msg);
     }
 
     //! Report a message if check() accepts it.
     //!
     //! @param code the message code
-    //! @param message the text of the message
+    //! @param text the text of the message
     //! @param location the location of the message (may be nullptr)
     //! @param notes the notes of the message
-    void log(MessageCode code, std::string_view message, Location const *location = nullptr,
+    void log(MessageCode code, std::string_view text, Location const *location = nullptr,
              std::span<Note const> notes = {}) const {
-        if (check(code)) {
-            print(code, message, location, notes);
+        log(Message{code, text, location, notes});
+    }
+
+    //! Report a message if check() accepts it.
+    //!
+    //! @param message the message
+    void log(Message const &message) const {
+        if (check(message.code)) {
+            print(message);
         }
     }
 
@@ -977,7 +1025,7 @@ class Logger {
     //! @param code the message code
     //! @param enable whether to enable the messages
     void enable(MessageCode code, bool enable) const {
-        clingo_logger_enable(rep_.get(), static_cast<clingo_message_t>(code), enable);
+        clingo_logger_enable(rep_.get(), static_cast<clingo_message_code_t>(code), enable);
     }
 
     //! Check whether messages with the given code might be reported.
@@ -988,7 +1036,7 @@ class Logger {
     //! @param code the message code
     //! @return whether the messages are enabled
     [[nodiscard]] auto enabled(MessageCode code) const -> bool {
-        return clingo_logger_enabled(rep_.get(), static_cast<clingo_message_t>(code));
+        return clingo_logger_enabled(rep_.get(), static_cast<clingo_message_code_t>(code));
     }
 
     //! Set the message limit and reset the number of reported messages.
@@ -1007,7 +1055,9 @@ class Logger {
     //! reported. The default level is MessageCode::info.
     //!
     //! @param level the message code acting as log level
-    void level(MessageCode level) const { clingo_logger_set_level(rep_.get(), static_cast<clingo_message_t>(level)); }
+    void level(MessageCode level) const {
+        clingo_logger_set_level(rep_.get(), static_cast<clingo_message_code_t>(level));
+    }
 
     //! Get the log level.
     //!
@@ -1028,40 +1078,27 @@ class Logger {
     static auto acquire(clingo_logger_t *ptr) { clingo_logger_acquire(ptr); }
     static auto release(clingo_logger_t *ptr) { clingo_logger_release(ptr); }
 
-    static auto c_notes_(std::span<Note const> notes) -> std::vector<clingo_note_t> {
-        auto res = std::vector<clingo_note_t>{};
-        res.reserve(notes.size());
-        for (auto const &note : notes) {
-            res.push_back({
-                note.message.data(),
-                note.message.size(),
-                note.location != nullptr ? c_cast(*note.location) : nullptr,
-            });
-        }
-        return res;
-    }
-    static void output_(clingo_message_t code, char const *message, size_t size, clingo_location_t const *location,
-                        clingo_note_t const *notes, size_t notes_size, void *data) {
+    static void output_(clingo_message_t const *message, void *data) {
         try {
             auto const &output = *static_cast<Output *>(data);
-            auto c_notes = std::span{notes, notes_size};
+            auto c_notes = std::span{message->notes, message->notes_size};
             // NOTE: the locations are reserved upfront so that pointers to them stay valid
             auto locs = std::vector<Location>{};
-            locs.reserve(notes_size + 1);
-            auto cpp_notes = std::vector<Note>{};
-            cpp_notes.reserve(notes_size);
+            locs.reserve(c_notes.size() + 1);
+            auto notes = std::vector<Note>{};
+            notes.reserve(c_notes.size());
             for (auto const &note : c_notes) {
                 Location const *loc = nullptr;
                 if (note.location != nullptr) {
                     loc = &locs.emplace_back(note.location);
                 }
-                cpp_notes.push_back({{note.message, note.size}, loc});
+                notes.push_back({{note.text, note.size}, loc});
             }
             Location const *loc = nullptr;
-            if (location != nullptr) {
-                loc = &locs.emplace_back(location);
+            if (message->location != nullptr) {
+                loc = &locs.emplace_back(message->location);
             }
-            output(static_cast<MessageCode>(code), {message, size}, loc, cpp_notes);
+            output(Message{static_cast<MessageCode>(message->code), {message->text, message->size}, loc, notes});
         } catch (...) {
             Detail::report_logger_error(std::current_exception());
         }

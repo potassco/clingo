@@ -7,7 +7,7 @@ from threading import Barrier
 
 import pytest
 from clingo.control import Control
-from clingo.core import Library
+from clingo.core import Library, Logger, MessageCode
 from clingo.propagate import (
     Assignment,
     CheckMode,
@@ -459,6 +459,31 @@ class TestPropagate:
         mcb = MCB()
         assert self.ctl.solve(on_model=mcb).satisfiable
         assert mcb.symbols == [["a", "b", "c"]]
+
+    def test_init_logger(self):
+        """
+        Test that propagators report messages via the logger of the control.
+        """
+        texts: list[str] = []
+        logger = Logger(lambda msg: texts.append(msg.text))
+        ctl = Control(self.lib, logger=logger)
+        loggers: list[Logger] = []
+
+        class LogPropagator(Propagator):
+            """
+            Propagator logging a message during initialization.
+            """
+
+            def init(self, assignment: Assignment, init: PropagateInit) -> None:
+                loggers.append(init.logger)
+                init.logger.log(MessageCode.Warn, "from init")
+
+        ctl.parse_string("{a}.")
+        ctl.ground()
+        ctl.register_propagator(LogPropagator())
+        assert ctl.solve().satisfiable
+        assert loggers == [logger] and loggers[0] is ctl.logger
+        assert texts == ["from init"]
 
     def test_control(self):
         """

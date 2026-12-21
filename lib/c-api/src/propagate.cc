@@ -310,6 +310,14 @@ extern "C" auto clingo_propagate_init_library(clingo_propagate_init_t const *ini
     CLINGO_CATCH;
 }
 
+extern "C" auto clingo_propagate_init_logger(clingo_propagate_init_t const *init, clingo_logger_t **logger) -> bool {
+    CLINGO_TRY {
+        require(not_null(init, logger));
+        *logger = clingo_control_logger(init->ctl);
+    }
+    CLINGO_CATCH;
+}
+
 extern "C" auto clingo_propagate_init_base(clingo_propagate_init_t const *init, clingo_base_t const **base) -> bool {
     CLINGO_TRY {
         require(not_null(init, base));

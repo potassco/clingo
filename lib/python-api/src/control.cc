@@ -512,6 +512,8 @@ auto py_control_clear(PyObject *self) -> int {
     return 0;
 }
 
+auto py_control_logger(PyObject *self, void *closure) -> PyObject *;
+
 auto py_control_register_propagator(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
     -> PyObject * {
     PyObject *propagator{};
@@ -527,7 +529,9 @@ auto py_control_register_propagator(PyObject *self, PyObject *const *args, Py_ss
         return nullptr;
     }
     auto *c = control_cast(self);
-    if (!py_register_propagator(state->propagator_type, ctl, c->keep, c->library, propagator)) {
+    auto logger = steal(py_control_logger(self, nullptr));
+    if (logger.get() == nullptr ||
+        !py_register_propagator(state->propagator_type, ctl, c->keep, c->library, logger.get(), propagator)) {
         return nullptr;
     }
     Py_RETURN_NONE;

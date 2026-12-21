@@ -948,7 +948,7 @@ class WarningHandler : public Clasp::EventHandler {
             return;
         }
         if (log_->check(MessageCode::warn)) {
-            auto msg = Logger::format(MessageCode::warn, log->msg, nullptr, {}, log_->color());
+            auto msg = Logger::format(Message{MessageCode::warn, log->msg, nullptr, {}}, log_->color());
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
             fprintf(stderr, "%s\n", msg.c_str());
             fflush(stderr);

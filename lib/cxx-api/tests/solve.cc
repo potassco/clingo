@@ -286,11 +286,10 @@ TEST_CASE("solve warnings", "[cxx][solve][warn]") {
     auto outside = std::atomic<bool>{false};
     auto unlocked = std::atomic<int>{0};
     // NOTE: the output function is user code
-    auto logger = Logger{[&](MessageCode code, std::string_view msg, [[maybe_unused]] Location const *loc,
-                             [[maybe_unused]] std::span<Note const> notes) {
-        if (code == MessageCode::warn) {
+    auto logger = Logger{[&](Message const &msg) {
+        if (msg.code == MessageCode::warn) {
             unlocked += outside ? 1 : 0;
-            warnings.emplace_back(msg);
+            warnings.emplace_back(msg.text);
         }
     }};
     auto lib = Library{};

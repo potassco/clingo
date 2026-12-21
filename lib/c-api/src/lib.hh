@@ -143,9 +143,37 @@ inline auto c_cast(CppClingo::Location const *loc) -> clingo_location_t const * 
     return reinterpret_cast<clingo_location_t const *>(loc);
 }
 
+// NOTE: notes have the same members in the same order in both APIs
+static_assert(std::is_standard_layout_v<CppClingo::Note> && std::is_standard_layout_v<clingo_note_t> &&
+              sizeof(CppClingo::Note) == sizeof(clingo_note_t) && alignof(CppClingo::Note) == alignof(clingo_note_t));
+
+//! Cast a C note array to its C++ representation.
+inline auto cpp_cast(clingo_note_t const *notes) -> CppClingo::Note const * {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    return reinterpret_cast<CppClingo::Note const *>(notes);
+}
+
+//! Cast a C++ note array to its C representation.
+inline auto c_cast(CppClingo::Note const *notes) -> clingo_note_t const * {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    return reinterpret_cast<clingo_note_t const *>(notes);
+}
+
 inline auto cpp_cast(clingo_location const *loc) -> CppClingo::Location const * {
     // NOLINTNEXTLINE
     return reinterpret_cast<CppClingo::Location const *>(loc);
+}
+
+//! Convert a C++ message to its C representation.
+inline auto c_message(CppClingo::Message const &msg) -> clingo_message_t {
+    return {
+        static_cast<clingo_message_code_t>(msg.code),
+        msg.text.data(),
+        msg.text.size(),
+        c_cast(msg.loc),
+        c_cast(msg.notes.data()),
+        msg.notes.size(),
+    };
 }
 
 inline auto c_cast(CppClingo::Symbol const *sym) -> clingo_symbol_t const * {
@@ -212,8 +240,8 @@ inline auto valid_lit(clingo_literal_t lit) -> bool {
 }
 
 //! Convert a C message code treating unknown codes as errors.
-inline auto to_message_code(clingo_message_t code) noexcept -> MessageCode {
-    if (code < clingo_message_trace || code > clingo_message_error) {
+inline auto to_message_code(clingo_message_code_t code) noexcept -> MessageCode {
+    if (code < clingo_message_code_trace || code > clingo_message_code_error) {
         return MessageCode::error;
     }
     return static_cast<MessageCode>(code);
@@ -243,16 +271,9 @@ struct clingo_logger {
         if (!callbacks || callbacks->output == nullptr) {
             return nullptr;
         }
-        return [output = callbacks->output, data = callbacks.data()](CppClingo::MessageCode code, std::string_view msg,
-                                                                     CppClingo::Location const *loc,
-                                                                     std::span<CppClingo::Note const> notes) {
-            auto c_notes = std::vector<clingo_note_t>{};
-            c_notes.reserve(notes.size());
-            for (auto const &note : notes) {
-                c_notes.push_back({note.msg.data(), note.msg.size(), CppClingo::CAPI::c_cast(note.loc)});
-            }
-            output(static_cast<clingo_message_t>(code), msg.data(), msg.size(), CppClingo::CAPI::c_cast(loc),
-                   c_notes.data(), c_notes.size(), data);
+        return [output = callbacks->output, data = callbacks.data()](CppClingo::Message const &msg) {
+            auto c_msg = CppClingo::CAPI::c_message(msg);
+            output(&c_msg, data);
         };
     }
 };
