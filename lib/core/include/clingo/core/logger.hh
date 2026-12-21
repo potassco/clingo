@@ -8,9 +8,11 @@
 #include <functional>
 #include <limits>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 #ifndef _WIN32
 #include <unistd.h>
 #else
@@ -70,6 +72,14 @@ class ground_error : public std::runtime_error {
     ground_error() : std::runtime_error{"grounding failed"} {}
 };
 
+//! A note attached to a message.
+//!
+//! Notes point to related source code, for example, to a previous definition.
+struct Note {
+    std::string_view msg; //!< The text of the note.
+    Location const *loc;  //!< The location of the note (may be nullptr).
+};
+
 //! Logger to report messages to stderr or via an output function.
 //!
 //! The logger decides which messages are reported: messages below the log
@@ -78,9 +88,10 @@ class ground_error : public std::runtime_error {
 //! count. Errors are always reported and do not count either.
 //!
 //! Reported messages are passed to the output function or, without one,
-//! printed to stderr. Messages consist of a code, a text, and an optional
-//! location. On stderr, they are printed in the form `<location>: <type>:
-//! <text>`; the text does not include the location and type.
+//! printed to stderr. Messages consist of a code, a text, an optional
+//! location, and a sequence of notes. On stderr, they are printed in the form
+//! `<location>: <type>: <text>` followed by one line `<location>: note:
+//! <text>` per note; the texts do not include the locations and types.
 //!
 //! All state is atomic, so messages can be reported and the logger can be
 //! configured concurrently. The output function may be called concurrently
@@ -89,9 +100,9 @@ class Logger {
   public:
     //! Function to output reported messages.
     //!
-    //! The function receives the message code, the text, and the location of
-    //! the message (nullptr if it has none).
-    using Output = std::function<void(MessageCode, std::string_view, Location const *)>;
+    //! The function receives the message code, the text, the location of the
+    //! message (nullptr if it has none), and its notes.
+    using Output = std::function<void(MessageCode, std::string_view, Location const *, std::span<Note const>)>;
     //! Construct a logger.
     //!
     //! @param output the output function (empty to print to stderr)
@@ -112,9 +123,9 @@ class Logger {
     //! true, the message has to be printed.
     [[nodiscard]] auto check(MessageCode code) -> bool;
     //! Report a message if check() accepts it.
-    void log(MessageCode code, std::string_view msg, Location const *loc = nullptr) {
+    void log(MessageCode code, std::string_view msg, Location const *loc = nullptr, std::span<Note const> notes = {}) {
         if (check(code)) {
-            print(code, msg, loc);
+            print(code, msg, loc, notes);
         }
     }
     //! Enable or disable a message code.
@@ -136,15 +147,16 @@ class Logger {
     //! Whether messages are passed to an output function instead of stderr.
     [[nodiscard]] auto has_output() const -> bool { return output_ != nullptr; }
     //! Unconditionally output a message with a given code.
-    void print(MessageCode code, std::string_view msg, Location const *loc = nullptr);
+    void print(MessageCode code, std::string_view msg, Location const *loc = nullptr, std::span<Note const> notes = {});
     //! Format a message as it is printed to stderr.
     //!
     //! @param code the message code
     //! @param msg the text of the message
     //! @param loc the location of the message (may be nullptr)
+    //! @param notes the notes of the message
     //! @param color whether to color the message type
-    [[nodiscard]] static auto format(MessageCode code, std::string_view msg, Location const *loc, bool color = false)
-        -> std::string;
+    [[nodiscard]] static auto format(MessageCode code, std::string_view msg, Location const *loc,
+                                     std::span<Note const> notes = {}, bool color = false) -> std::string;
     //! Whether messages printed to stderr are colored.
     [[nodiscard]] auto color() const -> bool { return color_.load(std::memory_order_relaxed); }
     //! Set the log level.
@@ -171,22 +183,52 @@ class Logger {
 };
 
 //! Helper class to ease logging.
+//!
+//! The message is output when the reporter is destroyed.
 class Report {
   public:
     //! Construct reporter.
     Report(Logger &p, MessageCode code) : log_(p), code_(code) {}
     //! Construct reporter with additional location information.
     Report(Logger &p, MessageCode code, Location const &loc) : log_(p), code_(code), loc_{loc} {}
+    Report(Report const &other) = delete;
+    Report(Report &&other) = delete;
+    auto operator=(Report const &other) -> Report & = delete;
+    auto operator=(Report &&other) -> Report & = delete;
     //! Destroy the reporter and output message.
     ~Report() noexcept(false) // NOLINT
     {
-        log_.print(code_, out_.view(), loc_ ? &*loc_ : nullptr);
+        flush_note_();
+        auto notes = std::vector<Note>{};
+        notes.reserve(notes_.size());
+        for (auto const &[loc, msg] : notes_) {
+            notes.emplace_back(msg, loc ? &*loc : nullptr);
+        }
+        log_.print(code_, out_.view(), loc_ ? &*loc_ : nullptr, notes);
     }
     //! Get message sink.
     [[nodiscard]] auto out() -> std::ostringstream & { return out_; }
+    //! Start a new note and get its sink.
+    [[nodiscard]] auto note() -> std::ostringstream & { return note_(std::nullopt); }
+    //! Start a new note with the given location and get its sink.
+    [[nodiscard]] auto note(Location const &loc) -> std::ostringstream & { return note_(loc); }
 
   private:
+    auto note_(std::optional<Location> loc) -> std::ostringstream & {
+        flush_note_();
+        notes_.emplace_back(loc, std::string{});
+        return note_out_;
+    }
+    void flush_note_() {
+        if (!notes_.empty()) {
+            notes_.back().second = std::move(note_out_).str();
+            note_out_.str({});
+        }
+    }
+
     std::ostringstream out_;
+    std::ostringstream note_out_;
+    std::vector<std::pair<std::optional<Location>, std::string>> notes_;
     Logger &log_;
     MessageCode code_;
     std::optional<Location> loc_;
@@ -233,10 +275,10 @@ inline auto Logger::enabled(MessageCode code) const -> bool {
            (disabled_.load(std::memory_order_relaxed) & bit) == 0;
 }
 
-inline void Logger::print(MessageCode code, std::string_view msg, Location const *loc) {
+inline void Logger::print(MessageCode code, std::string_view msg, Location const *loc, std::span<Note const> notes) {
     if (output_ != nullptr) {
         try {
-            output_(code, msg, loc);
+            output_(code, msg, loc, notes);
         } catch (std::exception const &e) {
             fprintf(stderr, "logging failed: %s\n", e.what());
             fflush(stderr);
@@ -245,19 +287,31 @@ inline void Logger::print(MessageCode code, std::string_view msg, Location const
             fflush(stderr);
         }
     } else {
-        auto str = format(code, msg, loc, color());
+        auto str = format(code, msg, loc, notes, color());
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
         fprintf(stderr, "%s\n", str.c_str());
         fflush(stderr);
     }
 }
 
-inline auto Logger::format(MessageCode code, std::string_view msg, Location const *loc, bool color) -> std::string {
+inline auto Logger::format(MessageCode code, std::string_view msg, Location const *loc, std::span<Note const> notes,
+                           bool color) -> std::string {
     auto out = std::ostringstream{};
     if (loc != nullptr) {
         out << *loc << ": ";
     }
     out << message_prefix_(code, color) << ": " << msg;
+    for (auto const &note : notes) {
+        out << "\n";
+        if (note.loc != nullptr) {
+            out << *note.loc << ": ";
+        }
+        out << (color ? "\033[36m"
+                        "note"
+                        "\033[0m"
+                      : "note")
+            << ": " << note.msg;
+    }
     return std::move(out).str();
 }
 

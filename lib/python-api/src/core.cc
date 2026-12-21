@@ -8,9 +8,11 @@
 #include <cmath>
 #include <cstdio>
 #include <new>
+#include <span>
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace PyClingo {
 
@@ -352,11 +354,12 @@ auto logger_cast(PyObject *obj) -> PyLoggerObject * {
     return reinterpret_cast<PyLoggerObject *>(obj);
 }
 
-void print_stderr(clingo_message_t code, char const *message, size_t size, clingo_location_t const *location) {
+void print_stderr(clingo_message_t code, char const *message, size_t size, clingo_location_t const *location,
+                  clingo_note_t const *notes, size_t notes_size) {
     // NOTE: a default logger prints the message like clingo does
     clingo_logger_t *logger = nullptr;
     if (clingo_logger_new(nullptr, nullptr, nullptr, 0, &logger)) {
-        clingo_logger_print(logger, code, message, size, location);
+        clingo_logger_print(logger, code, message, size, location, notes, notes_size);
         clingo_logger_release(logger);
         return;
     }
@@ -365,17 +368,46 @@ void print_stderr(clingo_message_t code, char const *message, size_t size, cling
     fflush(stderr);
 }
 
+//! Convert the notes of a message into a list of pairs of texts and locations.
+auto py_notes_new(PyObject *location_type, clingo_note_t const *notes, size_t notes_size) -> PyObject * {
+    auto res = steal(PyList_New(static_cast<Py_ssize_t>(notes_size)));
+    if (res.get() == nullptr) {
+        return nullptr;
+    }
+    auto idx = Py_ssize_t{0};
+    for (auto const &note : std::span{notes, notes_size}) {
+        auto py_msg = steal(PyUnicode_DecodeUTF8(note.message, static_cast<Py_ssize_t>(note.size), "replace"));
+        if (py_msg.get() == nullptr) {
+            return nullptr;
+        }
+        // NOTE: the library of the location is unknown here, so it is not checked
+        auto py_loc =
+            steal(note.location != nullptr ? py_location_new(location_type, 0, note.location) : Py_NewRef(Py_None));
+        if (py_loc.get() == nullptr) {
+            return nullptr;
+        }
+        auto *pair = PyTuple_Pack(2, py_msg.get(), py_loc.get());
+        if (pair == nullptr) {
+            return nullptr;
+        }
+        if (PyList_SetItem(res.get(), idx++, pair) < 0) {
+            return nullptr;
+        }
+    }
+    return res.release();
+}
+
 void logger_output(clingo_message_t code, char const *message, size_t size, clingo_location_t const *location,
-                   void *data) {
+                   clingo_note_t const *notes, size_t notes_size, void *data) {
     // NOTE: Python objects cannot be used anymore once the interpreter is gone
     if (Py_IsInitialized() == 0) {
-        print_stderr(code, message, size, location);
+        print_stderr(code, message, size, location, notes, notes_size);
         return;
     }
     auto gil = GILGuard{};
     auto *out = static_cast<LoggerOutput *>(data);
     if (out->output == nullptr) {
-        print_stderr(code, message, size, location);
+        print_stderr(code, message, size, location, notes, notes_size);
         return;
     }
     // NOTE: the output function might release the logger object
@@ -395,9 +427,10 @@ void logger_output(clingo_message_t code, char const *message, size_t size, clin
     if (py_msg.get() != nullptr) {
         py_loc.get() = location != nullptr ? py_location_new(location_type.get(), 0, location) : Py_NewRef(Py_None);
     }
-    auto res = steal(py_loc.get() != nullptr ? PyObject_CallFunctionObjArgs(output.get(), py_code.get(), py_msg.get(),
-                                                                            py_loc.get(), nullptr)
-                                             : nullptr);
+    auto py_notes = steal(py_loc.get() != nullptr ? py_notes_new(location_type.get(), notes, notes_size) : nullptr);
+    auto res = steal(py_notes.get() != nullptr ? PyObject_CallFunctionObjArgs(output.get(), py_code.get(), py_msg.get(),
+                                                                              py_loc.get(), py_notes.get(), nullptr)
+                                               : nullptr);
     if (res.get() == nullptr) {
         PyErr_WriteUnraisable(output.get());
     }
@@ -446,15 +479,8 @@ auto parse_message_type(PyObject *self, PyObject *obj, clingo_message_t *code) -
     return parse_num(obj, code, "message_type");
 }
 
-auto parse_message(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames, char const *fname,
-                   clingo_message_t *code, std::string_view *message, clingo_location_t const **location) -> bool {
-    PyObject *type = unset_arg();
-    PyObject *msg = unset_arg();
-    PyObject *loc = nullptr;
-    if (!parse_args(fname, {"message_type", "message"}, {"location"}, args, nargs, kwnames, {&type, &msg, &loc}) ||
-        !parse_message_type(self, type, code)) {
-        return false;
-    }
+//! Get an optional location from a Python object.
+auto parse_location(PyObject *self, PyObject *loc, clingo_location_t const **location) -> bool {
     *location = nullptr;
     if (loc != nullptr && loc != Py_None) {
         auto *state = state_of(self);
@@ -464,12 +490,79 @@ auto parse_message(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyOb
             return false;
         }
     }
-    Py_ssize_t size = 0;
-    auto const *str = PyUnicode_AsUTF8AndSize(msg, &size);
-    if (str == nullptr) {
+    return true;
+}
+
+//! Get a string view from a Python string.
+auto parse_text(PyObject *obj, char const **text, size_t *size) -> bool {
+    Py_ssize_t len = 0;
+    *text = PyUnicode_AsUTF8AndSize(obj, &len);
+    *size = static_cast<size_t>(len);
+    return *text != nullptr;
+}
+
+//! A message passed from Python.
+//!
+//! The texts and locations are borrowed from the Python objects kept alive by
+//! this object.
+struct PyMessage {
+    clingo_message_t code{0};
+    std::string_view message;
+    clingo_location_t const *location{nullptr};
+    std::vector<clingo_note_t> notes;
+    std::vector<PyGuard> keep;
+};
+
+auto parse_notes(PyObject *self, PyObject *obj, PyMessage *msg) -> bool {
+    if (obj == nullptr || obj == Py_None) {
+        return true;
+    }
+    auto it = steal(PyObject_GetIter(obj));
+    if (it.get() == nullptr) {
         return false;
     }
-    *message = {str, static_cast<size_t>(size)};
+    while (true) {
+        auto item = steal(PyIter_Next(it.get()));
+        if (item.get() == nullptr) {
+            return PyErr_Occurred() == nullptr;
+        }
+        auto size = PySequence_Size(item.get());
+        if (size != 2) {
+            if (size >= 0 || PyErr_ExceptionMatches(PyExc_TypeError) != 0) {
+                PyErr_Clear();
+                PyErr_SetString(PyExc_TypeError, "note must be a pair (message, location)");
+            }
+            return false;
+        }
+        // NOTE: the guards kept by the message keep the text and location alive
+        auto text = steal(PySequence_GetItem(item.get(), 0));
+        auto loc = steal(text.get() != nullptr ? PySequence_GetItem(item.get(), 1) : nullptr);
+        auto note = clingo_note_t{};
+        if (loc.get() == nullptr || !parse_text(text.get(), &note.message, &note.size) ||
+            !parse_location(self, loc.get(), &note.location)) {
+            return false;
+        }
+        msg->notes.push_back(note);
+        msg->keep.emplace_back(std::move(text));
+        msg->keep.emplace_back(std::move(loc));
+    }
+}
+
+auto parse_message(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames, char const *fname,
+                   PyMessage *msg) -> bool {
+    PyObject *type = unset_arg();
+    PyObject *text = unset_arg();
+    PyObject *loc = nullptr;
+    PyObject *notes = nullptr;
+    char const *str = nullptr;
+    size_t size = 0;
+    if (!parse_args(fname, {"message_type", "message"}, {"location", "notes"}, args, nargs, kwnames,
+                    {&type, &text, &loc, &notes}) ||
+        !parse_message_type(self, type, &msg->code) || !parse_location(self, loc, &msg->location) ||
+        !parse_text(text, &str, &size) || !parse_notes(self, notes, msg)) {
+        return false;
+    }
+    msg->message = {str, size};
     return true;
 }
 
@@ -553,24 +646,22 @@ auto py_logger_check(PyObject *self, PyObject *message_type) -> PyObject * {
 }
 
 auto py_logger_print(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames) -> PyObject * {
-    auto code = clingo_message_t{0};
-    auto message = std::string_view{};
-    clingo_location_t const *location = nullptr;
-    if (!parse_message(self, args, nargs, kwnames, "print", &code, &message, &location)) {
+    auto msg = PyMessage{};
+    if (!parse_message(self, args, nargs, kwnames, "print", &msg)) {
         return nullptr;
     }
-    clingo_logger_print(logger_cast(self)->logger, code, message.data(), message.size(), location);
+    clingo_logger_print(logger_cast(self)->logger, msg.code, msg.message.data(), msg.message.size(), msg.location,
+                        msg.notes.data(), msg.notes.size());
     Py_RETURN_NONE;
 }
 
 auto py_logger_log(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames) -> PyObject * {
-    auto code = clingo_message_t{0};
-    auto message = std::string_view{};
-    clingo_location_t const *location = nullptr;
-    if (!parse_message(self, args, nargs, kwnames, "log", &code, &message, &location)) {
+    auto msg = PyMessage{};
+    if (!parse_message(self, args, nargs, kwnames, "log", &msg)) {
         return nullptr;
     }
-    clingo_logger_log(logger_cast(self)->logger, code, message.data(), message.size(), location);
+    clingo_logger_log(logger_cast(self)->logger, msg.code, msg.message.data(), msg.message.size(), msg.location,
+                      msg.notes.data(), msg.notes.size());
     Py_RETURN_NONE;
 }
 

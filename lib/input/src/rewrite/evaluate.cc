@@ -199,18 +199,6 @@ class Evaluate {
         return store_->fun_ref(term.name(), args.value(), false);
     }
 
-    struct ErrorContext {
-        friend auto operator<<(std::ostream &out, ErrorContext const &ctx) -> std::ostream & {
-            if (ctx.root != nullptr) {
-                out << "\n"
-                    << location(*ctx.root) << ": note: operation appears in:\n"
-                    << "  " << *ctx.root << "\n";
-            }
-            return out;
-        }
-        StmConst const *root;
-    };
-
     auto operator()(TermAbs const &term) const -> std::optional<Symbol> {
         if (term.pool().size() != 1) {
             return std::nullopt;
@@ -273,7 +261,9 @@ class Evaluate {
             auto rep = Report{*log_, MessageCode::error, loc};
             rep.out() << "operation undefined:\n  ";
             print(rep.out());
-            rep.out() << ErrorContext{root_};
+            if (root_ != nullptr) {
+                rep.note(location(*root_)) << "operation appears in:\n  " << *root_;
+            }
         }
     }
 
@@ -379,11 +369,9 @@ void evaluate_const(Logger &log, SymbolStore &store, std::vector<StmConst> const
                 it.value() = id_stm;
             } else if (stm_b.type() == stm_a.type()) {
                 ret = false;
-                CLINGO_REPORT_LOC(log, error, location(stm_a))
-                    << "redefinition of constant:\n"
-                    << "  " << stm_a << "\n"
-                    << location(stm_b) << ": note: redefinition of constant:\n"
-                    << "  " << stm_b << "\n";
+                auto rep = Report{log, MessageCode::error, location(stm_a)};
+                rep.out() << "redefinition of constant:\n  " << stm_a;
+                rep.note(location(stm_b)) << "previous definition:\n  " << stm_b;
             }
         }
         ++id_stm;
@@ -409,11 +397,9 @@ void evaluate_const(Logger &log, SymbolStore &store, std::vector<StmConst> const
                         if (it->second.first.type() < stm.type()) {
                             it.value() = std::pair(stm, SharedSymbol(*value));
                         } else if (it->second.first.type() == stm.type()) {
-                            CLINGO_REPORT_LOC(log, error, location(stm))
-                                << "redefinition of constant:\n"
-                                << "  " << stm << "\n"
-                                << location(it->second.first) << ": note: redefinition of constant:\n"
-                                << "  " << it->second.first << "\n";
+                            auto rep = Report{log, MessageCode::error, location(stm)};
+                            rep.out() << "redefinition of constant:\n  " << stm;
+                            rep.note(location(it->second.first)) << "previous definition:\n  " << it->second.first;
                             ret = false;
                         }
                     }
@@ -423,10 +409,10 @@ void evaluate_const(Logger &log, SymbolStore &store, std::vector<StmConst> const
             // NOTE: the first definition is the location of the message
             auto const &head = stms[scc.front()];
             auto rep = Report{log, MessageCode::error, location(head)};
-            rep.out() << "cyclic constant definition:\n  " << head << "\n";
+            rep.out() << "cyclic constant definition:\n  " << head;
             for (auto id_stm : std::span{scc}.subspan(1)) {
                 auto const &stm = stms[id_stm];
-                rep.out() << location(stm) << ": note: cyclic constant definition:\n  " << stm << "\n";
+                rep.note(location(stm)) << "cyclic constant definition:\n  " << stm;
             }
             ret = false;
         }

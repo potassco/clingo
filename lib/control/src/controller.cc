@@ -21,7 +21,6 @@
 #include <atomic>
 #include <cstdio>
 #include <exception>
-#include <format>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -949,7 +948,7 @@ class WarningHandler : public Clasp::EventHandler {
             return;
         }
         if (log_->check(MessageCode::warn)) {
-            auto msg = Logger::format(MessageCode::warn, log->msg, nullptr, log_->color());
+            auto msg = Logger::format(MessageCode::warn, log->msg, nullptr, {}, log_->color());
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
             fprintf(stderr, "%s\n", msg.c_str());
             fflush(stderr);

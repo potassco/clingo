@@ -154,7 +154,7 @@ class TestCore:
         """
         msgs: list[tuple[MessageType, str, str | None]] = []
         logger = Logger(
-            lambda t, m, l: msgs.append((t, m, str(l) if l is not None else None))
+            lambda t, m, l, n: msgs.append((t, m, str(l) if l is not None else None))
         )
         assert logger.limit == 25
         lib = Library()
@@ -184,12 +184,52 @@ class TestCore:
         with pytest.raises(TypeError):
             logger.print(MessageType.Debug, "printed", pos)  # type: ignore
 
+    def test_logger_notes(self):
+        """
+        Test that notes are passed to the output function with their message.
+        """
+        msgs: list[tuple[str, list[tuple[str, str | None]]]] = []
+
+        def output(
+            message_type: MessageType,
+            message: str,
+            location: Location | None,
+            notes: list[tuple[str, Location | None]],
+        ) -> None:
+            msgs.append(
+                (message, [(m, str(l) if l is not None else None) for m, l in notes])
+            )
+
+        lib = Library()
+        logger = Logger(output)
+        ctl = Control(lib, logger=logger)
+        ctl.parse_string("#const a=1.\n#const a=2.")
+        with pytest.raises(RuntimeError):
+            ctl.ground()
+        assert msgs == [
+            (
+                "redefinition of constant:\n  #const a=2. [default]",
+                [("previous definition:\n  #const a=1. [default]", "<string>:1:1-12")],
+            )
+        ]
+        msgs.clear()
+        pos = Position(lib, "f.lp", 2, 1)
+        logger.print(
+            MessageType.Warn, "x", notes=[("a", Location(pos, pos)), ("b", None)]
+        )
+        logger.log(MessageType.Warn, "y", None, (("c", None),))
+        assert msgs == [("x", [("a", "f.lp:2:1-1"), ("b", None)]), ("y", [("c", None)])]
+        for notes in ([("a",)], [("a", None, None)], [(1, None)], [("a", pos)], 42):
+            with pytest.raises(TypeError):
+                logger.print(MessageType.Warn, "x", notes=notes)  # type: ignore
+        assert len(msgs) == 2
+
     def test_logger_filter(self):
         """
         Test that disabled messages and the limit drop messages.
         """
         msgs: list[MessageType] = []
-        logger = Logger(lambda t, m, l: msgs.append(t), limit=1)
+        logger = Logger(lambda t, m, l, n: msgs.append(t), limit=1)
         logger.enable(MessageType.OperationUndefined, False)
         assert not logger.enabled(MessageType.OperationUndefined)
         assert not logger.enabled(MessageType.Debug)
@@ -246,7 +286,7 @@ class TestCore:
         """
         msgs: list[MessageType] = []
         lib = Library()
-        logger = Logger(lambda t, m, l: msgs.append(t), limit=2)
+        logger = Logger(lambda t, m, l, n: msgs.append(t), limit=2)
         for _ in range(2):
             ctl = Control(lib, logger=logger)
             ctl.parse_string("p(1/0). q(2/0).")
@@ -264,7 +304,7 @@ class TestCore:
         """
         lib = Library()
         msgs: list[MessageType] = []
-        logger = Logger(lambda t, m, l: msgs.append(t))
+        logger = Logger(lambda t, m, l, n: msgs.append(t))
         with pytest.raises(RuntimeError):
             parse_term(lib, "f(", logger)
         with pytest.raises(RuntimeError):
@@ -295,7 +335,10 @@ class TestCore:
         """
 
         def output(
-            message_type: MessageType, message: str, location: Location | None
+            message_type: MessageType,
+            message: str,
+            location: Location | None,
+            notes: list[tuple[str, Location | None]],
         ) -> None:
             raise ValueError(message_type.name)
 
@@ -314,7 +357,7 @@ class TestCore:
         Test that the search thread can report messages while Python waits.
         """
         msgs: list[str] = []
-        logger = Logger(lambda t, m, l: msgs.append(m), limit=0)
+        logger = Logger(lambda t, m, l, n: msgs.append(m), limit=0)
         ctl = Control(Library(), ["0"], logger)
         ctl.parse_string("{ a; b }.")
         ctl.ground()
@@ -332,7 +375,7 @@ class TestCore:
         """
         msgs: list[MessageType] = []
         lib = Library()
-        ctl = Control(lib, logger=Logger(lambda t, m, l: msgs.append(t)))
+        ctl = Control(lib, logger=Logger(lambda t, m, l, n: msgs.append(t)))
         gc.collect()
         ctl.parse_string("q :- r.")
         ctl.ground()
@@ -351,7 +394,11 @@ class TestCore:
             owner: object = None
 
             def __call__(
-                self, message_type: MessageType, message: str, location: Location | None
+                self,
+                message_type: MessageType,
+                message: str,
+                location: Location | None,
+                notes: list[tuple[str, Location | None]],
             ) -> None:
                 pass
 

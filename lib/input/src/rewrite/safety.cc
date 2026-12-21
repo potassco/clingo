@@ -318,10 +318,9 @@ void report(Logger &log, VariableSet const &vars, VariableSet const &bound, auto
     VariableVec unsafe;
     std::ranges::copy_if(vars, std::back_inserter(unsafe), [&bound](auto const &var) { return !bound.contains(var); });
     std::ranges::sort(unsafe);
-    CLINGO_REPORT_LOC(log, error, location(x)) << "unsafe variables in:\n"
-                                               << "  " << x << "\n"
-                                               << "note: the following variables are unsafe:\n"
-                                               << "  " << Util::p_range(unsafe, ", ");
+    auto rep = Report{log, MessageCode::error, location(x)};
+    rep.out() << "unsafe variables in:\n  " << x;
+    rep.note() << "the following variables are unsafe:\n  " << Util::p_range(unsafe, ", ");
 }
 
 auto report_local(Logger &log, VariableSet const &global, VariableSet const &bound, auto const &x) {

@@ -31,8 +31,8 @@ inline auto default_store() -> SymbolStore & {
 class ParseHelper {
   public:
     ParseHelper()
-        : log_{[this](MessageCode code, std::string_view str, Location const *loc) {
-              push_(code, Logger::format(code, str, loc));
+        : log_{[this](MessageCode code, std::string_view str, Location const *loc, std::span<Note const> notes) {
+              push_(code, Logger::format(code, str, loc, notes));
           }},
           store_{default_store()}, prs_{log_, store_} {
         ctx_.init({}, "__A_");

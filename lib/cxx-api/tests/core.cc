@@ -7,6 +7,7 @@
 
 #include "cbs.hh"
 
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <unordered_set>
@@ -36,9 +37,14 @@ TEST_CASE("core logger", "[cxx][core][logger]") {
     auto lib = Library{};
     auto msgs = std::vector<std::pair<MessageCode, std::string>>{};
     auto locs = std::vector<std::string>{};
-    auto logger = Logger{[&](MessageCode code, std::string_view msg, Location const *loc) {
+    auto notes = std::vector<std::string>{};
+    auto logger = Logger{[&](MessageCode code, std::string_view msg, Location const *loc, std::span<Note const> ns) {
         msgs.emplace_back(code, msg);
         locs.emplace_back(loc != nullptr ? loc->to_string() : "");
+        for (auto const &note : ns) {
+            notes.emplace_back((note.location != nullptr ? note.location->to_string() : "") + ": " +
+                               std::string{note.message});
+        }
     }};
     auto codes = [&] {
         auto res = std::vector<MessageCode>{};
@@ -70,6 +76,21 @@ TEST_CASE("core logger", "[cxx][core][logger]") {
         auto loc = Location{pos, pos};
         logger.print(MessageCode::error, "custom", &loc);
         REQUIRE(locs.back() == "f.lp:2:1-1");
+    }
+    SECTION("notes") {
+        // notes are passed to the output function together with their message
+        auto ctl = Control{lib, {}, &logger};
+        ctl.parse_string("#const a=1.\n#const a=2.");
+        REQUIRE_THROWS(ctl.ground());
+        REQUIRE(msgs == decltype(msgs){{MessageCode::error, "redefinition of constant:\n  #const a=2. [default]"}});
+        REQUIRE(notes == std::vector<std::string>{"<string>:1:1-12: previous definition:\n  #const a=1. [default]"});
+        // notes can be passed to the logger and keep their order
+        notes.clear();
+        auto pos = Position{lib, "f.lp", 2, 1};
+        auto loc = Location{pos, pos};
+        auto custom = std::vector<Note>{{"first", &loc}, {"second", nullptr}};
+        logger.print(MessageCode::warn, "custom", nullptr, custom);
+        REQUIRE(notes == std::vector<std::string>{"f.lp:2:1-1: first", ": second"});
     }
     SECTION("filter") {
         logger.enable(MessageCode::operation_undefined, false);
@@ -137,7 +158,8 @@ TEST_CASE("core logger", "[cxx][core][logger]") {
     }
     SECTION("nested") {
         // the output function may use the logger again
-        auto nested = Logger{[&](MessageCode code, std::string_view msg, [[maybe_unused]] Location const *loc) {
+        auto nested = Logger{[&](MessageCode code, std::string_view msg, [[maybe_unused]] Location const *loc,
+                                 [[maybe_unused]] std::span<Note const> notes) {
             msgs.emplace_back(code, msg);
             if (code == MessageCode::warn) {
                 logger.log(MessageCode::info, "nested");

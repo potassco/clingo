@@ -8,6 +8,8 @@
 #include <cstring>
 #include <exception>
 #include <mutex>
+#include <span>
+#include <vector>
 
 using namespace CppClingo::CAPI;
 
@@ -121,14 +123,25 @@ extern "C" auto clingo_logger_check(clingo_logger_t *logger, clingo_message_t co
     return logger->log.check(to_message_code(code));
 }
 
+static auto cpp_notes(clingo_note_t const *notes, size_t size) -> std::vector<CppClingo::Note> {
+    auto res = std::vector<CppClingo::Note>{};
+    res.reserve(size);
+    for (auto const &note : std::span{notes, size}) {
+        res.emplace_back(std::string_view{note.message, note.size}, cpp_cast(note.location));
+    }
+    return res;
+}
+
 extern "C" void clingo_logger_print(clingo_logger_t *logger, clingo_message_t code, char const *message, size_t size,
-                                    clingo_location_t const *location) {
-    logger->log.print(to_message_code(code), {message, size}, cpp_cast(location));
+                                    clingo_location_t const *location, clingo_note_t const *notes, size_t notes_size) {
+    logger->log.print(to_message_code(code), {message, size}, cpp_cast(location), cpp_notes(notes, notes_size));
 }
 
 extern "C" void clingo_logger_log(clingo_logger_t *logger, clingo_message_t code, char const *message, size_t size,
-                                  clingo_location_t const *location) {
-    logger->log.log(to_message_code(code), {message, size}, cpp_cast(location));
+                                  clingo_location_t const *location, clingo_note_t const *notes, size_t notes_size) {
+    if (logger->log.check(to_message_code(code))) {
+        clingo_logger_print(logger, code, message, size, location, notes, notes_size);
+    }
 }
 
 extern "C" void clingo_logger_enable(clingo_logger_t *logger, clingo_message_t code, bool enable) {

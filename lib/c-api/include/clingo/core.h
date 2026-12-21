@@ -137,20 +137,32 @@ typedef int clingo_message_t;
 //! Represents a source code location marking its beginning and end.
 typedef struct clingo_location clingo_location_t;
 
+//! A note attached to a message pointing to related source code.
+typedef struct clingo_note {
+    char const *message;               //!< the text of the note
+    size_t size;                       //!< the size of the text
+    clingo_location_t const *location; //!< the location of the note (may be NULL)
+} clingo_note_t;
+
 //! Callback to output a reported message.
 //!
-//! The message text does not include the location and the message type. When
-//! printed to stderr, messages have the form `<location>: <type>: <message>`.
+//! The message and note texts do not include the locations and types. When
+//! printed to stderr, messages have the form `<location>: <type>: <message>`
+//! followed by one line `<location>: note: <message>` per note.
 //!
 //! @param[in] code the message code
 //! @param[in] message the text of the message
 //! @param[in] size the size of the text
-//! @param[in] location the location of the message (NULL if it has none);
-//!                     it is only valid during the call and refers to the
-//!                     library of the reporting object
+//! @param[in] location the location of the message (NULL if it has none)
+//! @param[in] notes the notes of the message
+//! @param[in] notes_size the number of notes
 //! @param[in] data user data for the callback
+//!
+//! Locations, notes, and texts are only valid during the call; locations
+//! refer to the library of the reporting object.
 typedef void (*clingo_logger_output_t)(clingo_message_t code, char const *message, size_t size,
-                                       clingo_location_t const *location, void *data);
+                                       clingo_location_t const *location, clingo_note_t const *notes, size_t notes_size,
+                                       void *data);
 
 //! A logger deciding which messages are reported and passing them on.
 //!
@@ -255,8 +267,11 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_logger_check(clingo_logger_t *logger, clin
 //! @param[in] message the text of the message
 //! @param[in] size the size of the text
 //! @param[in] location the location of the message (may be NULL)
+//! @param[in] notes the notes of the message
+//! @param[in] notes_size the number of notes
 CLINGO_VISIBILITY_DEFAULT void clingo_logger_print(clingo_logger_t *logger, clingo_message_t code, char const *message,
-                                                   size_t size, clingo_location_t const *location);
+                                                   size_t size, clingo_location_t const *location,
+                                                   clingo_note_t const *notes, size_t notes_size);
 
 //! Report a message if clingo_logger_check() accepts it.
 //!
@@ -265,8 +280,11 @@ CLINGO_VISIBILITY_DEFAULT void clingo_logger_print(clingo_logger_t *logger, clin
 //! @param[in] message the text of the message
 //! @param[in] size the size of the text
 //! @param[in] location the location of the message (may be NULL)
+//! @param[in] notes the notes of the message
+//! @param[in] notes_size the number of notes
 CLINGO_VISIBILITY_DEFAULT void clingo_logger_log(clingo_logger_t *logger, clingo_message_t code, char const *message,
-                                                 size_t size, clingo_location_t const *location);
+                                                 size_t size, clingo_location_t const *location,
+                                                 clingo_note_t const *notes, size_t notes_size);
 
 //! Enable or disable messages with the given code.
 //!

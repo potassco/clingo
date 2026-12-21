@@ -866,13 +866,20 @@ inline void report_logger_error(std::exception_ptr const &exc) noexcept {
 
 } // namespace Detail
 
+//! A note attached to a message pointing to related source code.
+struct Note {
+    std::string_view message;          //!< The text of the note.
+    Location const *location{nullptr}; //!< The location of the note (may be nullptr).
+};
+
 //! A logger deciding which messages are reported and passing them on.
 //!
 //! A logger drops messages below its log level and with disabled codes, and
 //! reports at most its limit of info messages and warnings; trace and debug
 //! messages do not count. Errors are always reported and do not count either.
 //! Reported messages are passed to the output function of the logger or, if
-//! it has none, printed to stderr in the form `<location>: <type>: <message>`.
+//! it has none, printed to stderr in the form `<location>: <type>: <message>`
+//! followed by one line `<location>: note: <message>` per note.
 //!
 //! Loggers are reference counted and copies refer to the same logger. Objects
 //! reporting messages, like Control, keep a reference to the logger they are
@@ -889,9 +896,11 @@ class Logger {
     //! The function to output reported messages.
     //!
     //! It receives the message code, the text of the message without location
-    //! and message type, and the location of the message (nullptr if it has
-    //! none). The location is only valid during the call.
-    using Output = std::function<void(MessageCode code, std::string_view message, Location const *location)>;
+    //! and message type, the location of the message (nullptr if it has none),
+    //! and its notes. Texts, locations, and notes are only valid during the
+    //! call.
+    using Output = std::function<void(MessageCode code, std::string_view message, Location const *location,
+                                      std::span<Note const> notes)>;
 
     //! The default message limit.
     static constexpr size_t default_limit = 25;
@@ -929,12 +938,23 @@ class Logger {
 
     //! Output a message unconditionally.
     //!
+    //! Notes can be passed inline using std::to_array; temporary texts stay
+    //! valid until the end of the call:
+    //! @code{.cpp}
+    //! logger.print(MessageCode::error, std::format("redefinition of {}", name), &loc,
+    //!              std::to_array<Note>({{std::format("previous definition of {}", name), &prev_loc},
+    //!                                   {"definitions must be unique"}}));
+    //! @endcode
+    //!
     //! @param code the message code
     //! @param message the text of the message
     //! @param location the location of the message (may be nullptr)
-    void print(MessageCode code, std::string_view message, Location const *location = nullptr) const {
+    //! @param notes the notes of the message
+    void print(MessageCode code, std::string_view message, Location const *location = nullptr,
+               std::span<Note const> notes = {}) const {
+        auto c_notes = c_notes_(notes);
         clingo_logger_print(rep_.get(), static_cast<clingo_message_t>(code), message.data(), message.size(),
-                            location != nullptr ? c_cast(*location) : nullptr);
+                            location != nullptr ? c_cast(*location) : nullptr, c_notes.data(), c_notes.size());
     }
 
     //! Report a message if check() accepts it.
@@ -942,9 +962,12 @@ class Logger {
     //! @param code the message code
     //! @param message the text of the message
     //! @param location the location of the message (may be nullptr)
-    void log(MessageCode code, std::string_view message, Location const *location = nullptr) const {
-        clingo_logger_log(rep_.get(), static_cast<clingo_message_t>(code), message.data(), message.size(),
-                          location != nullptr ? c_cast(*location) : nullptr);
+    //! @param notes the notes of the message
+    void log(MessageCode code, std::string_view message, Location const *location = nullptr,
+             std::span<Note const> notes = {}) const {
+        if (check(code)) {
+            print(code, message, location, notes);
+        }
     }
 
     //! Enable or disable messages with the given code.
@@ -1005,16 +1028,40 @@ class Logger {
     static auto acquire(clingo_logger_t *ptr) { clingo_logger_acquire(ptr); }
     static auto release(clingo_logger_t *ptr) { clingo_logger_release(ptr); }
 
+    static auto c_notes_(std::span<Note const> notes) -> std::vector<clingo_note_t> {
+        auto res = std::vector<clingo_note_t>{};
+        res.reserve(notes.size());
+        for (auto const &note : notes) {
+            res.push_back({
+                note.message.data(),
+                note.message.size(),
+                note.location != nullptr ? c_cast(*note.location) : nullptr,
+            });
+        }
+        return res;
+    }
     static void output_(clingo_message_t code, char const *message, size_t size, clingo_location_t const *location,
-                        void *data) {
+                        clingo_note_t const *notes, size_t notes_size, void *data) {
         try {
             auto const &output = *static_cast<Output *>(data);
-            if (location != nullptr) {
-                auto loc = Location{location};
-                output(static_cast<MessageCode>(code), {message, size}, &loc);
-            } else {
-                output(static_cast<MessageCode>(code), {message, size}, nullptr);
+            auto c_notes = std::span{notes, notes_size};
+            // NOTE: the locations are reserved upfront so that pointers to them stay valid
+            auto locs = std::vector<Location>{};
+            locs.reserve(notes_size + 1);
+            auto cpp_notes = std::vector<Note>{};
+            cpp_notes.reserve(notes_size);
+            for (auto const &note : c_notes) {
+                Location const *loc = nullptr;
+                if (note.location != nullptr) {
+                    loc = &locs.emplace_back(note.location);
+                }
+                cpp_notes.push_back({{note.message, note.size}, loc});
             }
+            Location const *loc = nullptr;
+            if (location != nullptr) {
+                loc = &locs.emplace_back(location);
+            }
+            output(static_cast<MessageCode>(code), {message, size}, loc, cpp_notes);
         } catch (...) {
             Detail::report_logger_error(std::current_exception());
         }

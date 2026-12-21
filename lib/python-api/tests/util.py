@@ -17,7 +17,12 @@ needs_threads = pytest.mark.skipif(WASM, reason="threads are not supported")
 needs_processes = pytest.mark.skipif(WASM, reason="processes are not supported")
 
 
-def format_message(code: MessageType, message: str, location: Location | None) -> str:
+def format_message(
+    code: MessageType,
+    message: str,
+    location: Location | None,
+    notes: list[tuple[str, Location | None]],
+) -> str:
     """
     Format a message like clingo does when printing to stderr.
     """
@@ -29,8 +34,10 @@ def format_message(code: MessageType, message: str, location: Location | None) -
         kind = "warning"
     else:
         kind = "error"
-    prefix = f"{location}: " if location is not None else ""
-    return f"{prefix}{kind}: {message}"
+    lines = [(message, location, kind)] + [(m, l, "note") for m, l in notes]
+    return "\n".join(
+        f"{l}: {k}: {m}" if l is not None else f"{k}: {m}" for m, l, k in lines
+    )
 
 
 def function_logger(fun: Callable[[MessageType, str], None]) -> Logger:
@@ -38,7 +45,8 @@ def function_logger(fun: Callable[[MessageType, str], None]) -> Logger:
     Create a logger without limit forwarding formatted messages to a function.
     """
     return Logger(
-        lambda code, msg, loc: fun(code, format_message(code, msg, loc)), limit=0
+        lambda code, msg, loc, notes: fun(code, format_message(code, msg, loc, notes)),
+        limit=0,
     )
 
 

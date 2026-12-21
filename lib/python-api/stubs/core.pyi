@@ -11,7 +11,7 @@ Examples
 ```
 """
 
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from enum import IntEnum
 from typing import Any, Protocol, TypeVar, type_check_only
 
@@ -84,10 +84,12 @@ class Logger:
     reports at most `limit` info messages and warnings; trace and debug
     messages do not count. Errors are always reported and do not count either.
     Reported messages are passed to the output function of the logger or, if
-    it has none, printed to stderr in the form `<location>: <type>: <message>`.
-    The output function receives the message type, the text of the message
-    without location and type, and the location of the message (`None` if it
-    has none).
+    it has none, printed to stderr in the form `<location>: <type>: <message>`
+    followed by one line `<location>: note: <message>` per note. The output
+    function receives the message type, the text of the message without
+    location and type, the location of the message (`None` if it has none),
+    and its notes. Notes point to related source code and are given as a list
+    of pairs of texts and locations.
 
     Loggers can be passed to control objects, rewrite contexts, programs,
     applications, and the parse functions. Passing a logger to several objects
@@ -105,7 +107,7 @@ class Logger:
     >>> from clingo.core import Library, Logger, MessageType
     >>> from clingo.control import Control
     >>> messages = []
-    >>> logger = Logger(lambda t, m, l: messages.append((t, m, str(l))), limit=0)
+    >>> logger = Logger(lambda t, m, l, n: messages.append((t, m, str(l))), limit=0)
     >>> ctl = Control(Library(), logger=logger)
     >>> ctl.parse_string("a :- b.")
     >>> ctl.ground()
@@ -121,7 +123,13 @@ class Logger:
 
     def __init__(
         self,
-        output: Callable[[MessageType, str, Location | None], None] | None = None,
+        output: (
+            Callable[
+                [MessageType, str, Location | None, list[tuple[str, Location | None]]],
+                None,
+            ]
+            | None
+        ) = None,
         limit: int = 25,
     ) -> None:
         """
@@ -149,7 +157,11 @@ class Logger:
         """
 
     def print(
-        self, message_type: MessageType, message: str, location: Location | None = None
+        self,
+        message_type: MessageType,
+        message: str,
+        location: Location | None = None,
+        notes: Sequence[tuple[str, Location | None]] = (),
     ) -> None:
         """
         Output a message unconditionally.
@@ -158,10 +170,15 @@ class Logger:
             message_type: The type of the message.
             message: The text of the message.
             location: The location of the message.
+            notes: The notes of the message as pairs of texts and locations.
         """
 
     def log(
-        self, message_type: MessageType, message: str, location: Location | None = None
+        self,
+        message_type: MessageType,
+        message: str,
+        location: Location | None = None,
+        notes: Sequence[tuple[str, Location | None]] = (),
     ) -> None:
         """
         Report a message if `check` accepts it.
@@ -170,6 +187,7 @@ class Logger:
             message_type: The type of the message.
             message: The text of the message.
             location: The location of the message.
+            notes: The notes of the message as pairs of texts and locations.
         """
 
     def enable(self, message_type: MessageType, enable: bool = True) -> None:

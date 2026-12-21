@@ -141,11 +141,9 @@ void Program::join_(Logger &log, SymbolStore &store, UnprocessedProgram const &p
                     if (!default_parts_ || default_parts_->type() < stm.type()) {
                         default_parts_ = stm;
                     } else if (default_parts_->type() == stm.type()) {
-                        CLINGO_REPORT_LOC(log, error, stm.loc())
-                            << "multiple parts directives with the same precedence:\n"
-                            << "  " << stm << "\n"
-                            << default_parts_->loc() << ": note: previous parts directive:\n"
-                            << "  " << *default_parts_;
+                        auto rep = Report{log, MessageCode::error, stm.loc()};
+                        rep.out() << "multiple parts directives with the same precedence:\n  " << stm;
+                        rep.note(default_parts_->loc()) << "previous parts directive:\n  " << *default_parts_;
                         throw std::runtime_error("joining failed");
                     }
                 } else {

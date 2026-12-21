@@ -244,8 +244,15 @@ struct clingo_logger {
             return nullptr;
         }
         return [output = callbacks->output, data = callbacks.data()](CppClingo::MessageCode code, std::string_view msg,
-                                                                     CppClingo::Location const *loc) {
-            output(static_cast<clingo_message_t>(code), msg.data(), msg.size(), CppClingo::CAPI::c_cast(loc), data);
+                                                                     CppClingo::Location const *loc,
+                                                                     std::span<CppClingo::Note const> notes) {
+            auto c_notes = std::vector<clingo_note_t>{};
+            c_notes.reserve(notes.size());
+            for (auto const &note : notes) {
+                c_notes.push_back({note.msg.data(), note.msg.size(), CppClingo::CAPI::c_cast(note.loc)});
+            }
+            output(static_cast<clingo_message_t>(code), msg.data(), msg.size(), CppClingo::CAPI::c_cast(loc),
+                   c_notes.data(), c_notes.size(), data);
         };
     }
 };

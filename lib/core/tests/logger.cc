@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <atomic>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -12,10 +13,11 @@ namespace CppClingo::Test {
 TEST_CASE("logger") {
     using V = std::vector<std::string>;
     auto msgs = V{};
-    auto log = Logger{[&msgs](MessageCode code, std::string_view msg, Location const *loc) {
-                          msgs.emplace_back(Logger::format(code, msg, loc));
-                      },
-                      0};
+    auto log =
+        Logger{[&msgs](MessageCode code, std::string_view msg, Location const *loc, std::span<Note const> notes) {
+                   msgs.emplace_back(Logger::format(code, msg, loc, notes));
+               },
+               0};
     auto report = [&](MessageCode code) {
         if (log.check(code)) {
             log.print(code, "x");
@@ -59,9 +61,10 @@ TEST_CASE("logger") {
     }
     SECTION("output limit") {
         // the limit also applies to loggers with an output function
-        auto out_log = Logger{[&msgs](MessageCode code, std::string_view msg, Location const *loc) {
-            msgs.emplace_back(Logger::format(code, msg, loc));
-        }};
+        auto out_log =
+            Logger{[&msgs](MessageCode code, std::string_view msg, Location const *loc, std::span<Note const> notes) {
+                msgs.emplace_back(Logger::format(code, msg, loc, notes));
+            }};
         REQUIRE(out_log.limit() == default_message_limit);
         out_log.set_limit(1);
         out_log.log(MessageCode::warn, "first");
@@ -94,11 +97,11 @@ TEST_CASE("logger") {
         stderr_log.enable_color(true);
         REQUIRE(stderr_log.color());
         REQUIRE(Logger::format(MessageCode::info_file_included, "x", nullptr) == "info: x");
-        REQUIRE(Logger::format(MessageCode::trace, "x", nullptr, true) == "\033[32mtrace\033[0m: x");
-        REQUIRE(Logger::format(MessageCode::debug, "x", nullptr, true) == "\033[34mdebug\033[0m: x");
-        REQUIRE(Logger::format(MessageCode::info_file_included, "x", nullptr, true) == "\033[35minfo\033[0m: x");
-        REQUIRE(Logger::format(MessageCode::warn, "x", nullptr, true) == "\033[33mwarning\033[0m: x");
-        REQUIRE(Logger::format(MessageCode::error, "x", nullptr, true) == "\033[31merror\033[0m: x");
+        REQUIRE(Logger::format(MessageCode::trace, "x", nullptr, {}, true) == "\033[32mtrace\033[0m: x");
+        REQUIRE(Logger::format(MessageCode::debug, "x", nullptr, {}, true) == "\033[34mdebug\033[0m: x");
+        REQUIRE(Logger::format(MessageCode::info_file_included, "x", nullptr, {}, true) == "\033[35minfo\033[0m: x");
+        REQUIRE(Logger::format(MessageCode::warn, "x", nullptr, {}, true) == "\033[33mwarning\033[0m: x");
+        REQUIRE(Logger::format(MessageCode::error, "x", nullptr, {}, true) == "\033[31merror\033[0m: x");
         // the location comes first
         auto store = make_symbol_store(false, false);
         auto file = store->static_string("f.lp");
@@ -106,6 +109,31 @@ TEST_CASE("logger") {
         REQUIRE(Logger::format(MessageCode::warn, "x", &loc) == "f.lp:1:2-4: warning: x");
         log.print(MessageCode::info, "y", &loc);
         REQUIRE(msgs == V{"f.lp:1:2-4: info: y"});
+        // notes follow the message on lines of their own
+        auto notes = std::vector<Note>{{"a\n  b", &loc}, {"c", nullptr}};
+        REQUIRE(Logger::format(MessageCode::error, "x", nullptr, notes) ==
+                "error: x\nf.lp:1:2-4: note: a\n  b\nnote: c");
+        REQUIRE(Logger::format(MessageCode::error, "x", nullptr, std::span{notes}.first(1), true) ==
+                "\033[31merror\033[0m: x\nf.lp:1:2-4: \033[36mnote\033[0m: a\n  b");
+    }
+    SECTION("report") {
+        auto store = make_symbol_store(false, false);
+        auto file = store->static_string("f.lp");
+        auto loc = Location{Position{file, 1, 2}, Position{file, 1, 4}};
+        {
+            // notes are collected and output together with their message
+            auto rep = Report{log, MessageCode::error, loc};
+            rep.out() << "x";
+            rep.note() << "a";
+            rep.out() << "y";
+            rep.note(loc) << "b" << 1;
+            REQUIRE(msgs.empty());
+        }
+        {
+            auto rep = Report{log, MessageCode::warn};
+            rep.out() << "z";
+        }
+        REQUIRE(msgs == V{"f.lp:1:2-4: error: xy\nnote: a\nf.lp:1:2-4: note: b1", "warning: z"});
     }
 }
 
@@ -113,7 +141,8 @@ TEST_CASE("logger threads") {
     SECTION("nested") {
         auto msgs = std::vector<std::string>{};
         Logger *self = nullptr;
-        auto log = Logger{[&](MessageCode code, std::string_view msg, [[maybe_unused]] Location const *loc) {
+        auto log = Logger{[&](MessageCode code, std::string_view msg, [[maybe_unused]] Location const *loc,
+                              [[maybe_unused]] std::span<Note const> notes) {
             msgs.emplace_back(msg);
             if (code == MessageCode::warn) {
                 // the output function may use the logger again
