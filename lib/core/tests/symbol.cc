@@ -499,6 +499,7 @@ TEST_CASE("symbol_gc_yield") {
         store->gc_yield();
         REQUIRE(!probe.alive());
     }
+#ifndef __EMSCRIPTEN__
     SECTION("other blocker") {
         // NOTE: a yield does not serve a request while another thread blocks
         // and the other thread's unblock does not serve it while this thread
@@ -554,6 +555,7 @@ TEST_CASE("symbol_gc_yield") {
         // NOTE: the floating string has been collected at the yield
         REQUIRE(store->gc(false) == std::make_tuple(0_uz, 0_uz, 0_uz));
     }
+#endif
     SECTION("throwing owner") {
         // NOTE: a failed collection leaves no marks behind, which would keep
         // symbols released afterward alive in the next collection; the owner
@@ -660,6 +662,7 @@ TEST_CASE("symbol_gc_yield") {
         });
     }
 #endif
+#ifndef __EMSCRIPTEN__
     SECTION("number stream") {
         // NOTE: creating a big number acquires it before another thread can
         // collect it
@@ -704,6 +707,7 @@ TEST_CASE("symbol_gc_yield") {
         done = true;
         thread.join();
     }
+#endif
 }
 
 // NOLINTEND(readability-magic-numbers)

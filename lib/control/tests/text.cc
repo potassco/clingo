@@ -1618,6 +1618,7 @@ TEST_CASE("grounder_text") {
     REQUIRE(std::get<1>(res) == 0); // no symbols
 }
 
+#ifndef __EMSCRIPTEN__
 TEST_CASE("grounder_concurrent_gc") {
     // NOTE: each program creates symbols that are only held by the grounder,
     // big numbers computed or matched during grounding, and looks them up
@@ -1763,5 +1764,6 @@ TEST_CASE("grounder_concurrent_gc") {
         }
     }
 }
+#endif
 
 } // namespace CppClingo::Test

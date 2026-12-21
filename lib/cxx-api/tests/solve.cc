@@ -312,6 +312,11 @@ TEST_CASE("solve warnings", "[cxx][solve][warn]") {
     SECTION("solve") {
         // clasp warns while preparing the search, also in lock-step mode
         auto flags = GENERATE(SolveFlags::empty, SolveFlags::async | SolveFlags::lock);
+#ifdef __EMSCRIPTEN__
+        if (intersects(flags, SolveFlags::async)) {
+            return;
+        }
+#endif
         auto ctl = Control{lib, {"--enum-mode=cautious", "0"}, &logger};
         ctl.parse_string("{ a; b }. #minimize { 1: a }.");
         ctl.ground({{"base", {}}});
@@ -343,6 +348,11 @@ TEST_CASE("solve warnings", "[cxx][solve][warn]") {
 TEST_CASE("solve assume", "[cxx][solve][assume]") {
     auto lib = Library{};
     auto threads = GENERATE(std::string_view{"--parallel-mode=1"}, std::string_view{"--parallel-mode=2"});
+#ifdef __EMSCRIPTEN__
+    if (threads != "--parallel-mode=1") {
+        return;
+    }
+#endif
     auto ctl = Control{lib, {"0", threads}};
     ctl.parse_string("{a; b; c}. :- a, b.");
     ctl.ground({{"base", {}}});
@@ -454,6 +464,11 @@ TEST_CASE("solve active", "[cxx][solve][active]") {
             int *rejected_;
         };
         auto flags = GENERATE(SolveFlags::empty, SolveFlags::async);
+#ifdef __EMSCRIPTEN__
+        if (intersects(flags, SolveFlags::async)) {
+            return;
+        }
+#endif
         auto rejected = 0;
         REQUIRE(ctl.start_solve({}, flags, Nested{ctl, rejected}).get().satisfiable());
         REQUIRE(rejected == 2);
@@ -527,6 +542,11 @@ TEST_CASE("solve error", "[cxx][solve][error]") {
     ctl.ground({{"base", {}}});
     auto flags =
         GENERATE(SolveFlags::empty, SolveFlags::yield, SolveFlags::async, SolveFlags::yield | SolveFlags::async);
+#ifdef __EMSCRIPTEN__
+    if (intersects(flags, SolveFlags::async)) {
+        return;
+    }
+#endif
     // the error of the callback stops the search and leaves the control usable
     if (flags == SolveFlags::empty) {
         REQUIRE_THROWS(ctl.start_solve({}, flags, Throw{}));
@@ -560,6 +580,11 @@ TEST_CASE("solve stats error", "[cxx][solve][error]") {
     ctl.parse_string("{ a }.");
     ctl.ground({{"base", {}}});
     auto flags = GENERATE(SolveFlags::empty, SolveFlags::async);
+#ifdef __EMSCRIPTEN__
+    if (intersects(flags, SolveFlags::async)) {
+        return;
+    }
+#endif
     // the finish event is delivered although the statistics callback failed,
     // whose error is reported by get
     auto finished = std::optional<SolveResult>{};

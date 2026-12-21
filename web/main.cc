@@ -8,8 +8,6 @@
 #include <string>
 #include <vector>
 
-static constexpr auto message_limit = 25;
-
 //! This function is meant to run clingo in a web worker context.
 //!
 //! It behaves just like clingo on the command line; it reads from stdin if no
@@ -36,9 +34,7 @@ auto run(std::string input, std::vector<std::string> const &args) -> int {
     auto c_args = std::vector<clingo_string_t>(args.size());
     std::ranges::transform(args, c_args.begin(),
                            [](auto const &str) { return clingo_string_t{str.data(), str.size()}; });
-    if (clingo_lib_new(clingo_lib_flags_slotted | clingo_lib_flags_fast_release, clingo_log_level_info, nullptr,
-                       nullptr, message_limit, &lib)) {
-
+    if (clingo_lib_new(clingo_lib_flags_slotted | clingo_lib_flags_fast_release, &lib)) {
         clingo_main(lib, c_args.data(), c_args.size(), &app, static_cast<void *>(&input), nullptr, &code);
     }
     clingo_lib_release(lib);
@@ -57,10 +53,8 @@ auto run_default(std::vector<std::string> const &args) -> int {
     auto c_args = std::vector<clingo_string_t>(args.size());
     std::ranges::transform(args, c_args.begin(),
                            [](auto const &str) { return clingo_string_t{str.data(), str.size()}; });
-    if (clingo_lib_new(clingo_lib_flags_slotted | clingo_lib_flags_fast_release, clingo_log_level_info, nullptr,
-                       nullptr, message_limit, &lib)) {
-
-        clingo_main(lib, c_args.data(), c_args.size(), NULL, NULL, NULL, &code);
+    if (clingo_lib_new(clingo_lib_flags_slotted | clingo_lib_flags_fast_release, &lib)) {
+        clingo_main(lib, c_args.data(), c_args.size(), nullptr, nullptr, nullptr, &code);
     }
     clingo_lib_release(lib);
     return code;
