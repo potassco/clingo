@@ -23,7 +23,7 @@ from clingo.propagate import (
 from clingo.script import Script, register
 from clingo.solve import Model
 from clingo.symbol import Symbol
-from util import needs_processes
+from util import needs_processes, needs_threads
 
 
 class ErrorApp(App):
@@ -267,7 +267,15 @@ class TestError:
         with pytest.raises(RuntimeError, match="on_model: a"):
             ctl.solve(on_model=on_model)
 
-    @pytest.mark.parametrize("mode", ["solve", "yield", "async", "async-yield"])
+    @pytest.mark.parametrize(
+        "mode",
+        [
+            "solve",
+            "yield",
+            pytest.param("async", marks=needs_threads),
+            pytest.param("async-yield", marks=needs_threads),
+        ],
+    )
     def test_error_on_model_recover(self, mode: str):
         """
         Test that errors in on_model are reported and the control stays usable.
