@@ -570,98 +570,6 @@ enum class LibraryFlags : clingo_lib_flags_t // NOLINT
 //! Enable bitset operations on LibraryFlags.
 CLINGO_ENABLE_BITSET_ENUM(LibraryFlags);
 
-//! Interface to report messages.
-//!
-//! Objects that keep reporting messages, like Control, take ownership of their
-//! logger, while functions, like parse_term(), only use it during the call.
-//! Without a logger, messages are printed to stderr and info messages and
-//! warnings are no longer printed after a fixed limit.
-//!
-//! The member functions can be called concurrently, for example, from solver
-//! threads. Exceptions thrown by them are reported on stderr.
-class Logger {
-  public:
-    //! The default constructor.
-    Logger() = default;
-    //! Disable copying and moving.
-    Logger(Logger &&other) = delete;
-    //! Disable copying and moving.
-    auto operator=(Logger &&other) -> Logger & = delete;
-    //! The default destructor.
-    virtual ~Logger() = default;
-
-    //! Report a message.
-    //!
-    //! @param code the message code
-    //! @param message the message
-    virtual void log(MessageCode code, std::string_view message) = 0;
-
-    //! Decide whether a message with the given code is reported.
-    //!
-    //! The function is called before a message is formatted. If it returns
-    //! true, log() is called with the message. Errors are always reported
-    //! without calling this function. By default, all messages are reported.
-    //!
-    //! @param code the message code
-    //! @return whether to report the message
-    virtual auto check([[maybe_unused]] MessageCode code) -> bool { return true; }
-};
-
-namespace Detail {
-
-//! Report an exception thrown by a logger.
-inline void report_logger_error(std::exception_ptr const &exc) noexcept {
-    try {
-        std::rethrow_exception(exc);
-    } catch (std::exception const &e) {
-        fprintf(stderr, "logging failed: %s\n", e.what()); // NOLINT(cppcoreguidelines-pro-type-vararg)
-    } catch (...) {
-        fprintf(stderr, "logging failed\n"); // NOLINT(cppcoreguidelines-pro-type-vararg)
-    }
-    fflush(stderr);
-}
-
-//! Forward a message to a logger.
-inline void logger_log(clingo_message_t code, char const *message, size_t size, void *data) {
-    try {
-        static_cast<Logger *>(data)->log(static_cast<MessageCode>(code), {message, size});
-    } catch (...) {
-        report_logger_error(std::current_exception());
-    }
-}
-
-//! Forward a check to a logger.
-inline auto logger_check(clingo_message_t code, void *data) -> bool {
-    try {
-        return static_cast<Logger *>(data)->check(static_cast<MessageCode>(code));
-    } catch (...) {
-        report_logger_error(std::current_exception());
-    }
-    return false;
-}
-
-//! C logger owning the logger passed as user data.
-inline constexpr clingo_logger_t owned_logger = {
-    logger_log,
-    logger_check,
-    [](void *data) noexcept { std::unique_ptr<Logger>(static_cast<Logger *>(data)); },
-};
-
-//! C logger borrowing the logger passed as user data.
-inline constexpr clingo_logger_t borrowed_logger = {logger_log, logger_check, nullptr};
-
-//! Get the C logger to pass a borrowed logger.
-inline auto c_logger(Logger *logger) -> clingo_logger_t const * {
-    return logger != nullptr ? &borrowed_logger : nullptr;
-}
-
-//! Get the C logger to pass an owned logger.
-inline auto c_logger(std::unique_ptr<Logger> const &logger) -> clingo_logger_t const * {
-    return logger != nullptr ? &owned_logger : nullptr;
-}
-
-} // namespace Detail
-
 //! The main library class for managing global information.
 //!
 //! Library objects are reference counted. If the last reference goes out of
@@ -941,6 +849,200 @@ class Location {
     using Traits = Detail::value_handle_traits<clingo_location_copy, clingo_location_free>;
     Detail::value_handle<Traits> loc_;
 };
+
+namespace Detail {
+
+//! Report an exception thrown by a logger output.
+inline void report_logger_error(std::exception_ptr const &exc) noexcept {
+    try {
+        std::rethrow_exception(exc);
+    } catch (std::exception const &e) {
+        fprintf(stderr, "logging failed: %s\n", e.what()); // NOLINT(cppcoreguidelines-pro-type-vararg)
+    } catch (...) {
+        fprintf(stderr, "logging failed\n"); // NOLINT(cppcoreguidelines-pro-type-vararg)
+    }
+    fflush(stderr);
+}
+
+} // namespace Detail
+
+//! A logger deciding which messages are reported and passing them on.
+//!
+//! A logger drops messages below its log level and with disabled codes, and
+//! reports at most its limit of info messages and warnings; trace and debug
+//! messages do not count. Errors are always reported and do not count either.
+//! Reported messages are passed to the output function of the logger or, if
+//! it has none, printed to stderr in the form `<location>: <type>: <message>`.
+//!
+//! Loggers are reference counted and copies refer to the same logger. Objects
+//! reporting messages, like Control, keep a reference to the logger they are
+//! given and create their own default logger otherwise. Sharing a logger
+//! shares its settings and limit; command-line options like `-W` configure the
+//! logger of the control object, also if it is shared.
+//!
+//! All member functions can be called concurrently. The output function can be
+//! called concurrently, too, for example, from solver threads. It may report
+//! messages itself but must not wait for other threads that might report
+//! messages. Exceptions thrown by it are reported on stderr.
+class Logger {
+  public:
+    //! The function to output reported messages.
+    //!
+    //! It receives the message code, the text of the message without location
+    //! and message type, and the location of the message (nullptr if it has
+    //! none). The location is only valid during the call.
+    using Output = std::function<void(MessageCode code, std::string_view message, Location const *location)>;
+
+    //! The default message limit.
+    static constexpr size_t default_limit = 25;
+
+    //! Create a logger printing reported messages to stderr.
+    //!
+    //! @param limit the message limit (0 for no limit)
+    explicit Logger(size_t limit = default_limit)
+        : rep_{Detail::call<clingo_logger_new>(nullptr, nullptr, nullptr, limit), false} {}
+
+    //! Create a logger passing reported messages to the given output function.
+    //!
+    //! @param output the output function (empty to print to stderr)
+    //! @param limit the message limit (0 for no limit)
+    explicit Logger(Output output, size_t limit = default_limit) : rep_{make_(std::move(output), limit), false} {}
+
+    //! Construct a logger from an existing C representation.
+    //!
+    //! For internal use.
+    //!
+    //! @param rep the C representation of the logger
+    //! @param acquire whether to acquire the logger
+    explicit Logger(clingo_logger_t *rep, bool acquire) : rep_{rep, acquire} {}
+
+    //! Decide whether a message with the given code is reported.
+    //!
+    //! Info messages and warnings count against the limit, so if the function
+    //! returns true, the message has to be passed to print().
+    //!
+    //! @param code the message code
+    //! @return whether to report the message
+    [[nodiscard]] auto check(MessageCode code) const -> bool {
+        return clingo_logger_check(rep_.get(), static_cast<clingo_message_t>(code));
+    }
+
+    //! Output a message unconditionally.
+    //!
+    //! @param code the message code
+    //! @param message the text of the message
+    //! @param location the location of the message (may be nullptr)
+    void print(MessageCode code, std::string_view message, Location const *location = nullptr) const {
+        clingo_logger_print(rep_.get(), static_cast<clingo_message_t>(code), message.data(), message.size(),
+                            location != nullptr ? c_cast(*location) : nullptr);
+    }
+
+    //! Report a message if check() accepts it.
+    //!
+    //! @param code the message code
+    //! @param message the text of the message
+    //! @param location the location of the message (may be nullptr)
+    void log(MessageCode code, std::string_view message, Location const *location = nullptr) const {
+        clingo_logger_log(rep_.get(), static_cast<clingo_message_t>(code), message.data(), message.size(),
+                          location != nullptr ? c_cast(*location) : nullptr);
+    }
+
+    //! Enable or disable messages with the given code.
+    //!
+    //! Errors cannot be disabled.
+    //!
+    //! @param code the message code
+    //! @param enable whether to enable the messages
+    void enable(MessageCode code, bool enable) const {
+        clingo_logger_enable(rep_.get(), static_cast<clingo_message_t>(code), enable);
+    }
+
+    //! Check whether messages with the given code might be reported.
+    //!
+    //! Unlike check(), this only takes the log level and the disabled message
+    //! codes into account.
+    //!
+    //! @param code the message code
+    //! @return whether the messages are enabled
+    [[nodiscard]] auto enabled(MessageCode code) const -> bool {
+        return clingo_logger_enabled(rep_.get(), static_cast<clingo_message_t>(code));
+    }
+
+    //! Set the message limit and reset the number of reported messages.
+    //!
+    //! @param limit the message limit (0 for no limit)
+    void limit(size_t limit) const { clingo_logger_set_limit(rep_.get(), limit); }
+
+    //! Get the message limit.
+    //!
+    //! @return the message limit (0 for no limit)
+    [[nodiscard]] auto limit() const -> size_t { return clingo_logger_get_limit(rep_.get()); }
+
+    //! Set the log level.
+    //!
+    //! Messages with codes below the level are dropped; errors are always
+    //! reported. The default level is MessageCode::info.
+    //!
+    //! @param level the message code acting as log level
+    void level(MessageCode level) const { clingo_logger_set_level(rep_.get(), static_cast<clingo_message_t>(level)); }
+
+    //! Get the log level.
+    //!
+    //! @return the message code acting as log level
+    [[nodiscard]] auto level() const -> MessageCode {
+        return static_cast<MessageCode>(clingo_logger_get_level(rep_.get()));
+    }
+
+    //! Cast the logger to its C representation.
+    //!
+    //! @param logger the logger to cast
+    //! @return the C representation of the logger
+    [[nodiscard]] friend auto c_cast(Logger const &logger) -> clingo_logger_t * { return logger.rep_.get(); }
+
+  private:
+    friend class Detail::intrusive_handle<Logger, clingo_logger_t>;
+
+    static auto acquire(clingo_logger_t *ptr) { clingo_logger_acquire(ptr); }
+    static auto release(clingo_logger_t *ptr) { clingo_logger_release(ptr); }
+
+    static void output_(clingo_message_t code, char const *message, size_t size, clingo_location_t const *location,
+                        void *data) {
+        try {
+            auto const &output = *static_cast<Output *>(data);
+            if (location != nullptr) {
+                auto loc = Location{location};
+                output(static_cast<MessageCode>(code), {message, size}, &loc);
+            } else {
+                output(static_cast<MessageCode>(code), {message, size}, nullptr);
+            }
+        } catch (...) {
+            Detail::report_logger_error(std::current_exception());
+        }
+    }
+    //! Create a C logger taking over the output function (also on failure).
+    static auto make_(Output output, size_t limit) -> clingo_logger_t * {
+        if (!output) {
+            return Detail::call<clingo_logger_new>(nullptr, nullptr, nullptr, limit);
+        }
+        auto data = std::make_unique<Output>(std::move(output));
+        return Detail::call<clingo_logger_new>(output_, free_, data.release(), limit);
+    }
+    static void free_(void *data) {
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+        delete static_cast<Output *>(data);
+    }
+
+    Detail::intrusive_handle<Logger, clingo_logger_t> rep_;
+};
+
+namespace Detail {
+
+//! Get the C representation of an optional logger.
+inline auto c_logger(Logger const *logger) -> clingo_logger_t * {
+    return logger != nullptr ? c_cast(*logger) : nullptr;
+}
+
+} // namespace Detail
 
 namespace Version {
 //! The major version number of the Clingo library.

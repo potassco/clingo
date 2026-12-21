@@ -702,14 +702,12 @@ auto py_parse_term(PyObject *module, PyObject *const *args, Py_ssize_t nargs, Py
         return nullptr;
     }
 
-    auto data = steal(py_logger_data(state->lib_type, logger));
-    if (data.get() == nullptr) {
+    clingo_logger_t *log = nullptr;
+    if (!py_logger_get(state->lib_type, logger, &log)) {
         return nullptr;
     }
-    auto *logger_data = data.get() != Py_None ? data.get() : nullptr;
     clingo_symbol_t sym = 0;
-    if (!clingo_parse_term(lib, str.data(), str.size(), logger_data != nullptr ? py_logger_c(false) : nullptr,
-                           logger_data, &sym)) {
+    if (!clingo_parse_term(lib, str.data(), str.size(), log, &sym)) {
         return py_handle_error();
     }
     return py_symbol_new(state->symbol_type, clingo_lib_get_serial(lib), sym, false);

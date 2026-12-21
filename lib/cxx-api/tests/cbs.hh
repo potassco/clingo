@@ -8,29 +8,6 @@
 
 namespace Clingo::Test {
 
-//! Logger forwarding messages to callbacks.
-class FunctionLogger : public Logger {
-  public:
-    //! Callback to report messages.
-    using Log = std::function<void(MessageCode, std::string_view)>;
-    //! Callback to decide whether to report messages.
-    using Check = std::function<bool(MessageCode)>;
-
-    explicit FunctionLogger(Log log, Check check = nullptr) : log_{std::move(log)}, check_{std::move(check)} {}
-
-    //! Create a logger that can be passed to objects.
-    static auto make(Log log, Check check = nullptr) -> std::unique_ptr<Logger> {
-        return std::make_unique<FunctionLogger>(std::move(log), std::move(check));
-    }
-
-    void log(MessageCode code, std::string_view message) override { log_(code, message); }
-    auto check(MessageCode code) -> bool override { return check_ == nullptr || check_(code); }
-
-  private:
-    Log log_;
-    Check check_;
-};
-
 using MV = std::vector<std::vector<std::string>>;
 
 class MCB : public SolveEventHandler {

@@ -16,7 +16,7 @@ from clingo.app import App, AppOptions, Flag, clingo_main
 from clingo.control import Control
 from clingo.core import Library, Logger, MessageType
 from clingo.solve import Model
-from util import MCB, FunctionLogger, needs_processes
+from util import MCB, function_logger, needs_processes
 
 # prefix of output lines reporting test events
 PREFIX = "TEST: "
@@ -40,6 +40,7 @@ class AppTest(App):
 
     def __init__(self, df: str, logger: Logger):
         super().__init__(AppTest.program_name, AppTest.version, logger=logger)
+        self._logger = logger
         self._df = df
         self._flag = Flag()
 
@@ -73,6 +74,7 @@ class AppTest(App):
         Run the main loop.
         """
         emit("main")
+        emit("logger", control.logger is self._logger)
         emit("configuration", control.config.configuration.value)
         control.parse_files(files)
         control.ground(control.parts)
@@ -123,7 +125,7 @@ def app_main(name: str, args: list[str]) -> int:
     def log(code: MessageType, msg: str):
         emit("message", code.name, re.sub("^.*:(?=[0-9]+:)", "", msg))
 
-    logger = FunctionLogger(log)
+    logger = function_logger(log)
     apps = {"test": AppTest, "single-shot": SingleShotApp, "print-model": PrintModelApp}
     app: App = apps[name](*app_args, logger)
     return int(clingo_main(Library(), args, app))
@@ -194,6 +196,7 @@ class TestApplication:
                 ["validate"],
                 ["flag", True],
                 ["main"],
+                ["logger", True],
                 ["configuration", name],
                 [
                     "message",

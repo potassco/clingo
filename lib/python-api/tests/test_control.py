@@ -13,7 +13,7 @@ from clingo.control import Control
 from clingo.core import Library
 from clingo.ground import GroundResult
 from clingo.symbol import Function, Number
-from util import MCB, FunctionLogger, needs_processes, needs_threads
+from util import MCB, function_logger, needs_processes, needs_threads
 
 
 class Context:
@@ -314,7 +314,7 @@ class TestControl:
         msgs = []
         lib = Library()
         ctl = Control(
-            lib, ["--convert=text"], FunctionLogger(lambda code, msg: msgs.append(msg))
+            lib, ["--convert=text"], function_logger(lambda code, msg: msgs.append(msg))
         )
 
         ctl.parse_string("p(@fun(1)). q(@hun(2)). #show.")
@@ -333,7 +333,7 @@ class TestControl:
         """
         msgs = []
         lib = Library()
-        ctl = Control(lib, logger=FunctionLogger(lambda code, msg: msgs.append(msg)))
+        ctl = Control(lib, logger=function_logger(lambda code, msg: msgs.append(msg)))
         (tmp_path / "dir").mkdir()
 
         def quote(path):
@@ -356,7 +356,7 @@ class TestControl:
         """
         msgs = []
         lib = Library()
-        ctl = Control(lib, logger=FunctionLogger(lambda code, msg: msgs.append(msg)))
+        ctl = Control(lib, logger=function_logger(lambda code, msg: msgs.append(msg)))
         folder = tmp_path / "dïr"
         folder.mkdir()
         (folder / "ünï.lp").write_text('a. #include "bär.lp".', encoding="utf-8")

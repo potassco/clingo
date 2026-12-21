@@ -88,19 +88,16 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_const_map_size(clingo_const_map_t const *m
 //! <code>\-\-single-shot</code>, this holds for good after the first solve
 //! call; afterward, the program can only be inspected.
 //!
-//! The control object takes ownership of the user data of the logger (see
-//! ::clingo_logger_t).
+//! The control object acquires a reference to the logger.
 //!
 //! @param[in] lib clingo library object
 //! @param[in] arguments string array of command line arguments
 //! @param[in] size size of the arguments array
-//! @param[in] logger the logger (NULL for the default logger)
-//! @param[in] logger_data user data for the logger
+//! @param[in] logger the logger (NULL to create a default logger)
 //! @param[out] control resulting control object
 //! @return whether the call was successful
 CLINGO_VISIBILITY_DEFAULT bool clingo_control_new(clingo_lib_t *lib, clingo_string_t const *arguments, size_t size,
-                                                  clingo_logger_t const *logger, void *logger_data,
-                                                  clingo_control_t **control);
+                                                  clingo_logger_t *logger, clingo_control_t **control);
 
 //! Increment the reference count of the given control object.
 //!
@@ -111,6 +108,15 @@ CLINGO_VISIBILITY_DEFAULT void clingo_control_acquire(clingo_control_t *control)
 //!
 //! @param[in] control the target (may be NULL)
 CLINGO_VISIBILITY_DEFAULT void clingo_control_release(clingo_control_t *control);
+
+//! Get the logger of the given control object.
+//!
+//! The logger is borrowed from the control object; it can be shared with
+//! other objects using clingo_logger_acquire().
+//!
+//! @param[in] control the target
+//! @return the logger
+CLINGO_VISIBILITY_DEFAULT clingo_logger_t *clingo_control_logger(clingo_control_t *control);
 
 //! Add a function to be called when the given control object is destroyed.
 //!

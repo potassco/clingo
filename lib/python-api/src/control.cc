@@ -91,7 +91,9 @@ struct PyControlObject {
     PyObject *library;
     //! Objects that have to live as long as the clingo control object (e.g., propagators).
     PyObject *keep;
-    //! The logger data owned by the clingo control object (borrowed, nullptr if there is none).
+    //! The logger object of the clingo control object (nullptr until requested if the control created its own).
+    //!
+    //! The logger object has to outlive the clingo control object.
     PyObject *logger;
     //! Whether the object holds a reference to its clingo control object.
     bool owns;
@@ -197,7 +199,6 @@ auto control_owner(ControlModuleState *state, clingo_control_t *ctl) -> PyObject
 void control_invalidate(PyObject *self) noexcept {
     auto *c = control_cast(self);
     auto *ctl = std::exchange(c->ctl, nullptr);
-    c->logger = nullptr;
     if (ctl == nullptr) {
         return;
     }
@@ -214,7 +215,8 @@ void control_invalidate(PyObject *self) noexcept {
 //!
 //! If owns is true, the reference to the clingo control object is taken over
 //! (also on failure).
-auto control_new(ControlModuleState *state, PyObject *library, clingo_control_t *ctl, bool owns) -> PyObject * {
+auto control_new(ControlModuleState *state, PyObject *library, clingo_control_t *ctl, bool owns,
+                 PyObject *logger = nullptr) -> PyObject * {
     auto obj = steal(alloc_object(state->control_type));
     if (obj.get() == nullptr) {
         if (owns) {
@@ -227,6 +229,7 @@ auto control_new(ControlModuleState *state, PyObject *library, clingo_control_t 
     c->tag = owner_tag(state);
     c->owns = owns;
     c->library = Py_NewRef(library);
+    c->logger = Py_XNewRef(logger);
     c->keep = PyList_New(0);
     if (c->keep == nullptr) {
         return nullptr;
@@ -478,23 +481,15 @@ auto py_control_tp_new(PyTypeObject *type, PyObject *args, PyObject *kwargs) -> 
     if (lib == nullptr) {
         return nullptr;
     }
-    auto data = steal(py_logger_data(state->lib_type, logger));
-    if (data.get() == nullptr) {
+    clingo_logger_t *c_logger = nullptr;
+    if (!py_logger_get(state->lib_type, logger, &c_logger)) {
         return nullptr;
     }
-    // NOTE: the clingo control object takes over the reference to the logger
-    // data (also on failure)
-    auto *logger_data = data.get() != Py_None ? data.release() : nullptr;
     clingo_control_t *ctl = nullptr;
-    if (!clingo_control_new(lib, opts.data(), opts.size(), logger_data != nullptr ? py_logger_c(true) : nullptr,
-                            logger_data, &ctl)) {
+    if (!clingo_control_new(lib, opts.data(), opts.size(), c_logger, &ctl)) {
         return py_handle_error();
     }
-    auto obj = steal(control_new(state, lib_obj, ctl, true));
-    if (obj.get() != nullptr) {
-        control_cast(obj.get())->logger = logger_data;
-    }
-    return obj.release();
+    return control_new(state, lib_obj, ctl, true, c_logger != nullptr ? logger : nullptr);
 }
 
 auto py_control_traverse(PyObject *self, visitproc visit, void *arg) -> int {
@@ -502,10 +497,7 @@ auto py_control_traverse(PyObject *self, visitproc visit, void *arg) -> int {
     Py_VISIT(Py_TYPE(self));
     Py_VISIT(c->library);
     Py_VISIT(c->keep);
-    if (c->owns && c->ctl != nullptr) {
-        // NOTE: the logger is reachable via the owned clingo control object
-        Py_VISIT(c->logger);
-    }
+    Py_VISIT(c->logger);
     return 0;
 }
 
@@ -515,6 +507,7 @@ auto py_control_clear(PyObject *self) -> int {
     // ensures that registered objects outlive it
     control_invalidate(self);
     Py_CLEAR(c->keep);
+    Py_CLEAR(c->logger);
     Py_CLEAR(c->library);
     return 0;
 }
@@ -1055,6 +1048,22 @@ auto py_control_const_map(PyObject *self, [[maybe_unused]] void *closure) -> PyO
     return obj;
 }
 
+auto py_control_logger(PyObject *self, [[maybe_unused]] void *closure) -> PyObject * {
+    auto *c = control_cast(self);
+    if (c->logger == nullptr) {
+        auto *state = state_of(self);
+        auto *ctl = state != nullptr ? control_get(self) : nullptr;
+        if (ctl == nullptr) {
+            return nullptr;
+        }
+        c->logger = py_logger_wrap(state->lib_type, clingo_control_logger(ctl));
+        if (c->logger == nullptr) {
+            return nullptr;
+        }
+    }
+    return Py_NewRef(c->logger);
+}
+
 auto py_control_get_parts(PyObject *self, [[maybe_unused]] void *closure) -> PyObject * {
     auto *state = state_of(self);
     if (state == nullptr) {
@@ -1209,6 +1218,7 @@ auto py_control_getset = std::array{
     PyGetSetDef{"config", py_control_config, nullptr, PyDoc_STR("The solver config."), nullptr},
     PyGetSetDef{"stats", py_control_stats, nullptr, PyDoc_STR("The solver stats."), nullptr},
     PyGetSetDef{"mode", py_control_mode, nullptr, PyDoc_STR("The application mode."), nullptr},
+    PyGetSetDef{"logger", py_control_logger, nullptr, PyDoc_STR("The logger of the control object."), nullptr},
     PyGetSetDef{
         "profile",
         py_control_profile,
@@ -1563,7 +1573,8 @@ auto py_control_get(PyObject *type, uint64_t serial, PyObject *obj) -> clingo_co
     return control_get(obj);
 }
 
-auto py_control_begin(PyObject *type, PyObject *library, clingo_control_t *ctl, ControlRef ref_type) -> PyObject * {
+auto py_control_begin(PyObject *type, PyObject *library, clingo_control_t *ctl, ControlRef ref_type, PyObject *logger)
+    -> PyObject * {
     auto *state = get_state_from_type(reinterpret_cast<PyTypeObject *>(type));
     if (state == nullptr) {
         return nullptr;
@@ -1579,10 +1590,10 @@ auto py_control_begin(PyObject *type, PyObject *library, clingo_control_t *ctl, 
     if (ref_type == ControlRef::claim) {
         // the claimed control is owned until the end call
         clingo_control_acquire(ctl);
-        return control_new(state, library, ctl, true);
+        return control_new(state, library, ctl, true, logger);
     }
     // a non-owned control object registered as owner
-    auto obj = steal(control_new(state, library, ctl, false));
+    auto obj = steal(control_new(state, library, ctl, false, logger));
     if (obj.get() == nullptr) {
         return nullptr;
     }

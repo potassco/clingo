@@ -86,7 +86,7 @@ bool init(int argc, char const **argv, clingo_lib_t **lib, clingo_control_t **ct
     }
 
     CHECK(out, clingo_lib_new(flags, lib));
-    CHECK(out, clingo_control_new(*lib, clingo_argv, argc - 1, NULL, NULL, ctl));
+    CHECK(out, clingo_control_new(*lib, clingo_argv, argc - 1, NULL, ctl));
     CHECK(out, clingo_control_parse_string(*ctl, prg, strlen(prg)));
     clingo_ground_result_t ground_res = clingo_ground_result_ok;
     CHECK(out, clingo_control_ground(*ctl, &part, 1, NULL, NULL, &ground_res));

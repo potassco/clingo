@@ -1,13 +1,16 @@
 #pragma once
 
+#include <clingo/core/location.hh>
+
 #include <atomic>
-#include <bitset>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #ifndef _WIN32
 #include <unistd.h>
 #else
@@ -67,34 +70,36 @@ class ground_error : public std::runtime_error {
     ground_error() : std::runtime_error{"grounding failed"} {}
 };
 
-//! Logger to report messages to stderr or via callbacks.
+//! Logger to report messages to stderr or via an output function.
 //!
-//! Without callbacks, messages are printed to stderr. At most the given limit
-//! of info messages and warnings is printed; trace and debug messages and
-//! errors do not count.
+//! The logger decides which messages are reported: messages below the log
+//! level and with disabled codes are dropped, and at most the given limit of
+//! info messages and warnings is reported; trace and debug messages do not
+//! count. Errors are always reported and do not count either.
 //!
-//! With callbacks, the checker decides which messages are reported. Without a
-//! checker, all messages are reported.
+//! Reported messages are passed to the output function or, without one,
+//! printed to stderr. Messages consist of a code, a text, and an optional
+//! location. On stderr, they are printed in the form `<location>: <type>:
+//! <text>`; the text does not include the location and type.
 //!
-//! In both cases, the log level and disabled message codes are applied first,
-//! and errors are always reported.
-//!
-//! Checking and printing messages can happen concurrently. The callbacks have
-//! to take care of concurrent calls themselves. Configuring the logger must
-//! not happen concurrently with reporting messages.
+//! All state is atomic, so messages can be reported and the logger can be
+//! configured concurrently. The output function may be called concurrently
+//! and has to take care of this itself.
 class Logger {
   public:
-    //! Callback to report messages.
-    using Printer = std::function<void(MessageCode, std::string_view)>;
-    //! Callback to decide whether a message is reported.
-    using Checker = std::function<bool(MessageCode)>;
-    //! Construct a logger reporting messages to stderr.
-    explicit Logger(size_t limit = default_message_limit) : remaining_{limit}, color_{isatty(fileno(stderr)) == 1} {}
-    //! Construct a logger reporting messages via the given callbacks.
+    //! Function to output reported messages.
     //!
-    //! @param p the printer, which must not be empty
-    //! @param c the optional checker
-    explicit Logger(Printer p, Checker c = nullptr) : p_{std::move(p)}, c_{std::move(c)} {}
+    //! The function receives the message code, the text, and the location of
+    //! the message (nullptr if it has none).
+    using Output = std::function<void(MessageCode, std::string_view, Location const *)>;
+    //! Construct a logger.
+    //!
+    //! @param output the output function (empty to print to stderr)
+    //! @param limit the message limit (0 for no limit)
+    explicit Logger(Output output = nullptr, size_t limit = default_message_limit)
+        : output_{std::move(output)}, color_{output_ == nullptr && isatty(fileno(stderr)) == 1} {
+        set_limit(limit);
+    }
     Logger(Logger const &other) = delete;
     Logger(Logger &&other) = delete;
     auto operator=(Logger const &other) -> Logger & = delete;
@@ -103,52 +108,79 @@ class Logger {
 
     //! Check if a message with the given code should be reported.
     //!
-    //! If this function returns true, the message has to be printed.
+    //! This counts against the message limit, so if this function returns
+    //! true, the message has to be printed.
     [[nodiscard]] auto check(MessageCode code) -> bool;
+    //! Report a message if check() accepts it.
+    void log(MessageCode code, std::string_view msg, Location const *loc = nullptr) {
+        if (check(code)) {
+            print(code, msg, loc);
+        }
+    }
     //! Enable or disable a message code.
     //!
     //! Note that errors cannot be disabled and are always reported.
-    void enable(MessageCode code, bool enable) { disabled_[static_cast<int>(code)] = !enable; }
+    void enable(MessageCode code, bool enable);
     //! Check if messages with the given code might be reported.
     //!
     //! Unlike check(), this function only takes the log level and disabled
     //! message codes into account.
     [[nodiscard]] auto enabled(MessageCode code) const -> bool;
-    //! Whether messages are reported via callbacks instead of stderr.
-    [[nodiscard]] auto has_callbacks() const -> bool { return p_ != nullptr; }
+    //! Set the message limit (0 for no limit) and reset the count.
+    void set_limit(size_t limit) {
+        limit_.store(limit, std::memory_order_relaxed);
+        remaining_.store(limit == 0 ? std::numeric_limits<size_t>::max() : limit, std::memory_order_relaxed);
+    }
+    //! Get the message limit (0 for no limit).
+    [[nodiscard]] auto limit() const -> size_t { return limit_.load(std::memory_order_relaxed); }
+    //! Whether messages are passed to an output function instead of stderr.
+    [[nodiscard]] auto has_output() const -> bool { return output_ != nullptr; }
     //! Unconditionally output a message with a given code.
-    void print(MessageCode code, std::string_view msg);
+    void print(MessageCode code, std::string_view msg, Location const *loc = nullptr);
+    //! Format a message as it is printed to stderr.
+    //!
+    //! @param code the message code
+    //! @param msg the text of the message
+    //! @param loc the location of the message (may be nullptr)
+    //! @param color whether to color the message type
+    [[nodiscard]] static auto format(MessageCode code, std::string_view msg, Location const *loc, bool color = false)
+        -> std::string;
+    //! Whether messages printed to stderr are colored.
+    [[nodiscard]] auto color() const -> bool { return color_.load(std::memory_order_relaxed); }
     //! Set the log level.
-    void set_level(LogLevel level) { level_ = level; }
-    //! Get a string representation of the message category.
-    [[nodiscard]] auto message_prefix(MessageCode code) const -> std::string_view;
+    //!
+    //! Messages with codes below the level are dropped; errors are always
+    //! reported.
+    void set_level(LogLevel level) { level_.store(level, std::memory_order_relaxed); }
+    //! Get the log level.
+    [[nodiscard]] auto level() const -> LogLevel { return level_.load(std::memory_order_relaxed); }
     //! Explicitly enable or disable coloring.
     //!
-    //! Messages reported via a callback are never colored.
-    void enable_color(bool color) { color_ = color && p_ == nullptr; }
+    //! Messages passed to an output function are never colored.
+    void enable_color(bool color) { color_.store(color && output_ == nullptr, std::memory_order_relaxed); }
 
   private:
-    Printer p_;
-    Checker c_;
+    [[nodiscard]] static auto message_prefix_(MessageCode code, bool color) -> std::string_view;
+
+    Output output_;
+    std::atomic<size_t> limit_ = 0;
     std::atomic<size_t> remaining_ = 0;
-    LogLevel level_ = LogLevel::info;
-    std::bitset<static_cast<int>(MessageCode::error) + 1> disabled_;
-    bool color_ = false;
+    std::atomic<LogLevel> level_ = LogLevel::info;
+    std::atomic<uint16_t> disabled_ = 0;
+    std::atomic<bool> color_ = false;
 };
 
 //! Helper class to ease logging.
 class Report {
   public:
     //! Construct reporter.
-    Report(Logger &p, MessageCode code) : log_(p), code_(code) { out_ << log_.message_prefix(code) << ": "; }
+    Report(Logger &p, MessageCode code) : log_(p), code_(code) {}
     //! Construct reporter with additional location information.
-    template <class Loc> Report(Logger &p, MessageCode code, Loc const &loc) : log_(p), code_(code) {
-        out_ << loc << ": " << log_.message_prefix(code) << ": ";
-    }
+    Report(Logger &p, MessageCode code, Location const &loc) : log_(p), code_(code), loc_{loc} {}
     //! Destroy the reporter and output message.
     ~Report() noexcept(false) // NOLINT
     {
-        log_.print(code_, out_.view());
+        log_.print(code_, out_.view(), loc_ ? &*loc_ : nullptr);
     }
     //! Get message sink.
     [[nodiscard]] auto out() -> std::ostringstream & { return out_; }
@@ -157,6 +189,7 @@ class Report {
     std::ostringstream out_;
     Logger &log_;
     MessageCode code_;
+    std::optional<Location> loc_;
 };
 
 inline auto Logger::check(MessageCode code) -> bool {
@@ -165,21 +198,6 @@ inline auto Logger::check(MessageCode code) -> bool {
         return true;
     }
     if (!enabled(code)) {
-        return false;
-    }
-    if (p_ != nullptr) {
-        if (c_ == nullptr) {
-            return true;
-        }
-        try {
-            return c_(code);
-        } catch (std::exception const &e) {
-            fprintf(stderr, "checking message failed: %s\n", e.what());
-            fflush(stderr);
-        } catch (...) {
-            fprintf(stderr, "checking message failed\n");
-            fflush(stderr);
-        }
         return false;
     }
     // report trace and debug messages without reducing the limit
@@ -197,17 +215,28 @@ inline auto Logger::check(MessageCode code) -> bool {
     return false;
 }
 
+inline void Logger::enable(MessageCode code, bool enable) {
+    auto bit = static_cast<uint16_t>(1U << static_cast<unsigned>(code));
+    if (enable) {
+        disabled_.fetch_and(static_cast<uint16_t>(~bit), std::memory_order_relaxed);
+    } else {
+        disabled_.fetch_or(bit, std::memory_order_relaxed);
+    }
+}
+
 inline auto Logger::enabled(MessageCode code) const -> bool {
     if (code >= MessageCode::error) {
         return true;
     }
-    return code >= static_cast<MessageCode>(level_) && !disabled_[static_cast<int>(code)];
+    auto bit = static_cast<uint16_t>(1U << static_cast<unsigned>(code));
+    return code >= static_cast<MessageCode>(level_.load(std::memory_order_relaxed)) &&
+           (disabled_.load(std::memory_order_relaxed) & bit) == 0;
 }
 
-inline void Logger::print(MessageCode code, std::string_view msg) {
-    if (p_ != nullptr) {
+inline void Logger::print(MessageCode code, std::string_view msg, Location const *loc) {
+    if (output_ != nullptr) {
         try {
-            p_(code, msg);
+            output_(code, msg, loc);
         } catch (std::exception const &e) {
             fprintf(stderr, "logging failed: %s\n", e.what());
             fflush(stderr);
@@ -216,37 +245,47 @@ inline void Logger::print(MessageCode code, std::string_view msg) {
             fflush(stderr);
         }
     } else {
+        auto str = format(code, msg, loc, color());
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-        fprintf(stderr, "%.*s\n", static_cast<int>(msg.size()), msg.data());
+        fprintf(stderr, "%s\n", str.c_str());
         fflush(stderr);
     }
 }
 
-inline auto Logger::message_prefix(MessageCode code) const -> std::string_view {
-    auto const *prefix = color_ ? "\033[31m"
-                                  "error"
-                                  "\033[0m"
-                                : "error";
+inline auto Logger::format(MessageCode code, std::string_view msg, Location const *loc, bool color) -> std::string {
+    auto out = std::ostringstream{};
+    if (loc != nullptr) {
+        out << *loc << ": ";
+    }
+    out << message_prefix_(code, color) << ": " << msg;
+    return std::move(out).str();
+}
+
+inline auto Logger::message_prefix_(MessageCode code, bool color) -> std::string_view {
+    auto const *prefix = color ? "\033[31m"
+                                 "error"
+                                 "\033[0m"
+                               : "error";
     if (code < MessageCode::debug) {
-        prefix = color_ ? "\033[32m"
-                          "trace"
-                          "\033[0m"
-                        : "trace";
+        prefix = color ? "\033[32m"
+                         "trace"
+                         "\033[0m"
+                       : "trace";
     } else if (code < MessageCode::info) {
-        prefix = color_ ? "\033[34m"
-                          "debug"
-                          "\033[0m"
-                        : "debug";
+        prefix = color ? "\033[34m"
+                         "debug"
+                         "\033[0m"
+                       : "debug";
     } else if (code < MessageCode::warn) {
-        prefix = color_ ? "\033[35m"
-                          "info"
-                          "\033[0m"
-                        : "info";
+        prefix = color ? "\033[35m"
+                         "info"
+                         "\033[0m"
+                       : "info";
     } else if (code < MessageCode::error) {
-        prefix = color_ ? "\033[33m"
-                          "warning"
-                          "\033[0m"
-                        : "warning";
+        prefix = color ? "\033[33m"
+                         "warning"
+                         "\033[0m"
+                       : "warning";
     }
     return prefix;
 }

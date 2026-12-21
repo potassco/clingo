@@ -17,12 +17,12 @@
 
 using namespace CppClingo::CAPI;
 
-clingo_control::clingo_control(clingo_lib_t *lib, std::unique_ptr<CppClingo::Logger> log,
+clingo_control::clingo_control(clingo_lib_t *lib, LoggerRef log,
                                std::unique_ptr<CppClingo::Control::Controller> controller,
                                std::unique_ptr<Clasp::ClaspConfig> cfg, std::unique_ptr<Clasp::ClaspFacade> clasp)
     : lib{lib}, log{std::move(log)}, controller{controller.release()}, cfg{cfg.release()}, clasp{clasp.release()},
       own{true} {
-    assert(lib != nullptr && this->log != nullptr);
+    assert(lib != nullptr);
     clingo_lib_acquire(lib);
     // NOTE: we set the user data of the controller to this to allow for
     // obtaining this control object when mapping callbacks where the
@@ -45,7 +45,9 @@ clingo_control::~clingo_control() {
     // before the library.
     sym_tab = {};
     // NOTE: the user data of the logger might belong to the library
-    log.reset();
+    {
+        [[maybe_unused]] auto released = std::move(log);
+    }
     clingo_lib_release(lib);
 }
 
@@ -66,15 +68,12 @@ auto cpp_cast(clingo_const_map_t const *map) {
 } // namespace CppClingo::CAPI
 
 extern "C" auto clingo_control_new(clingo_lib_t *lib, clingo_string_t const *arguments, size_t size,
-                                   clingo_logger_t const *logger, void *logger_data, clingo_control_t **control)
-    -> bool {
-    // NOTE: the logger data is owned also if the function fails
-    auto own = CppClingo::CAPI::LoggerHandler{logger, logger_data};
+                                   clingo_logger_t *logger, clingo_control_t **control) -> bool {
     CLINGO_TRY {
         using namespace Potassco::ProgramOptions;
         require(not_null(lib, control) && valid_strings(arguments, size));
 
-        auto log = CppClingo::CAPI::make_logger(std::move(own));
+        auto log = LoggerRef{logger};
         auto opts = CppClingo::CAPI::ClingoOptions{*log, *lib->store};
         auto clasp_cfg = std::make_unique<Clasp::Cli::ClaspCliConfig>();
         auto clasp = std::make_unique<Clasp::ClaspFacade>();
@@ -114,6 +113,7 @@ extern "C" auto clingo_control_new(clingo_lib_t *lib, clingo_string_t const *arg
         opts.validate_options(pc.parsed());
         ctx.assignDefaults(pc.parsed());
         clasp_cfg->finalize(pc.parsed(), Clasp::ProblemType::asp, true);
+        opts.apply_logger();
 
         // setup control
         auto controller = std::make_unique<CppClingo::Control::Controller>(
@@ -138,6 +138,10 @@ extern "C" void clingo_control_release(clingo_control_t *control) {
     if (control != nullptr && --control->ref_count == 0) {
         delete control;
     }
+}
+
+extern "C" auto clingo_control_logger(clingo_control_t *control) -> clingo_logger_t * {
+    return control->log.get();
 }
 
 extern "C" auto clingo_control_add_finalizer(clingo_control_t *control, clingo_finalizer_t finalizer, void *data)

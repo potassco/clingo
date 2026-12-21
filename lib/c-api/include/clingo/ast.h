@@ -274,16 +274,14 @@ typedef int clingo_ast_parse_type_t;
 //! @param[in] type the expression type to parse
 //! @param[in] string the expression to parse
 //! @param[in] size the size of the string
-//! @param[in] logger the logger (NULL for the default logger)
-//! @param[in] logger_data user data for the logger
+//! @param[in] logger the logger (NULL for a default logger)
 //! @param[out] ast the resulting ast, which has to be freed using clingo_ast_free()
 //! @return whether the call was successful; might set one of the following error codes:
 //! - ::clingo_result_invalid
 //! - ::clingo_result_runtime if parsing fails
 //! - ::clingo_result_bad_alloc
 CLINGO_VISIBILITY_DEFAULT bool clingo_ast_parse_expression(clingo_lib_t *lib, clingo_ast_parse_type_t type,
-                                                           char const *string, size_t size,
-                                                           clingo_logger_t const *logger, void *logger_data,
+                                                           char const *string, size_t size, clingo_logger_t *logger,
                                                            clingo_ast_t **ast);
 
 //! Free an AST node.
@@ -549,14 +547,13 @@ typedef bool (*clingo_ast_callback_t)(clingo_ast_t *ast, void *data);
 //! @param[in] program the string to read from
 //! @param[in] size the size of the string
 //! @param[in] control optional control object to handle aspif (may be NULL)
-//! @param[in] logger the logger (NULL for the default logger)
-//! @param[in] logger_data user data for the logger
+//! @param[in] logger the logger (NULL for a default logger)
 //! @param[in] callback the callback for the ast nodes
 //! @param[in] data the user data of the callback
 //! @return whether the call was successful
 CLINGO_VISIBILITY_DEFAULT bool clingo_ast_parse_string(clingo_lib_t *lib, char const *program, size_t size,
-                                                       clingo_control_t *control, clingo_logger_t const *logger,
-                                                       void *logger_data, clingo_ast_callback_t callback, void *data);
+                                                       clingo_control_t *control, clingo_logger_t *logger,
+                                                       clingo_ast_callback_t callback, void *data);
 
 //! Parse a program from the given files.
 //!
@@ -568,14 +565,13 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_ast_parse_string(clingo_lib_t *lib, char c
 //! @param[in] files the file paths to read from
 //! @param[in] size the number of file paths
 //! @param[in] control optional control object to handle aspif (may be NULL)
-//! @param[in] logger the logger (NULL for the default logger)
-//! @param[in] logger_data user data for the logger
+//! @param[in] logger the logger (NULL for a default logger)
 //! @param[in] callback the callback for the ast nodes
 //! @param[in] data the user data of the callback
 //! @return whether the call was successful
 CLINGO_VISIBILITY_DEFAULT bool clingo_ast_parse_files(clingo_lib_t *lib, clingo_string_t const *files, size_t size,
-                                                      clingo_control_t *control, clingo_logger_t const *logger,
-                                                      void *logger_data, clingo_ast_callback_t callback, void *data);
+                                                      clingo_control_t *control, clingo_logger_t *logger,
+                                                      clingo_ast_callback_t callback, void *data);
 
 //! @}
 
@@ -593,16 +589,13 @@ typedef struct clingo_ast_rewrite_context clingo_ast_rewrite_context_t;
 
 //! Create a new rewrite context.
 //!
-//! The object takes ownership of the user data of the logger (see
-//! ::clingo_logger_t).
+//! The context acquires a reference to the logger.
 //!
 //! @param[in] lib the library object to store symbols
-//! @param[in] logger the logger (NULL for the default logger)
-//! @param[in] logger_data user data for the logger
+//! @param[in] logger the logger (NULL to create a default logger)
 //! @param[out] context the resulting context object
 //! @return whether the call was successful
-CLINGO_VISIBILITY_DEFAULT bool clingo_ast_rewrite_context_create(clingo_lib_t *lib, clingo_logger_t const *logger,
-                                                                 void *logger_data,
+CLINGO_VISIBILITY_DEFAULT bool clingo_ast_rewrite_context_create(clingo_lib_t *lib, clingo_logger_t *logger,
                                                                  clingo_ast_rewrite_context_t **context);
 
 //! Free the given rewrite context.
@@ -666,7 +659,7 @@ clingo_ast_rewrite_context_get_project_mode(clingo_ast_rewrite_context_t *contex
 //! Rewrite the given statement.
 //!
 //! The statement is checked like a parsed statement first. Invalid statements
-//! are reported via the logger of the library and the function fails with
+//! are reported via the logger of the context and the function fails with
 //! ::clingo_result_runtime.
 //!
 //! @note The returned statements have to be freed using clingo_ast_array_free().
@@ -687,15 +680,13 @@ typedef struct clingo_program clingo_program_t;
 
 //! Create an empty non-ground program.
 //!
-//! The object takes ownership of the user data of the logger (see
-//! ::clingo_logger_t).
+//! The program acquires a reference to the logger.
 //!
 //! @param[in] lib the library object
-//! @param[in] logger the logger (NULL for the default logger)
-//! @param[in] logger_data user data for the logger
+//! @param[in] logger the logger (NULL to create a default logger)
 //! @param[out] program the program builder object
 //! @return whether the call was successful
-CLINGO_VISIBILITY_DEFAULT bool clingo_program_new(clingo_lib_t *lib, clingo_logger_t const *logger, void *logger_data,
+CLINGO_VISIBILITY_DEFAULT bool clingo_program_new(clingo_lib_t *lib, clingo_logger_t *logger,
                                                   clingo_program_t **program);
 //! Destroy the given program object.
 //!
@@ -704,7 +695,7 @@ CLINGO_VISIBILITY_DEFAULT void clingo_program_free(clingo_program_t *program);
 //! Adds a statement to the program.
 //!
 //! The statement is checked like a parsed statement. Invalid statements are
-//! reported via the logger of the library and the function fails with
+//! reported via the logger of the program and the function fails with
 //! ::clingo_result_runtime.
 //!
 //! @param[in] program the target program

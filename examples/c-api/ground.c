@@ -110,7 +110,7 @@ int main(void) {
     // symbols are created in a background thread, so the library has to be shared
     CHECK(clingo_string_builder_new(&bld));
     CHECK(clingo_lib_new(clingo_lib_flags_shared | clingo_lib_flags_slotted, &lib));
-    CHECK(clingo_control_new(lib, NULL, 0, NULL, NULL, &ctl));
+    CHECK(clingo_control_new(lib, NULL, 0, NULL, &ctl));
     CHECK(clingo_control_parse_string(ctl, prg, strlen(prg)));
 
     // start grounding in the background

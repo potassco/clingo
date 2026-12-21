@@ -150,17 +150,17 @@ int main(void) {
     //! Construct a control object along with a library and a string builder.
     CHECK(clingo_string_builder_new(&bld));
     CHECK(clingo_lib_new(flags, &lib));
-    CHECK(clingo_control_new(lib, &str, 1, NULL, NULL, &ctl));
+    CHECK(clingo_control_new(lib, &str, 1, NULL, &ctl));
 
     // Parse "{a}." as a statement AST.
-    CHECK(clingo_ast_parse_expression(lib, clingo_ast_parse_type_statement, stm, strlen(stm), NULL, NULL, &parsed));
+    CHECK(clingo_ast_parse_expression(lib, clingo_ast_parse_type_statement, stm, strlen(stm), NULL, &parsed));
     CHECK(clingo_ast_attribute_get_location(parsed, clingo_ast_attribute_location, &loc));
 
     // Build ":- not a." as a statement AST.
     CHECK(build_constraint(lib, loc, &built));
 
     // Create a program and add both statements.
-    CHECK(clingo_program_new(lib, NULL, NULL, &prog));
+    CHECK(clingo_program_new(lib, NULL, &prog));
     CHECK(clingo_program_add(prog, parsed));
     CHECK(clingo_program_add(prog, built));
 

@@ -81,7 +81,7 @@ struct PyProgramObject {
     clingo_program_t *prg;
     //! The library object, which has to outlive the clingo program.
     PyObject *library;
-    //! The logger data owned by the clingo program (borrowed, nullptr if there is none).
+    //! The logger object passed to the clingo program, which has to outlive it (may be nullptr).
     PyObject *logger;
 };
 
@@ -90,24 +90,9 @@ struct PyRewriteContextObject {
     clingo_ast_rewrite_context_t *ctx;
     //! The library object, which has to outlive the clingo rewrite context.
     PyObject *library;
-    //! The logger data owned by the clingo rewrite context (borrowed, nullptr if there is none).
+    //! The logger object passed to the clingo rewrite context, which has to outlive it (may be nullptr).
     PyObject *logger;
 };
-
-//! Get the logger data for a Python logger (see py_logger_data()).
-//!
-//! On success, data holds a new reference to the logger data or nullptr if the
-//! logger is None.
-auto logger_data(PyObject *lib_type, PyObject *logger, PyGuard &data) -> bool {
-    data.get() = py_logger_data(lib_type, logger);
-    if (data.get() == nullptr) {
-        return false;
-    }
-    if (data.get() == Py_None) {
-        Py_CLEAR(data.get());
-    }
-    return true;
-}
 
 using ASTGuard = Guard<clingo_ast_t *, clingo_ast_free>;
 
@@ -1145,15 +1130,12 @@ auto py_program_tp_new(PyTypeObject *type, PyObject *args, PyObject *kwargs) -> 
     if (lib == nullptr) {
         return nullptr;
     }
-    auto data = PyGuard{nullptr};
-    if (!logger_data(state->lib_type, logger, data)) {
+    clingo_logger_t *log = nullptr;
+    if (!py_logger_get(state->lib_type, logger, &log)) {
         return nullptr;
     }
-    // NOTE: the clingo program takes over the reference to the logger data
-    // (also on failure)
-    auto *log = data.release();
     clingo_program_t *prg = nullptr;
-    if (!clingo_program_new(lib, log != nullptr ? py_logger_c(true) : nullptr, log, &prg)) {
+    if (!clingo_program_new(lib, log, &prg)) {
         return py_handle_error();
     }
     auto guard = Guard<clingo_program_t *, clingo_program_free>{prg};
@@ -1164,7 +1146,7 @@ auto py_program_tp_new(PyTypeObject *type, PyObject *args, PyObject *kwargs) -> 
     auto *p = program_cast(obj);
     p->prg = guard.release();
     p->library = Py_NewRef(lib_obj);
-    p->logger = log;
+    p->logger = log != nullptr ? Py_NewRef(logger) : nullptr;
     return obj;
 }
 
@@ -1172,20 +1154,17 @@ auto py_program_traverse(PyObject *self, visitproc visit, void *arg) -> int {
     auto *p = program_cast(self);
     Py_VISIT(Py_TYPE(self));
     Py_VISIT(p->library);
-    if (p->prg != nullptr) {
-        // NOTE: the logger is reachable via the clingo program
-        Py_VISIT(p->logger);
-    }
+    Py_VISIT(p->logger);
     return 0;
 }
 
 auto py_program_clear(PyObject *self) -> int {
     auto *p = program_cast(self);
-    // NOTE: the program has to be freed before the library
-    p->logger = nullptr;
+    // NOTE: the program has to be freed before the library and the logger
     if (auto *prg = std::exchange(p->prg, nullptr); prg != nullptr) {
         clingo_program_free(prg);
     }
+    Py_CLEAR(p->logger);
     Py_CLEAR(p->library);
     return 0;
 }
@@ -1259,15 +1238,12 @@ auto py_context_tp_new(PyTypeObject *type, PyObject *args, PyObject *kwargs) -> 
     if (lib == nullptr) {
         return nullptr;
     }
-    auto data = PyGuard{nullptr};
-    if (!logger_data(state->lib_type, logger, data)) {
+    clingo_logger_t *log = nullptr;
+    if (!py_logger_get(state->lib_type, logger, &log)) {
         return nullptr;
     }
-    // NOTE: the clingo rewrite context takes over the reference to the logger
-    // data (also on failure)
-    auto *log = data.release();
     clingo_ast_rewrite_context_t *ctx = nullptr;
-    if (!clingo_ast_rewrite_context_create(lib, log != nullptr ? py_logger_c(true) : nullptr, log, &ctx)) {
+    if (!clingo_ast_rewrite_context_create(lib, log, &ctx)) {
         return py_handle_error();
     }
     auto guard = Guard<clingo_ast_rewrite_context_t *, clingo_ast_rewrite_context_free>{ctx};
@@ -1278,7 +1254,7 @@ auto py_context_tp_new(PyTypeObject *type, PyObject *args, PyObject *kwargs) -> 
     auto *c = context_cast(obj);
     c->ctx = guard.release();
     c->library = Py_NewRef(lib_obj);
-    c->logger = log;
+    c->logger = log != nullptr ? Py_NewRef(logger) : nullptr;
     return obj;
 }
 
@@ -1286,20 +1262,17 @@ auto py_context_traverse(PyObject *self, visitproc visit, void *arg) -> int {
     auto *c = context_cast(self);
     Py_VISIT(Py_TYPE(self));
     Py_VISIT(c->library);
-    if (c->ctx != nullptr) {
-        // NOTE: the logger is reachable via the clingo rewrite context
-        Py_VISIT(c->logger);
-    }
+    Py_VISIT(c->logger);
     return 0;
 }
 
 auto py_context_clear(PyObject *self) -> int {
     auto *c = context_cast(self);
-    // NOTE: the context has to be freed before the library
-    c->logger = nullptr;
+    // NOTE: the context has to be freed before the library and the logger
     if (auto *ctx = std::exchange(c->ctx, nullptr); ctx != nullptr) {
         clingo_ast_rewrite_context_free(ctx);
     }
+    Py_CLEAR(c->logger);
     Py_CLEAR(c->library);
     return 0;
 }
@@ -1489,13 +1462,12 @@ auto parse_expression(PyObject *module, char const *fname, clingo_ast_parse_type
     if (lib == nullptr) {
         return nullptr;
     }
-    auto data = PyGuard{nullptr};
-    if (!logger_data(state->lib_type, logger, data)) {
+    clingo_logger_t *log = nullptr;
+    if (!py_logger_get(state->lib_type, logger, &log)) {
         return nullptr;
     }
     clingo_ast_t *ast = nullptr;
-    if (!clingo_ast_parse_expression(lib, type, str, static_cast<size_t>(size),
-                                     data.get() != nullptr ? py_logger_c(false) : nullptr, data.get(), &ast)) {
+    if (!clingo_ast_parse_expression(lib, type, str, static_cast<size_t>(size), log, &ast)) {
         return py_handle_error();
     }
     return ast_new(state, clingo_lib_get_serial(lib), ast);
@@ -1588,13 +1560,12 @@ auto py_parse_string(PyObject *module, PyObject *const *args, Py_ssize_t nargs, 
     if (lib == nullptr || !parse_control(state, clingo_lib_get_serial(lib), control, &ctl)) {
         return nullptr;
     }
-    auto log = PyGuard{nullptr};
-    if (!logger_data(state->lib_type, logger, log)) {
+    clingo_logger_t *log = nullptr;
+    if (!py_logger_get(state->lib_type, logger, &log)) {
         return nullptr;
     }
     auto data = ParseData{state, clingo_lib_get_serial(lib), callback};
-    if (!clingo_ast_parse_string(lib, str, static_cast<size_t>(size), ctl,
-                                 log.get() != nullptr ? py_logger_c(false) : nullptr, log.get(), parse_cb, &data)) {
+    if (!clingo_ast_parse_string(lib, str, static_cast<size_t>(size), ctl, log, parse_cb, &data)) {
         return py_handle_error();
     }
     Py_RETURN_NONE;
@@ -1628,13 +1599,12 @@ auto py_parse_files(PyObject *module, PyObject *const *args, Py_ssize_t nargs, P
     if (lib == nullptr || !parse_control(state, clingo_lib_get_serial(lib), control, &ctl)) {
         return nullptr;
     }
-    auto log = PyGuard{nullptr};
-    if (!logger_data(state->lib_type, logger, log)) {
+    clingo_logger_t *log = nullptr;
+    if (!py_logger_get(state->lib_type, logger, &log)) {
         return nullptr;
     }
     auto data = ParseData{state, clingo_lib_get_serial(lib), callback};
-    if (!clingo_ast_parse_files(lib, files.data(), files.size(), ctl,
-                                log.get() != nullptr ? py_logger_c(false) : nullptr, log.get(), parse_cb, &data)) {
+    if (!clingo_ast_parse_files(lib, files.data(), files.size(), ctl, log, parse_cb, &data)) {
         return py_handle_error();
     }
     Py_RETURN_NONE;

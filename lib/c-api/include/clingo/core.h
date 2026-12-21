@@ -134,44 +134,45 @@ enum clingo_message_e {
 //! Corresponding type to ::clingo_message_e.
 typedef int clingo_message_t;
 
-//! The clingo logger.
+//! Represents a source code location marking its beginning and end.
+typedef struct clingo_location clingo_location_t;
+
+//! Callback to output a reported message.
 //!
-//! Functions that report messages take a logger together with user data for
-//! its callbacks. Passing NULL selects the default logger, which prints
-//! messages to stderr and stops printing info messages and warnings after a
-//! fixed limit.
+//! The message text does not include the location and the message type. When
+//! printed to stderr, messages have the form `<location>: <type>: <message>`.
 //!
-//! Objects that keep reporting messages, like control objects, take ownership
-//! of the user data and free it via the free callback (if not NULL) once they
-//! are destroyed, also if their creation fails. Other functions only use the
-//! logger during the call and never free its data.
+//! @param[in] code the message code
+//! @param[in] message the text of the message
+//! @param[in] size the size of the text
+//! @param[in] location the location of the message (NULL if it has none);
+//!                     it is only valid during the call and refers to the
+//!                     library of the reporting object
+//! @param[in] data user data for the callback
+typedef void (*clingo_logger_output_t)(clingo_message_t code, char const *message, size_t size,
+                                       clingo_location_t const *location, void *data);
+
+//! A logger deciding which messages are reported and passing them on.
 //!
-//! The callbacks can be called concurrently, for example, from solver
-//! threads.
-typedef struct clingo_logger {
-    //! Callback to report messages.
-    //!
-    //! @param[in] code associated code
-    //! @param[in] message the message
-    //! @param[in] size the size of the message
-    //! @param[in] data user data for callback
-    void (*log)(clingo_message_t code, char const *message, size_t size, void *data);
-    //! Callback to decide whether a message is reported (may be NULL).
-    //!
-    //! The callback is called before a message is formatted. If it returns
-    //! true, the log callback is called with the message. Without this
-    //! callback, all messages are reported. Errors are always reported without
-    //! calling this function.
-    //!
-    //! @param[in] code associated code
-    //! @param[in] data user data for callback
-    //! @return whether to report the message
-    bool (*check)(clingo_message_t code, void *data);
-    //! Callback to free the user data (may be NULL).
-    //!
-    //! @param[in] data user data for callback
-    void (*free)(void *data);
-} clingo_logger_t;
+//! A logger drops messages below its log level and with disabled codes, and
+//! reports at most its limit of info messages and warnings; trace and debug
+//! messages do not count. Errors are always reported and do not count either.
+//! Reported messages are passed to the output callback of the logger or, if
+//! it has none, printed to stderr.
+//!
+//! Loggers are reference counted. Objects reporting messages, like control
+//! objects, acquire a reference to the logger they are given and create their
+//! own default logger if they are given NULL. Sharing a logger shares its
+//! settings and limit; command-line options like `-W` configure the logger of
+//! the control object, also if it is shared.
+//!
+//! All functions of a logger can be called concurrently. The output callback
+//! can be called concurrently, too, for example, from solver threads. It may
+//! report messages itself but must not wait for other threads that might
+//! report messages.
+//!
+//! Message codes that are not in ::clingo_message_e are treated as errors.
+typedef struct clingo_logger clingo_logger_t;
 
 //! A library object storing global information.
 typedef struct clingo_lib clingo_lib_t;
@@ -207,6 +208,111 @@ CLINGO_VISIBILITY_DEFAULT void clingo_result_string(clingo_result_t code, clingo
 //! @param[in] code the message code
 //! @param[out] value the string
 CLINGO_VISIBILITY_DEFAULT void clingo_message_string(clingo_message_t code, clingo_string_t *value);
+
+//! Create a logger.
+//!
+//! The logger has log level info and no disabled message codes. It has to be
+//! released using clingo_logger_release().
+//!
+//! The logger takes ownership of the user data and frees it via the free
+//! callback (if not NULL) once it is released, also if its creation fails.
+//!
+//! @param[in] output the output callback (NULL to print messages to stderr)
+//! @param[in] free callback to free the user data (may be NULL)
+//! @param[in] data user data for the callbacks
+//! @param[in] limit the message limit (0 for no limit)
+//! @param[out] logger the resulting logger
+//! @return whether the call was successful; might set one of the following error codes:
+//! - ::clingo_result_invalid
+//! - ::clingo_result_bad_alloc
+CLINGO_VISIBILITY_DEFAULT bool clingo_logger_new(clingo_logger_output_t output, void (*free)(void *data), void *data,
+                                                 size_t limit, clingo_logger_t **logger);
+
+//! Increment the reference count of the given logger.
+//!
+//! @param[in] logger the target (may be NULL)
+CLINGO_VISIBILITY_DEFAULT void clingo_logger_acquire(clingo_logger_t *logger);
+
+//! Decrement the reference count of the given logger and free it if it drops to zero.
+//!
+//! @param[in] logger the target (may be NULL)
+CLINGO_VISIBILITY_DEFAULT void clingo_logger_release(clingo_logger_t *logger);
+
+//! Decide whether a message with the given code is reported.
+//!
+//! Info messages and warnings count against the limit, so if the function
+//! returns true, the message has to be passed to clingo_logger_print().
+//!
+//! @param[in] logger the target
+//! @param[in] code the message code
+//! @return whether to report the message
+CLINGO_VISIBILITY_DEFAULT bool clingo_logger_check(clingo_logger_t *logger, clingo_message_t code);
+
+//! Output a message unconditionally.
+//!
+//! @param[in] logger the target
+//! @param[in] code the message code
+//! @param[in] message the text of the message
+//! @param[in] size the size of the text
+//! @param[in] location the location of the message (may be NULL)
+CLINGO_VISIBILITY_DEFAULT void clingo_logger_print(clingo_logger_t *logger, clingo_message_t code, char const *message,
+                                                   size_t size, clingo_location_t const *location);
+
+//! Report a message if clingo_logger_check() accepts it.
+//!
+//! @param[in] logger the target
+//! @param[in] code the message code
+//! @param[in] message the text of the message
+//! @param[in] size the size of the text
+//! @param[in] location the location of the message (may be NULL)
+CLINGO_VISIBILITY_DEFAULT void clingo_logger_log(clingo_logger_t *logger, clingo_message_t code, char const *message,
+                                                 size_t size, clingo_location_t const *location);
+
+//! Enable or disable messages with the given code.
+//!
+//! Errors cannot be disabled.
+//!
+//! @param[in] logger the target
+//! @param[in] code the message code
+//! @param[in] enable whether to enable the messages
+CLINGO_VISIBILITY_DEFAULT void clingo_logger_enable(clingo_logger_t *logger, clingo_message_t code, bool enable);
+
+//! Check whether messages with the given code might be reported.
+//!
+//! Unlike clingo_logger_check(), this only takes the log level and the
+//! disabled message codes into account.
+//!
+//! @param[in] logger the target
+//! @param[in] code the message code
+//! @return whether the messages are enabled
+CLINGO_VISIBILITY_DEFAULT bool clingo_logger_enabled(clingo_logger_t const *logger, clingo_message_t code);
+
+//! Set the message limit and reset the number of reported messages.
+//!
+//! @param[in] logger the target
+//! @param[in] limit the message limit (0 for no limit)
+CLINGO_VISIBILITY_DEFAULT void clingo_logger_set_limit(clingo_logger_t *logger, size_t limit);
+
+//! Get the message limit.
+//!
+//! @param[in] logger the target
+//! @return the message limit (0 for no limit)
+CLINGO_VISIBILITY_DEFAULT size_t clingo_logger_get_limit(clingo_logger_t const *logger);
+
+//! Set the log level.
+//!
+//! Messages with codes below the level are dropped; errors are always
+//! reported. The default level is ::clingo_message_info.
+//!
+//! @param[in] logger the target
+//! @param[in] level the message code acting as log level
+CLINGO_VISIBILITY_DEFAULT void clingo_logger_set_level(clingo_logger_t *logger, clingo_message_t level);
+
+//! Get the log level.
+//!
+//! @param[in] logger the target
+//! @return the message code acting as log level
+CLINGO_VISIBILITY_DEFAULT clingo_message_t clingo_logger_get_level(clingo_logger_t const *logger);
 
 //! Create a library object.
 //!
@@ -440,9 +546,6 @@ CLINGO_VISIBILITY_DEFAULT int clingo_position_compare(clingo_position_t const *a
 //! @param[in] str the string builder
 //! @return whether the call was successful
 CLINGO_VISIBILITY_DEFAULT bool clingo_position_to_string(clingo_position_t const *pos, clingo_string_builder_t *str);
-
-//! Represents a source code location marking its beginning and end.
-typedef struct clingo_location clingo_location_t;
 
 //! Create a new source location object.
 //!

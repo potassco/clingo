@@ -78,32 +78,68 @@ class MessageType(IntEnum):
 
 class Logger:
     """
-    Interface to report messages.
+    A logger deciding which messages are reported and passing them on.
 
-    Subclasses must implement `log` and may implement `check`. Loggers can be
-    passed to control objects, rewrite contexts, programs, applications, and
-    the parse functions.
+    A logger drops messages below its log level and with disabled types, and
+    reports at most `limit` info messages and warnings; trace and debug
+    messages do not count. Errors are always reported and do not count either.
+    Reported messages are passed to the output function of the logger or, if
+    it has none, printed to stderr in the form `<location>: <type>: <message>`.
+    The output function receives the message type, the text of the message
+    without location and type, and the location of the message (`None` if it
+    has none).
 
-    Messages of type `MessageType.Error` are always passed to `log` without
-    calling `check`. Exceptions raised by `log` or `check` are printed as
-    unraisable exceptions; a failing `check` drops the message.
+    Loggers can be passed to control objects, rewrite contexts, programs,
+    applications, and the parse functions. Passing a logger to several objects
+    shares its settings and limit; options like `--info` configure the logger
+    of the control object, also if it is shared.
+
+    The output function might be called from other threads, for example, from
+    solver threads. Exceptions raised by it are printed as unraisable
+    exceptions.
+
+    Examples
+    --------
+
+    ```python
+    >>> from clingo.core import Library, Logger, MessageType
+    >>> from clingo.control import Control
+    >>> messages = []
+    >>> logger = Logger(lambda t, m, l: messages.append((t, m, str(l))), limit=0)
+    >>> ctl = Control(Library(), logger=logger)
+    >>> ctl.parse_string("a :- b.")
+    >>> ctl.ground()
+    <GroundResult.Ok: 0>
+    >>> ctl.logger.log(MessageType.Warn, "a warning")
+    >>> for message in messages:
+    ...     print(message)
+    ...
+    (<MessageType.AtomUndefined: 4>, 'undefined predicate b/0', '<string>:1:6-7')
+    (<MessageType.Warn: 7>, 'a warning', 'None')
+    ```
     """
 
-    def log(self, message_type: MessageType, message: str) -> None:
+    def __init__(
+        self,
+        output: Callable[[MessageType, str, Location | None], None] | None = None,
+        limit: int = 25,
+    ) -> None:
         """
-        Report a message.
+        Create a logger with log level info and no disabled message types.
 
         Args:
-            message_type: The type of the message.
-            message: The message.
+            output: The function to output reported messages. If omitted,
+                messages are printed to stderr.
+            limit: The maximum number of info messages and warnings to report
+                (0 for no limit).
         """
 
     def check(self, message_type: MessageType) -> bool:
         """
         Decide whether a message with the given type is reported.
 
-        The function is called before a message is formatted. If it returns
-        true, a call to `log` follows. The default implementation returns true.
+        Info messages and warnings count against the limit, so if the function
+        returns true, the message has to be passed to `print`.
 
         Args:
             message_type: The type of the message.
@@ -111,6 +147,78 @@ class Logger:
         Returns:
             Whether to report the message.
         """
+
+    def print(
+        self, message_type: MessageType, message: str, location: Location | None = None
+    ) -> None:
+        """
+        Output a message unconditionally.
+
+        Args:
+            message_type: The type of the message.
+            message: The text of the message.
+            location: The location of the message.
+        """
+
+    def log(
+        self, message_type: MessageType, message: str, location: Location | None = None
+    ) -> None:
+        """
+        Report a message if `check` accepts it.
+
+        Args:
+            message_type: The type of the message.
+            message: The text of the message.
+            location: The location of the message.
+        """
+
+    def enable(self, message_type: MessageType, enable: bool = True) -> None:
+        """
+        Enable or disable messages with the given type.
+
+        Errors cannot be disabled.
+
+        Args:
+            message_type: The type of the messages.
+            enable: Whether to enable the messages.
+        """
+
+    def enabled(self, message_type: MessageType) -> bool:
+        """
+        Check whether messages with the given type might be reported.
+
+        Unlike `check`, this only takes the log level and the disabled message
+        types into account.
+
+        Args:
+            message_type: The type of the messages.
+
+        Returns:
+            Whether the messages are enabled.
+        """
+
+    @property
+    def limit(self) -> int:
+        """
+        The maximum number of info messages and warnings to report (0 for no
+        limit).
+
+        Setting the limit resets the number of reported messages.
+        """
+
+    @limit.setter
+    def limit(self, value: int) -> None: ...
+    @property
+    def level(self) -> MessageType:
+        """
+        The log level.
+
+        Messages with types below the level are dropped; errors are always
+        reported. The default level is `MessageType.Info`.
+        """
+
+    @level.setter
+    def level(self, value: MessageType) -> None: ...
 
 class Library:
     """

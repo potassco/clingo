@@ -420,20 +420,14 @@ void evaluate_const(Logger &log, SymbolStore &store, std::vector<StmConst> const
                 }
             }
         } else {
-            bool first = true;
-            std::ostringstream oss;
-            for (auto id_stm : scc) {
-                auto &stm = stms[id_stm];
-                oss << location(stm);
-                if (first) {
-                    oss << ": " << log.message_prefix(MessageCode::error) << ": cyclic constant definition:\n";
-                    first = false;
-                } else {
-                    oss << ": note: cyclic constant definition:\n";
-                }
-                oss << "  " << stms[id_stm] << "\n";
+            // NOTE: the first definition is the location of the message
+            auto const &head = stms[scc.front()];
+            auto rep = Report{log, MessageCode::error, location(head)};
+            rep.out() << "cyclic constant definition:\n  " << head << "\n";
+            for (auto id_stm : std::span{scc}.subspan(1)) {
+                auto const &stm = stms[id_stm];
+                rep.out() << location(stm) << ": note: cyclic constant definition:\n  " << stm << "\n";
             }
-            CLINGO_REPORT_STR(log, error, oss.str());
             ret = false;
         }
     });

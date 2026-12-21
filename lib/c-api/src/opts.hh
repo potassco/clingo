@@ -9,6 +9,7 @@
 #include <potassco/program_opts/program_options.h>
 #include <potassco/program_opts/typed_value.h>
 
+#include <charconv>
 #include <cmath>
 #include <utility>
 
@@ -104,7 +105,18 @@ class ClingoOptions {
                     {"debug", LogLevel::debug},
                     {"trace", LogLevel::trace},
                 })(value, lvl)) {
-                log_->set_level(lvl);
+                level_ = lvl;
+                return true;
+            }
+            return false;
+        };
+        auto parse_limit = [this](std::string_view value) {
+            // NOTE: unlike Potassco::stringTo, this rejects negative numbers
+            auto limit = size_t{0};
+            auto const *begin = value.data();
+            auto const *end = value.data() + value.size(); // NOLINT
+            if (auto [ptr, ec] = std::from_chars(begin, end, limit); ec == std::errc{} && ptr == end) {
+                limit_ = limit;
                 return true;
             }
             return false;
@@ -126,11 +138,11 @@ class ClingoOptions {
                 if (val.first == MessageCode::info) {
                     for (auto const &[k, v] : vals.values) {
                         if (v.second == val.second && v.first != val.first) {
-                            log_->enable(v.first, v.second);
+                            enable_.emplace_back(v);
                         }
                     }
                 } else {
-                    log_->enable(val.first, val.second);
+                    enable_.emplace_back(val);
                 }
                 return true;
             }
@@ -326,6 +338,8 @@ class ClingoOptions {
         root.addOptions("Basic Options")                                                                          //
             ("single-shot", flag(controller_opts_.single_shot = false), "Force single shot solving")              //
             ("@1,log-level", parse(parse_level).arg("<level>"), "Set log level to {error|warn|info|debug|trace}") //
+            ("@1,message-limit", parse(parse_limit).arg("<n>"),
+             "Report at most <n> info messages and warnings (0 for no limit)") //
             ("@2,collect-symbols", parse(parse_collect).arg("<f>[,<m>]"),
              "Collect unused symbols automatically\n"
              "      %A: {no|<f>[,<m>]} [no]\n"
@@ -363,6 +377,24 @@ class ClingoOptions {
         } else {
             controller.grounder().set_parts(std::nullopt);
         }
+    }
+
+    //! Configure the logger once the options have been parsed successfully.
+    //!
+    //! The logger might be shared, so it is left untouched if parsing fails.
+    void apply_logger() {
+        if (level_) {
+            log_->set_level(*level_);
+        }
+        if (limit_) {
+            log_->set_limit(*limit_);
+        }
+        for (auto const &[code, enable] : enable_) {
+            log_->enable(code, enable);
+        }
+        level_.reset();
+        limit_.reset();
+        enable_.clear();
     }
 
     auto init_app_mode(std::string_view str) -> bool {
@@ -407,6 +439,9 @@ class ClingoOptions {
     std::vector<CppClingo::Input::SharedSig> show_;
     std::optional<Input::ProgramParamVec> parts_;
     std::vector<std::pair<SharedString, SharedSymbol>> const_defs_;
+    std::optional<LogLevel> level_;
+    std::optional<size_t> limit_;
+    std::vector<std::pair<MessageCode, bool>> enable_;
     bool ground_mode_ = false;
 };
 

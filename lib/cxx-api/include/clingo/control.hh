@@ -207,17 +207,16 @@ class Control {
     //!
     //! @param lib the library to store symbols
     //! @param arguments the command-line arguments to pass to the control object
-    //! @param logger the logger for messages (nullptr for the default logger)
-    explicit Control(Library const &lib, StringList arguments, std::unique_ptr<Logger> logger = nullptr)
-        : Clingo::Control{lib, StringSpan{arguments}, std::move(logger)} {}
+    //! @param logger the logger for messages (nullptr to create a default logger)
+    explicit Control(Library const &lib, StringList arguments, Logger const *logger = nullptr)
+        : Clingo::Control{lib, StringSpan{arguments}, logger} {}
 
-    //! @copydoc Control(Library const &, StringList, std::unique_ptr<Logger>)
-    explicit Control(Library const &lib, StringSpan arguments = {}, std::unique_ptr<Logger> logger = nullptr) {
+    //! @copydoc Control(Library const &, StringList, Logger const *)
+    explicit Control(Library const &lib, StringSpan arguments = {}, Logger const *logger = nullptr) {
         auto cstrs = Detail::transform(arguments, [](auto const &x) { return clingo_string_t{x.data(), x.size()}; });
-        auto const *c_log = Detail::c_logger(logger);
-        ctl_.reset(Detail::call<clingo_control_new>(c_cast(lib), cstrs.data(), arguments.size(), c_log,
-                                                    static_cast<void *>(logger.release())),
-                   false);
+        ctl_.reset(
+            Detail::call<clingo_control_new>(c_cast(lib), cstrs.data(), arguments.size(), Detail::c_logger(logger)),
+            false);
     }
 
     //! Constructs a control object from an existing C representation.
@@ -233,6 +232,13 @@ class Control {
     //! @param ctl the control object to cast
     //! @return the C representation of the control object
     [[nodiscard]] friend auto c_cast(Control const &ctl) -> clingo_control_t * { return ctl.ctl_.get(); }
+
+    //! Get the logger of the control object.
+    //!
+    //! The returned logger can be passed to other objects to share it.
+    //!
+    //! @return the logger
+    [[nodiscard]] auto logger() const -> Logger { return Logger{clingo_control_logger(ctl_.get()), true}; }
 
     //! Get the control mode.
     //!

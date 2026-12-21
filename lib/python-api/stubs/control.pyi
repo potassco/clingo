@@ -213,8 +213,8 @@ class Control:
         """
         Construct a control object.
 
-        The options `--log-level` and `--info` select the messages reported by
-        the control object. They are applied before the logger is consulted.
+        The options `--log-level`, `--info`, and `--message-limit` configure
+        the logger of the control object, also if it is shared.
 
         Args:
             lib: The library storing symbols and scripts.
@@ -612,6 +612,14 @@ class Control:
     def mode(self) -> ControlMode:
         """
         Get the control mode, which is set via the `--mode` option.
+        """
+
+    @property
+    def logger(self) -> Logger:
+        """
+        Get the logger of the control object.
+
+        The logger can be passed to other objects to share it.
         """
 
     @property

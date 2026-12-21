@@ -9,28 +9,10 @@ import weakref
 import pytest
 from clingo import ast
 from clingo.control import Control
-from clingo.core import Library, Logger, MessageType, version
+from clingo.core import Library, Location, Logger, MessageType, Position, version
 from clingo.ground import GroundResult
 from clingo.symbol import Function, Number, Symbol, parse_term
-
-
-class CheckLogger(Logger):
-    """
-    Logger recording checked and logged messages, rejecting the given types.
-    """
-
-    def __init__(self, reject: set[MessageType]) -> None:
-        super().__init__()
-        self.reject = reject
-        self.checked: list[MessageType] = []
-        self.logged: list[tuple[MessageType, str]] = []
-
-    def check(self, message_type: MessageType) -> bool:
-        self.checked.append(message_type)
-        return message_type not in self.reject
-
-    def log(self, message_type: MessageType, message: str) -> None:
-        self.logged.append((message_type, message))
+from util import needs_threads
 
 
 class TestCore:
@@ -166,94 +148,211 @@ class TestCore:
         assert lib.collect_symbols()
         assert ctl.solve().unsatisfiable
 
-    def test_logger_check(self):
+    def test_logger_output(self):
         """
-        Test that check selects the messages passed to log.
+        Test that reported messages are passed to the output function.
         """
-        logger = CheckLogger({MessageType.OperationUndefined})
-        ctl = Control(Library(), logger=logger)
+        msgs: list[tuple[MessageType, str, str | None]] = []
+        logger = Logger(
+            lambda t, m, l: msgs.append((t, m, str(l) if l is not None else None))
+        )
+        assert logger.limit == 25
+        lib = Library()
+        ctl = Control(lib, logger=logger)
         ctl.parse_string("p(1/0). q :- r.")
         ctl.ground()
-        assert sorted(logger.checked) == [
-            MessageType.OperationUndefined,
-            MessageType.AtomUndefined,
+        # the text includes neither the location nor the message type
+        assert msgs == [
+            (
+                MessageType.OperationUndefined,
+                "operation undefined:\n  1/0\n",
+                "<string>:1:3-6",
+            ),
+            (
+                MessageType.AtomUndefined,
+                "undefined predicate r/0",
+                "<string>:1:14-15",
+            ),
         ]
-        assert [code for code, _ in logger.logged] == [MessageType.AtomUndefined]
+        # the control object exposes the logger it was given
+        assert ctl.logger is logger
+        ctl.logger.log(MessageType.Warn, "custom")
+        assert msgs[-1] == (MessageType.Warn, "custom", None)
+        pos = Position(lib, "f.lp", 2, 1)
+        logger.print(MessageType.Debug, "printed", Location(pos, pos))
+        assert msgs[-1] == (MessageType.Debug, "printed", "f.lp:2:1-1")
+        with pytest.raises(TypeError):
+            logger.print(MessageType.Debug, "printed", pos)  # type: ignore
+
+    def test_logger_filter(self):
+        """
+        Test that disabled messages and the limit drop messages.
+        """
+        msgs: list[MessageType] = []
+        logger = Logger(lambda t, m, l: msgs.append(t), limit=1)
+        logger.enable(MessageType.OperationUndefined, False)
+        assert not logger.enabled(MessageType.OperationUndefined)
+        assert not logger.enabled(MessageType.Debug)
+        ctl = Control(Library(), logger=logger)
+        ctl.parse_string("p(1/0). q :- r. s :- t.")
+        ctl.ground()
+        assert msgs == [MessageType.AtomUndefined]
+        assert not logger.check(MessageType.Warn)
+        # errors are always reported
+        logger.log(MessageType.Error, "error")
+        assert msgs[-1] == MessageType.Error
+        # setting the limit resets the count
+        logger.limit = 0
+        assert logger.check(MessageType.Warn)
+        logger.enable(MessageType.OperationUndefined)
+        assert logger.enabled(MessageType.OperationUndefined)
+        # messages below the log level are dropped
+        assert logger.level == MessageType.Info
+        logger.level = MessageType.Warn
+        assert logger.level == MessageType.Warn
+        assert not logger.check(MessageType.AtomUndefined)
+        assert logger.check(MessageType.Warn)
+        logger.level = MessageType.Debug
+        assert logger.enabled(MessageType.Debug)
+        with pytest.raises(TypeError):
+            logger.level = 1  # type: ignore
 
     def test_logger_options(self):
         """
-        Test that options select messages before check is called.
+        Test that options configure the logger of the control object.
         """
-        logger = CheckLogger(set())
-        ctl = Control(Library(), ["--info=no-atom-undefined"], logger)
-        ctl.parse_string("p(1/0). q :- r.")
-        ctl.ground()
-        assert logger.checked == [MessageType.OperationUndefined]
+        logger = Logger()
+        Control(Library(), ["--info=no-atom-undefined", "--message-limit=3"], logger)
+        assert logger.limit == 3
+        assert not logger.enabled(MessageType.AtomUndefined)
+        assert logger.enabled(MessageType.OperationUndefined)
+        Control(Library(), ["--log-level=warn"], logger)
+        assert logger.level == MessageType.Warn
+        # failing options leave the logger untouched
+        logger = Logger()
+        for opts in (
+            ["--message-limit=3", "--info=none", "--log-level=error", "--bogus"],
+            ["--message-limit=-1"],
+        ):
+            with pytest.raises(RuntimeError):
+                Control(Library(), opts, logger)
+            assert logger.limit == 25
+            assert logger.level == MessageType.Info
+            assert logger.enabled(MessageType.AtomUndefined)
+
+    def test_logger_shared(self):
+        """
+        Test that objects passed the same logger share its limit.
+        """
+        msgs: list[MessageType] = []
+        lib = Library()
+        logger = Logger(lambda t, m, l: msgs.append(t), limit=2)
+        for _ in range(2):
+            ctl = Control(lib, logger=logger)
+            ctl.parse_string("p(1/0). q(2/0).")
+            ctl.ground()
+        assert msgs == [MessageType.OperationUndefined] * 2
+        # the logger of a control object can be passed on
+        ast.Program(lib, ctl.logger)
+        with pytest.raises(RuntimeError):
+            parse_term(lib, "f(", ctl.logger)
+        assert msgs[-1] == MessageType.Error
 
     def test_logger_error(self):
         """
-        Test that errors are logged without calling check.
+        Test that the parse functions report errors via the logger.
         """
         lib = Library()
-        logger = CheckLogger({MessageType.Error})
+        msgs: list[MessageType] = []
+        logger = Logger(lambda t, m, l: msgs.append(t))
         with pytest.raises(RuntimeError):
             parse_term(lib, "f(", logger)
         with pytest.raises(RuntimeError):
             ast.parse_string(lib, "a :- (.", lambda stm: None, logger=logger)
-        assert not logger.checked
-        assert [code for code, _ in logger.logged] == [MessageType.Error] * 2
+        assert msgs == [MessageType.Error] * 2
 
     def test_logger_default(self):
         """
-        Test that the base class requires log and accepts all messages.
+        Test the default logger and argument checks.
         """
-        logger = Logger()
-        assert logger.check(MessageType.Info)
-        with pytest.raises(NotImplementedError):
-            logger.log(MessageType.Info, "test")
+        ctl = Control(Library(), ["--message-limit=7"])
+        assert ctl.logger is ctl.logger
+        assert ctl.logger.limit == 7
+        assert Logger().limit == 25
+        assert Logger(limit=0).limit == 0
         with pytest.raises(TypeError):
             Control(Library(), logger=42)  # type: ignore
+        with pytest.raises(TypeError):
+            Logger(42)  # type: ignore
+        with pytest.raises(TypeError):
+            Logger().check(2)  # type: ignore
+        with pytest.raises(OverflowError):
+            Logger(limit=-1)
 
     def test_logger_exception(self, monkeypatch):
         """
-        Test that exceptions raised by loggers do not propagate.
+        Test that exceptions raised by the output function do not propagate.
         """
 
-        class FailingLogger(Logger):
-            """
-            Logger failing in check and log.
-            """
-
-            def check(self, message_type: MessageType) -> bool:
-                if message_type == MessageType.AtomUndefined:
-                    raise ValueError("check")
-                return True
-
-            def log(self, message_type: MessageType, message: str) -> None:
-                raise ValueError("log")
+        def output(
+            message_type: MessageType, message: str, location: Location | None
+        ) -> None:
+            raise ValueError(message_type.name)
 
         errors: list[str] = []
         monkeypatch.setattr(
             sys, "unraisablehook", lambda arg: errors.append(str(arg.exc_value))
         )
-        ctl = Control(Library(), logger=FailingLogger())
+        ctl = Control(Library(), logger=Logger(output))
         ctl.parse_string("p(1/0). q :- r.")
         assert ctl.ground() == GroundResult.Ok
-        assert sorted(errors) == ["check", "log"]
+        assert sorted(errors) == ["AtomUndefined", "OperationUndefined"]
+
+    @needs_threads
+    def test_logger_threads(self):
+        """
+        Test that the search thread can report messages while Python waits.
+        """
+        msgs: list[str] = []
+        logger = Logger(lambda t, m, l: msgs.append(m), limit=0)
+        ctl = Control(Library(), ["0"], logger)
+        ctl.parse_string("{ a; b }.")
+        ctl.ground()
+
+        def on_model(model) -> None:
+            ctl.logger.log(MessageType.Warn, str(len(model.symbols(shown=True))))
+
+        with ctl.start_solve(on_model=on_model, async_=True) as hnd:
+            assert hnd.get().satisfiable
+        assert sorted(msgs) == ["0", "1", "1", "2"]
+
+    def test_logger_lifetime(self):
+        """
+        Test that objects keep the logger passed to them alive.
+        """
+        msgs: list[MessageType] = []
+        lib = Library()
+        ctl = Control(lib, logger=Logger(lambda t, m, l: msgs.append(t)))
+        gc.collect()
+        ctl.parse_string("q :- r.")
+        ctl.ground()
+        assert msgs == [MessageType.AtomUndefined]
 
     def test_logger_cycle(self):
         """
         Test that cycles through loggers are collected.
         """
 
-        class CycleLogger(Logger):
+        class Output:
             """
-            Logger referencing an object that owns it.
+            Output function referencing an object that uses its logger.
             """
 
             owner: object = None
 
-            def log(self, message_type: MessageType, message: str) -> None:
+            def __call__(
+                self, message_type: MessageType, message: str, location: Location | None
+            ) -> None:
                 pass
 
         lib = Library()
@@ -261,10 +360,11 @@ class TestCore:
             lambda logger: Control(lib, logger=logger),
             lambda logger: ast.Program(lib, logger),
             lambda logger: ast.RewriteContext(lib, logger),
+            lambda logger: logger,
         ):
-            logger = CycleLogger()
-            logger.owner = make(logger)
-            ref = weakref.ref(logger)
-            del logger
+            output = Output()
+            output.owner = make(Logger(output))
+            ref = weakref.ref(output)
+            del output
             gc.collect()
             assert ref() is None

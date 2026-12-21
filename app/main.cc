@@ -48,7 +48,7 @@ auto main(int argc, char *argv[]) -> int {
         return 1;
     }
     int code = 0;
-    if (!clingo_main(lib.ptr, args.data(), args.size(), nullptr, nullptr, &code)) {
+    if (!clingo_main(lib.ptr, args.data(), args.size(), nullptr, nullptr, nullptr, &code)) {
         return 1;
     }
     return code;

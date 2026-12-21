@@ -92,6 +92,70 @@ extern "C" void clingo_message_string(clingo_message_t code, clingo_string_t *va
     value->size = str.size();
 }
 
+extern "C" auto clingo_logger_new(clingo_logger_output_t output, void (*free)(void *data), void *data, size_t limit,
+                                  clingo_logger_t **logger) -> bool {
+    // NOTE: the user data is owned also if the function fails
+    auto callbacks = LoggerCallbacks{output, free};
+    auto own = CHandler<LoggerCallbacks>{&callbacks, data};
+    CLINGO_TRY {
+        require(logger != nullptr);
+        *logger = std::make_unique<clingo_logger>(std::move(own), limit).release();
+    }
+    CLINGO_CATCH;
+}
+
+extern "C" void clingo_logger_acquire(clingo_logger_t *logger) {
+    if (logger != nullptr) {
+        logger->ref_count.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+extern "C" void clingo_logger_release(clingo_logger_t *logger) {
+    if (logger != nullptr && logger->ref_count.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+        delete logger;
+    }
+}
+
+extern "C" auto clingo_logger_check(clingo_logger_t *logger, clingo_message_t code) -> bool {
+    return logger->log.check(to_message_code(code));
+}
+
+extern "C" void clingo_logger_print(clingo_logger_t *logger, clingo_message_t code, char const *message, size_t size,
+                                    clingo_location_t const *location) {
+    logger->log.print(to_message_code(code), {message, size}, cpp_cast(location));
+}
+
+extern "C" void clingo_logger_log(clingo_logger_t *logger, clingo_message_t code, char const *message, size_t size,
+                                  clingo_location_t const *location) {
+    logger->log.log(to_message_code(code), {message, size}, cpp_cast(location));
+}
+
+extern "C" void clingo_logger_enable(clingo_logger_t *logger, clingo_message_t code, bool enable) {
+    logger->log.enable(to_message_code(code), enable);
+}
+
+extern "C" auto clingo_logger_enabled(clingo_logger_t const *logger, clingo_message_t code) -> bool {
+    return logger->log.enabled(to_message_code(code));
+}
+
+extern "C" void clingo_logger_set_limit(clingo_logger_t *logger, size_t limit) {
+    logger->log.set_limit(limit);
+}
+
+extern "C" auto clingo_logger_get_limit(clingo_logger_t const *logger) -> size_t {
+    return logger->log.limit();
+}
+
+extern "C" void clingo_logger_set_level(clingo_logger_t *logger, clingo_message_t level) {
+    // NOTE: any message code is a valid level
+    logger->log.set_level(static_cast<CppClingo::LogLevel>(to_message_code(level)));
+}
+
+extern "C" auto clingo_logger_get_level(clingo_logger_t const *logger) -> clingo_message_t {
+    return static_cast<clingo_message_t>(logger->log.level());
+}
+
 extern "C" auto clingo_lib_new(clingo_lib_flags_t flags, clingo_lib_t **lib) -> bool {
     CLINGO_TRY {
         require(lib != nullptr);

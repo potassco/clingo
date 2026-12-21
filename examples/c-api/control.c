@@ -76,7 +76,7 @@ int main(int argc, char const **argv) {
     // create a library and a control object
     CHECK(clingo_string_builder_new(&bld));
     CHECK(clingo_lib_new(clingo_lib_flags_fast_release | clingo_lib_flags_slotted, &lib));
-    CHECK(clingo_control_new(lib, args, nargs, NULL, NULL, &ctl));
+    CHECK(clingo_control_new(lib, args, nargs, NULL, &ctl));
 
     // parse and ground the program
     CHECK(clingo_control_parse_string(ctl, prg, strlen(prg)));

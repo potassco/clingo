@@ -224,11 +224,11 @@ extern "C" auto clingo_symbol_hash(clingo_symbol_t symbol) -> size_t {
     return CppClingo::Symbol::from_rep(symbol).hash();
 }
 
-extern "C" auto clingo_parse_term(clingo_lib_t *lib, char const *string, size_t size, clingo_logger_t const *logger,
-                                  void *logger_data, clingo_symbol_t *symbol) -> bool {
+extern "C" auto clingo_parse_term(clingo_lib_t *lib, char const *string, size_t size, clingo_logger_t *logger,
+                                  clingo_symbol_t *symbol) -> bool {
     CLINGO_TRY {
         require(not_null(lib, symbol) && valid_span(string, size));
-        auto log = make_logger(logger, logger_data);
+        auto log = LoggerRef{logger};
         CppClingo::Input::Parser p{*log, *lib->store};
         p.init({string, size}, *lib->store->string("<string>"));
         auto sym = p.parse_symbol();

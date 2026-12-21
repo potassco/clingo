@@ -10,7 +10,7 @@ from collections.abc import Callable
 import pytest
 from clingo.control import Control
 from clingo.core import Library
-from util import FunctionLogger
+from util import function_logger
 
 # values around the boundaries of 32bit integers
 VALUES = [
@@ -69,7 +69,7 @@ class TestArith:
         """
         assert method is not None
         self.messages: list[str] = []
-        self._logger = FunctionLogger(lambda _, msg: self.messages.append(msg))
+        self._logger = function_logger(lambda _, msg: self.messages.append(msg))
         self._lib = Library()
 
     def teardown_method(self, method):

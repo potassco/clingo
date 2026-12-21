@@ -211,53 +211,78 @@ inline auto valid_lit(clingo_literal_t lit) -> bool {
     return lit != 0 && lit >= prg_lit_min;
 }
 
-//! Owner of the user data of a C logger.
-using LoggerHandler = CHandler<clingo_logger_t>;
-
-//! Create a logger taking ownership of the user data of the given C logger.
-//!
-//! Without a C logger, the default logger is created.
-inline auto make_logger(LoggerHandler hnd, std::source_location loc = std::source_location::current())
-    -> std::unique_ptr<Logger> {
-    if (!hnd) {
-        return std::make_unique<Logger>();
+//! Convert a C message code treating unknown codes as errors.
+inline auto to_message_code(clingo_message_t code) noexcept -> MessageCode {
+    if (code < clingo_message_trace || code > clingo_message_error) {
+        return MessageCode::error;
     }
-    require(hnd->log != nullptr, loc);
-    auto ptr = std::make_shared<LoggerHandler>(std::move(hnd));
-    auto chk = Logger::Checker{};
-    if (ptr->handler()->check != nullptr) {
-        chk = [ptr](MessageCode code) {
-            return ptr->handler()->check(static_cast<clingo_message_t>(code), ptr->data());
-        };
-    }
-    return std::make_unique<Logger>(
-        [ptr](MessageCode code, std::string_view msg) {
-            ptr->handler()->log(static_cast<clingo_message_t>(code), msg.data(), msg.size(), ptr->data());
-        },
-        std::move(chk));
+    return static_cast<MessageCode>(code);
 }
 
-//! Create a logger borrowing the user data of the given C logger.
-//!
-//! Without a C logger, the default logger is created.
-inline auto make_logger(clingo_logger_t const *logger, void *data,
-                        std::source_location loc = std::source_location::current()) -> std::unique_ptr<Logger> {
-    if (logger == nullptr) {
-        return std::make_unique<Logger>();
-    }
-    require(logger->log != nullptr, loc);
-    auto chk = Logger::Checker{};
-    if (logger->check != nullptr) {
-        chk = [check = logger->check, data](MessageCode code) {
-            return check(static_cast<clingo_message_t>(code), data);
+//! The output callback of a C logger together with the function to free its data.
+struct LoggerCallbacks {
+    clingo_logger_output_t output; //!< the output callback (may be NULL)
+    void (*free)(void *data);      //!< the function to free the user data (may be NULL)
+};
+
+} // namespace CppClingo::CAPI
+
+struct clingo_logger {
+    //! Create a logger taking ownership of the user data of the given callbacks.
+    clingo_logger(CppClingo::CAPI::CHandler<CppClingo::CAPI::LoggerCallbacks> callbacks, size_t limit)
+        : callbacks{std::move(callbacks)}, log{make_output(this->callbacks), limit} {}
+
+    //! The callbacks, which outlive the logger using them.
+    CppClingo::CAPI::CHandler<CppClingo::CAPI::LoggerCallbacks> callbacks;
+    CppClingo::Logger log;
+    std::atomic<size_t> ref_count = 1;
+
+  private:
+    static auto make_output(CppClingo::CAPI::CHandler<CppClingo::CAPI::LoggerCallbacks> &callbacks)
+        -> CppClingo::Logger::Output {
+        if (!callbacks || callbacks->output == nullptr) {
+            return nullptr;
+        }
+        return [output = callbacks->output, data = callbacks.data()](CppClingo::MessageCode code, std::string_view msg,
+                                                                     CppClingo::Location const *loc) {
+            output(static_cast<clingo_message_t>(code), msg.data(), msg.size(), CppClingo::CAPI::c_cast(loc), data);
         };
     }
-    return std::make_unique<Logger>(
-        [log = logger->log, data](MessageCode code, std::string_view msg) {
-            log(static_cast<clingo_message_t>(code), msg.data(), msg.size(), data);
-        },
-        std::move(chk));
-}
+};
+
+namespace CppClingo::CAPI {
+
+//! A counted reference to a C logger.
+//!
+//! Dereferencing gives the logger used by clingo.
+class LoggerRef {
+  public:
+    //! Acquire a reference to the given logger or create a default logger.
+    explicit LoggerRef(clingo_logger_t *logger) : ptr_{acquire(logger)} {}
+
+    //! Get the logger used by clingo.
+    auto operator*() const noexcept -> Logger & { return ptr_->log; }
+    //! Get the logger used by clingo.
+    auto operator->() const noexcept -> Logger * { return &ptr_->log; }
+    //! Get the C logger.
+    [[nodiscard]] auto get() const noexcept -> clingo_logger_t * { return ptr_.get(); }
+
+  private:
+    struct Release {
+        void operator()(clingo_logger_t *logger) const noexcept { clingo_logger_release(logger); }
+    };
+
+    static auto acquire(clingo_logger_t *logger) -> clingo_logger_t * {
+        if (logger == nullptr) {
+            return std::make_unique<clingo_logger>(CHandler<LoggerCallbacks>{nullptr, nullptr}, default_message_limit)
+                .release();
+        }
+        clingo_logger_acquire(logger);
+        return logger;
+    }
+
+    std::unique_ptr<clingo_logger_t, Release> ptr_;
+};
 
 //! Check that an index passed to a C API function is in range.
 inline void require_index(bool cond, std::source_location loc = std::source_location::current()) {

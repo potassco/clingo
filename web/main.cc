@@ -39,7 +39,7 @@ auto run(std::string input, std::vector<std::string> const &args) -> int {
     if (clingo_lib_new(clingo_lib_flags_slotted | clingo_lib_flags_fast_release, clingo_log_level_info, nullptr,
                        nullptr, message_limit, &lib)) {
 
-        clingo_main(lib, c_args.data(), c_args.size(), &app, static_cast<void *>(&input), &code);
+        clingo_main(lib, c_args.data(), c_args.size(), &app, static_cast<void *>(&input), nullptr, &code);
     }
     clingo_lib_release(lib);
     return code;
@@ -60,7 +60,7 @@ auto run_default(std::vector<std::string> const &args) -> int {
     if (clingo_lib_new(clingo_lib_flags_slotted | clingo_lib_flags_fast_release, clingo_log_level_info, nullptr,
                        nullptr, message_limit, &lib)) {
 
-        clingo_main(lib, c_args.data(), c_args.size(), NULL, NULL, &code);
+        clingo_main(lib, c_args.data(), c_args.size(), NULL, NULL, NULL, &code);
     }
     clingo_lib_release(lib);
     return code;

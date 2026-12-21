@@ -173,14 +173,6 @@ class App {
     //! Should throw std::invalid_argument if conflicting options are found.
     void validate_options() { do_validate_options(); }
 
-    //! Get the logger of the application.
-    //!
-    //! The logger must outlive the run of the application. Returns nullptr
-    //! by default to use the default logger.
-    //!
-    //! @return the logger or nullptr
-    auto logger() noexcept -> Logger * { return do_logger(); }
-
   private:
     virtual void do_main(Control const &control, std::span<std::string_view const> files) {
         control.parse_files(files);
@@ -192,14 +184,12 @@ class App {
     virtual auto do_program_name() noexcept -> std::string_view { return CLINGO_EXECUTABLE; }
     virtual auto do_version() noexcept -> std::string_view { return CLINGO_VERSION; }
     virtual auto do_commit_hash() noexcept -> std::string_view { return ""; }
-    virtual auto do_logger() noexcept -> Logger * { return nullptr; }
 };
 
 namespace Detail {
 
 struct AppData {
     App *app;
-    Logger *logger;
     Options::ParserList parsers;
 };
 
@@ -254,21 +244,7 @@ static constexpr clingo_application_t c_app = {
         }
         CLINGO_CATCH;
     },
-    nullptr,
-    nullptr,
 };
-
-//! The application callbacks of an application with a logger.
-static constexpr clingo_application_t c_app_log = [] {
-    auto app = c_app;
-    app.log = [](clingo_message_t code, char const *message, size_t size, void *data) {
-        logger_log(code, message, size, static_cast<AppData *>(data)->logger);
-    };
-    app.check = [](clingo_message_t code, void *data) {
-        return logger_check(code, static_cast<AppData *>(data)->logger);
-    };
-    return app;
-}();
 
 } // namespace Detail
 
@@ -277,18 +253,17 @@ static constexpr clingo_application_t c_app_log = [] {
 //! @param lib the library to store symbols
 //! @param arguments the command line arguments
 //! @param app an optional application to customize solving
+//! @param logger the logger of the application and its control object
+//!               (nullptr to create a default logger)
 //! @return the exit code
-inline auto main(Library &lib, std::span<std::string_view const> arguments = {}, App *app = nullptr) -> int {
+inline auto main(Library &lib, std::span<std::string_view const> arguments = {}, App *app = nullptr,
+                 Logger const *logger = nullptr) -> int {
     auto code = 1;
     try {
         auto c_args = Detail::transform(arguments, [](auto const &x) { return clingo_string_t{x.data(), x.size()}; });
-        auto data = Detail::AppData{app, app != nullptr ? app->logger() : nullptr, {}};
-        auto const *c_app = static_cast<clingo_application_t const *>(nullptr);
-        if (app != nullptr) {
-            c_app = data.logger == nullptr ? &Detail::c_app : &Detail::c_app_log;
-        }
-        auto res = clingo_main(c_cast(lib), c_args.data(), c_args.size(), c_app,
-                               app != nullptr ? static_cast<void *>(&data) : nullptr, &code);
+        auto data = Detail::AppData{app, {}};
+        auto res = clingo_main(c_cast(lib), c_args.data(), c_args.size(), app != nullptr ? &Detail::c_app : nullptr,
+                               app != nullptr ? static_cast<void *>(&data) : nullptr, Detail::c_logger(logger), &code);
         Detail::handle_error_no_code(res, code);
     } catch (std::exception const &e) {
         auto name = app != nullptr ? app->program_name() : CLINGO_EXECUTABLE;
@@ -304,9 +279,12 @@ inline auto main(Library &lib, std::span<std::string_view const> arguments = {},
 //! @param lib the library to store symbols
 //! @param arguments the command line arguments
 //! @param app an optional application to customize solving
+//! @param logger the logger of the application and its control object
+//!               (nullptr to create a default logger)
 //! @return the exit code
-inline auto main(Library &lib, std::initializer_list<std::string_view const> arguments, App *app = nullptr) -> int {
-    return main(lib, std::span{arguments}, app);
+inline auto main(Library &lib, std::initializer_list<std::string_view const> arguments, App *app = nullptr,
+                 Logger const *logger = nullptr) -> int {
+    return main(lib, std::span{arguments}, app, logger);
 }
 
 //! @}

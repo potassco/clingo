@@ -96,23 +96,26 @@ auto py_library_attach(PyObject *type, clingo_lib_t *lib) -> PyObject *;
 auto py_library_keep(PyObject *type, PyObject *library, PyObject *obj) -> bool;
 
 // C API to pass `clingo.core.Logger` objects to clingo.
+//
+// Objects passing a logger object to clingo have to keep it alive as long as
+// their clingo object and release the clingo object first (see core.cc).
 
-//! Get the C logger calling Python loggers.
+//! Get the clingo logger of a logger object.
 //!
-//! The user data has to be created via py_logger_data(). If owned is true, the
-//! free callback releases the reference to the user data. Such a logger can
-//! only be passed to functions taking ownership of the user data (see
-//! clingo_logger_t).
-auto py_logger_c(bool owned) -> clingo_logger_t const *;
+//! The type is the `clingo.core.Library` type to access the core module. For
+//! None, the clingo logger is set to nullptr, for which clingo uses a default
+//! logger. The clingo logger is borrowed from the logger object.
+//!
+//! Returns false with a Python error set on failure.
+auto py_logger_get(PyObject *type, PyObject *logger, clingo_logger_t **out) -> bool;
 
-//! Create the user data of a C logger calling the given Python logger.
+//! Create a logger object for the given clingo logger.
 //!
-//! The type is the `clingo.core.Library` type to access the core module. If
-//! the logger is None, None is returned, for which no logger should be passed
-//! to clingo.
+//! The type is the `clingo.core.Library` type to access the core module. The
+//! logger object acquires a reference to the clingo logger.
 //!
 //! Returns a new reference or nullptr with a Python error set.
-auto py_logger_data(PyObject *type, PyObject *logger) -> PyObject *;
+auto py_logger_wrap(PyObject *type, clingo_logger_t *logger) -> PyObject *;
 
 // C API to access `clingo.core.Location` objects.
 

@@ -7,6 +7,8 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <new>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
@@ -168,10 +170,13 @@ namespace {
 // passed to Python (see py_library_attach()); the clingo library keeps them
 // alive and invalidates them via a finalizer when it is released.
 //
-// A logger passed to clingo is stored together with the message type enum in a
-// tuple (see py_logger_data()). Objects that keep a logger, like control
-// objects, own the reference to the tuple and release it via the free
-// function of the clingo logger.
+// A logger object owns a reference to its clingo logger and its output
+// function. The clingo logger only borrows the output function (see
+// LoggerOutput), so that the garbage collector sees all references to it.
+// Objects passing a logger object to clingo, like control objects, keep it
+// alive and release their clingo object first. If a logger object is
+// destroyed while its clingo logger is still in use, the output is detached
+// and messages are printed to stderr.
 
 struct CoreModuleState {
     PyObject *message_type_enum{nullptr};
@@ -225,6 +230,9 @@ struct PyLocationObject {
 //! The default minimum number of symbols created before an automatic garbage
 //! collection.
 constexpr size_t default_gc_minimum = 65536;
+
+//! The default message limit of loggers.
+constexpr size_t default_message_limit = 25;
 
 // casts and module state
 
@@ -316,103 +324,386 @@ template <class T> auto to_str(T obj, bool (*to_string)(T, clingo_string_builder
 
 // logger
 
-void logger_log(clingo_message_t code, char const *message, size_t size, void *data) {
+//! The output data of a clingo logger created from Python.
+//!
+//! The data is owned by the clingo logger and borrows the output function and
+//! the message type enum from the logger object, which detaches them before it
+//! releases them.
+struct LoggerOutput {
+    PyObject *output{nullptr};
+    PyObject *message_type{nullptr};
+    PyObject *location_type{nullptr};
+};
+
+struct PyLoggerObject {
+    PyObject_HEAD
+    clingo_logger_t *logger;
+    //! The output function (nullptr to print to stderr).
+    PyObject *output;
+    //! The message type enum passed to the output function.
+    PyObject *message_type;
+    //! The location type passed to the output function.
+    PyObject *location_type;
+    //! The output data of the clingo logger (nullptr if not created by this object).
+    LoggerOutput *data;
+};
+
+auto logger_cast(PyObject *obj) -> PyLoggerObject * {
+    return reinterpret_cast<PyLoggerObject *>(obj);
+}
+
+void print_stderr(clingo_message_t code, char const *message, size_t size, clingo_location_t const *location) {
+    // NOTE: a default logger prints the message like clingo does
+    clingo_logger_t *logger = nullptr;
+    if (clingo_logger_new(nullptr, nullptr, nullptr, 0, &logger)) {
+        clingo_logger_print(logger, code, message, size, location);
+        clingo_logger_release(logger);
+        return;
+    }
+    clingo_clear_error();
+    fprintf(stderr, "%.*s\n", static_cast<int>(size), message); // NOLINT(cppcoreguidelines-pro-type-vararg)
+    fflush(stderr);
+}
+
+void logger_output(clingo_message_t code, char const *message, size_t size, clingo_location_t const *location,
+                   void *data) {
+    // NOTE: Python objects cannot be used anymore once the interpreter is gone
     if (Py_IsInitialized() == 0) {
+        print_stderr(code, message, size, location);
         return;
     }
     auto gil = GILGuard{};
+    auto *out = static_cast<LoggerOutput *>(data);
+    if (out->output == nullptr) {
+        print_stderr(code, message, size, location);
+        return;
+    }
+    // NOTE: the output function might release the logger object
+    auto output = PyGuard{Py_NewRef(out->output)};
+    auto message_type = PyGuard{Py_NewRef(out->message_type)};
+    auto location_type = PyGuard{Py_NewRef(out->location_type)};
     // NOTE: messages might be reported while an exception is pending
     PyObject *type = nullptr;
     PyObject *value = nullptr;
     PyObject *trace = nullptr;
     PyErr_Fetch(&type, &value, &trace);
-    auto *logger = PyTuple_GetItem(static_cast<PyObject *>(data), 0);
-    auto *message_type = PyTuple_GetItem(static_cast<PyObject *>(data), 1);
-    auto py_code = steal(PyObject_CallFunction(message_type, "i", code));
+    auto py_code = steal(PyObject_CallFunction(message_type.get(), "i", code));
     auto py_msg = steal(
         py_code.get() != nullptr ? PyUnicode_DecodeUTF8(message, static_cast<Py_ssize_t>(size), "replace") : nullptr);
-    auto res = steal(py_msg.get() != nullptr ? PyObject_CallMethod(logger, "log", "OO", py_code.get(), py_msg.get())
+    // NOTE: the library of the location is unknown here, so it is not checked
+    auto py_loc = PyGuard{nullptr};
+    if (py_msg.get() != nullptr) {
+        py_loc.get() = location != nullptr ? py_location_new(location_type.get(), 0, location) : Py_NewRef(Py_None);
+    }
+    auto res = steal(py_loc.get() != nullptr ? PyObject_CallFunctionObjArgs(output.get(), py_code.get(), py_msg.get(),
+                                                                            py_loc.get(), nullptr)
                                              : nullptr);
     if (res.get() == nullptr) {
-        PyErr_WriteUnraisable(logger);
+        PyErr_WriteUnraisable(output.get());
     }
     PyErr_Restore(type, value, trace);
 }
 
-auto logger_check(clingo_message_t code, void *data) -> bool {
-    if (Py_IsInitialized() == 0) {
-        return false;
-    }
-    auto gil = GILGuard{};
-    // NOTE: messages might be checked while an exception is pending
-    PyObject *type = nullptr;
-    PyObject *value = nullptr;
-    PyObject *trace = nullptr;
-    PyErr_Fetch(&type, &value, &trace);
-    auto *logger = PyTuple_GetItem(static_cast<PyObject *>(data), 0);
-    auto *message_type = PyTuple_GetItem(static_cast<PyObject *>(data), 1);
-    auto py_code = steal(PyObject_CallFunction(message_type, "i", code));
-    auto res = steal(py_code.get() != nullptr ? PyObject_CallMethod(logger, "check", "O", py_code.get()) : nullptr);
-    auto ret = res.get() != nullptr ? PyObject_IsTrue(res.get()) : -1;
-    if (ret < 0) {
-        PyErr_WriteUnraisable(logger);
-    }
-    PyErr_Restore(type, value, trace);
-    return ret > 0;
+void logger_output_free(void *data) {
+    delete static_cast<LoggerOutput *>(data); // NOLINT(cppcoreguidelines-owning-memory)
 }
 
-void logger_free(void *data) {
-    // NOTE: objects cannot be released anymore once the interpreter is gone
-    if (Py_IsInitialized() == 0) {
-        return;
-    }
-    auto gil = GILGuard{};
-    Py_DECREF(static_cast<PyObject *>(data));
-}
-
-constexpr auto c_logger_owned = clingo_logger_t{logger_log, logger_check, logger_free};
-constexpr auto c_logger_borrowed = clingo_logger_t{logger_log, logger_check, nullptr};
-
-auto py_logger_log([[maybe_unused]] PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
-    -> PyObject * {
-    PyObject *code = unset_arg();
-    PyObject *message = unset_arg();
-    if (!parse_args("log", {"message_type", "message"}, {}, args, nargs, kwnames, {&code, &message})) {
+//! Create a logger object for the given clingo logger taking over the reference (also on failure).
+auto logger_new(PyObject *type, clingo_logger_t *logger) -> PyObject * {
+    auto *obj = alloc_object(type);
+    if (obj == nullptr) {
+        clingo_logger_release(logger);
         return nullptr;
     }
-    PyErr_SetString(PyExc_NotImplementedError, "Logger.log must be implemented");
-    return nullptr;
+    logger_cast(obj)->logger = logger;
+    return obj;
 }
 
-auto py_logger_check([[maybe_unused]] PyObject *self, [[maybe_unused]] PyObject *code) -> PyObject * {
-    Py_RETURN_TRUE;
+//! Detach the output of the clingo logger from this object.
+void logger_detach(PyObject *self) noexcept {
+    auto *l = logger_cast(self);
+    if (l->data != nullptr) {
+        l->data->output = nullptr;
+        l->data->message_type = nullptr;
+        l->data->location_type = nullptr;
+        l->data = nullptr;
+    }
+}
+
+auto parse_message_type(PyObject *self, PyObject *obj, clingo_message_t *code) -> bool {
+    auto *state = state_of(self);
+    if (state == nullptr) {
+        return false;
+    }
+    auto res = PyObject_IsInstance(obj, state->message_type_enum);
+    if (res < 0) {
+        return false;
+    }
+    if (res == 0) {
+        PyErr_SetString(PyExc_TypeError, "message_type must be a clingo.core.MessageType");
+        return false;
+    }
+    return parse_num(obj, code, "message_type");
+}
+
+auto parse_message(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames, char const *fname,
+                   clingo_message_t *code, std::string_view *message, clingo_location_t const **location) -> bool {
+    PyObject *type = unset_arg();
+    PyObject *msg = unset_arg();
+    PyObject *loc = nullptr;
+    if (!parse_args(fname, {"message_type", "message"}, {"location"}, args, nargs, kwnames, {&type, &msg, &loc}) ||
+        !parse_message_type(self, type, code)) {
+        return false;
+    }
+    *location = nullptr;
+    if (loc != nullptr && loc != Py_None) {
+        auto *state = state_of(self);
+        // NOTE: loggers are not bound to a library, so locations of any library are accepted
+        *location = state != nullptr ? py_location_get(state->location_type, 0, loc) : nullptr;
+        if (*location == nullptr) {
+            return false;
+        }
+    }
+    Py_ssize_t size = 0;
+    auto const *str = PyUnicode_AsUTF8AndSize(msg, &size);
+    if (str == nullptr) {
+        return false;
+    }
+    *message = {str, static_cast<size_t>(size)};
+    return true;
+}
+
+auto py_logger_tp_new(PyTypeObject *type, PyObject *args, PyObject *kwargs) -> PyObject * {
+    static constexpr auto kwlist = std::array<char const *, 3>{"output", "limit", nullptr};
+    PyObject *output = Py_None;
+    PyObject *limit_obj = nullptr;
+    if (PyArg_ParseTupleAndKeywords(args, kwargs, "|OO:Logger", cast_kw(kwlist), &output, &limit_obj) == 0) {
+        return nullptr;
+    }
+    auto limit = default_message_limit;
+    if (!parse_num(limit_obj, &limit, "limit")) {
+        return nullptr;
+    }
+    if (output != Py_None && PyCallable_Check(output) == 0) {
+        PyErr_SetString(PyExc_TypeError, "output must be callable or None");
+        return nullptr;
+    }
+    auto *state = get_state_from_type(type);
+    if (state == nullptr) {
+        return nullptr;
+    }
+    auto *data = output != Py_None ? new (std::nothrow) LoggerOutput{} : nullptr;
+    if (output != Py_None && data == nullptr) {
+        return PyErr_NoMemory();
+    }
+    // NOTE: the clingo logger takes over the output data (also on failure)
+    clingo_logger_t *logger = nullptr;
+    if (!clingo_logger_new(data != nullptr ? logger_output : nullptr, data != nullptr ? logger_output_free : nullptr,
+                           data, limit, &logger)) {
+        return py_handle_error();
+    }
+    auto *obj = logger_new(reinterpret_cast<PyObject *>(type), logger);
+    if (obj == nullptr || data == nullptr) {
+        return obj;
+    }
+    auto *l = logger_cast(obj);
+    l->output = Py_NewRef(output);
+    l->message_type = Py_NewRef(state->message_type_enum);
+    l->location_type = Py_NewRef(state->location_type);
+    l->data = data;
+    data->output = l->output;
+    data->message_type = l->message_type;
+    data->location_type = l->location_type;
+    return obj;
+}
+
+auto py_logger_traverse(PyObject *self, visitproc visit, void *arg) -> int {
+    auto *l = logger_cast(self);
+    Py_VISIT(Py_TYPE(self));
+    Py_VISIT(l->output);
+    Py_VISIT(l->message_type);
+    Py_VISIT(l->location_type);
+    return 0;
+}
+
+auto py_logger_clear(PyObject *self) -> int {
+    auto *l = logger_cast(self);
+    logger_detach(self);
+    Py_CLEAR(l->output);
+    Py_CLEAR(l->message_type);
+    Py_CLEAR(l->location_type);
+    return 0;
+}
+
+void py_logger_dealloc(PyObject *self) {
+    PyObject_GC_UnTrack(self);
+    py_logger_clear(self);
+    clingo_logger_release(std::exchange(logger_cast(self)->logger, nullptr));
+    auto *type = Py_TYPE(self);
+    reinterpret_cast<freefunc>(PyType_GetSlot(type, Py_tp_free))(self);
+    Py_DECREF(type);
+}
+
+auto py_logger_check(PyObject *self, PyObject *message_type) -> PyObject * {
+    auto code = clingo_message_t{0};
+    if (!parse_message_type(self, message_type, &code)) {
+        return nullptr;
+    }
+    return PyBool_FromLong(clingo_logger_check(logger_cast(self)->logger, code) ? 1 : 0);
+}
+
+auto py_logger_print(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames) -> PyObject * {
+    auto code = clingo_message_t{0};
+    auto message = std::string_view{};
+    clingo_location_t const *location = nullptr;
+    if (!parse_message(self, args, nargs, kwnames, "print", &code, &message, &location)) {
+        return nullptr;
+    }
+    clingo_logger_print(logger_cast(self)->logger, code, message.data(), message.size(), location);
+    Py_RETURN_NONE;
+}
+
+auto py_logger_log(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames) -> PyObject * {
+    auto code = clingo_message_t{0};
+    auto message = std::string_view{};
+    clingo_location_t const *location = nullptr;
+    if (!parse_message(self, args, nargs, kwnames, "log", &code, &message, &location)) {
+        return nullptr;
+    }
+    clingo_logger_log(logger_cast(self)->logger, code, message.data(), message.size(), location);
+    Py_RETURN_NONE;
+}
+
+auto py_logger_enable(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames) -> PyObject * {
+    PyObject *type = unset_arg();
+    PyObject *enable_obj = nullptr;
+    if (!parse_args("enable", {"message_type"}, {"enable"}, args, nargs, kwnames, {&type, &enable_obj})) {
+        return nullptr;
+    }
+    auto code = clingo_message_t{0};
+    if (!parse_message_type(self, type, &code)) {
+        return nullptr;
+    }
+    auto enable = enable_obj != nullptr ? PyObject_IsTrue(enable_obj) : 1;
+    if (enable < 0) {
+        return nullptr;
+    }
+    clingo_logger_enable(logger_cast(self)->logger, code, enable != 0);
+    Py_RETURN_NONE;
+}
+
+auto py_logger_enabled(PyObject *self, PyObject *message_type) -> PyObject * {
+    auto code = clingo_message_t{0};
+    if (!parse_message_type(self, message_type, &code)) {
+        return nullptr;
+    }
+    return PyBool_FromLong(clingo_logger_enabled(logger_cast(self)->logger, code) ? 1 : 0);
+}
+
+auto py_logger_get_limit(PyObject *self, [[maybe_unused]] void *closure) -> PyObject * {
+    return PyLong_FromSize_t(clingo_logger_get_limit(logger_cast(self)->logger));
+}
+
+auto py_logger_set_limit(PyObject *self, PyObject *value, [[maybe_unused]] void *closure) -> int {
+    if (value == nullptr) {
+        PyErr_SetString(PyExc_AttributeError, "cannot delete limit");
+        return -1;
+    }
+    auto limit = size_t{0};
+    if (!parse_num(value, &limit, "limit")) {
+        return -1;
+    }
+    clingo_logger_set_limit(logger_cast(self)->logger, limit);
+    return 0;
+}
+
+auto py_logger_get_level(PyObject *self, [[maybe_unused]] void *closure) -> PyObject * {
+    auto *state = state_of(self);
+    if (state == nullptr) {
+        return nullptr;
+    }
+    return PyObject_CallFunction(state->message_type_enum, "i",
+                                 static_cast<int>(clingo_logger_get_level(logger_cast(self)->logger)));
+}
+
+auto py_logger_set_level(PyObject *self, PyObject *value, [[maybe_unused]] void *closure) -> int {
+    if (value == nullptr) {
+        PyErr_SetString(PyExc_AttributeError, "cannot delete level");
+        return -1;
+    }
+    auto code = clingo_message_t{0};
+    if (!parse_message_type(self, value, &code)) {
+        return -1;
+    }
+    clingo_logger_set_level(logger_cast(self)->logger, code);
+    return 0;
 }
 
 auto py_logger_methods = std::array{
-    PyMethodDef{
-        "log",
-        method_cast(py_logger_log),
-        METH_FASTCALL | METH_KEYWORDS,
-        PyDoc_STR("Report a message."),
-    },
     PyMethodDef{
         "check",
         py_logger_check,
         METH_O,
         PyDoc_STR("Decide whether a message with the given type is reported."),
     },
+    PyMethodDef{
+        "print",
+        method_cast(py_logger_print),
+        METH_FASTCALL | METH_KEYWORDS,
+        PyDoc_STR("Output a message unconditionally."),
+    },
+    PyMethodDef{
+        "log",
+        method_cast(py_logger_log),
+        METH_FASTCALL | METH_KEYWORDS,
+        PyDoc_STR("Report a message if check accepts it."),
+    },
+    PyMethodDef{
+        "enable",
+        method_cast(py_logger_enable),
+        METH_FASTCALL | METH_KEYWORDS,
+        PyDoc_STR("Enable or disable messages with the given type."),
+    },
+    PyMethodDef{
+        "enabled",
+        py_logger_enabled,
+        METH_O,
+        PyDoc_STR("Check whether messages with the given type might be reported."),
+    },
     PyMethodDef{nullptr, nullptr, 0, nullptr},
 };
 
+auto py_logger_getset = std::array{
+    PyGetSetDef{
+        "limit",
+        py_logger_get_limit,
+        py_logger_set_limit,
+        PyDoc_STR("The message limit (0 for no limit); setting it resets the count."),
+        nullptr,
+    },
+    PyGetSetDef{
+        "level",
+        py_logger_get_level,
+        py_logger_set_level,
+        PyDoc_STR("The log level; messages with types below it are dropped."),
+        nullptr,
+    },
+    PyGetSetDef{nullptr, nullptr, nullptr, nullptr, nullptr},
+};
+
 auto py_logger_slots = std::array{
-    PyType_Slot{Py_tp_doc, const_cast<char *>("Interface to report messages.")}, // NOLINT
-    PyType_Slot{Py_tp_new, reinterpret_cast<void *>(PyType_GenericNew)},
+    PyType_Slot{Py_tp_doc, const_cast<char *>("A logger deciding which messages are reported.")}, // NOLINT
+    PyType_Slot{Py_tp_new, reinterpret_cast<void *>(py_logger_tp_new)},
+    PyType_Slot{Py_tp_dealloc, reinterpret_cast<void *>(py_logger_dealloc)},
+    PyType_Slot{Py_tp_traverse, reinterpret_cast<void *>(py_logger_traverse)},
+    PyType_Slot{Py_tp_clear, reinterpret_cast<void *>(py_logger_clear)},
     PyType_Slot{Py_tp_methods, py_logger_methods.data()},
+    PyType_Slot{Py_tp_getset, py_logger_getset.data()},
     PyType_Slot{0, nullptr},
 };
 
 auto py_logger_spec = PyType_Spec{
-    "clingo.core.Logger", sizeof(PyObject), 0, Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE, py_logger_slots.data(),
+    "clingo.core.Logger", sizeof(PyLoggerObject), 0, Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC, py_logger_slots.data(),
 };
 
 // library ownership
@@ -952,19 +1243,26 @@ auto py_library_type() -> PyObject * {
     return get_type(&CoreModuleState::library_type);
 }
 
-auto py_logger_c(bool owned) -> clingo_logger_t const * {
-    return owned ? &c_logger_owned : &c_logger_borrowed;
-}
-
-auto py_logger_data(PyObject *type, PyObject *logger) -> PyObject * {
+auto py_logger_get(PyObject *type, PyObject *logger, clingo_logger_t **out) -> bool {
+    *out = nullptr;
     if (logger == Py_None) {
-        return Py_NewRef(Py_None);
+        return true;
     }
     auto *state = get_state_from_type(reinterpret_cast<PyTypeObject *>(type));
     if (state == nullptr || !check_type(state->logger_type, logger, "logger must be a clingo.core.Logger or None")) {
+        return false;
+    }
+    *out = logger_cast(logger)->logger;
+    return true;
+}
+
+auto py_logger_wrap(PyObject *type, clingo_logger_t *logger) -> PyObject * {
+    auto *state = get_state_from_type(reinterpret_cast<PyTypeObject *>(type));
+    if (state == nullptr) {
         return nullptr;
     }
-    return PyTuple_Pack(2, logger, state->message_type_enum);
+    clingo_logger_acquire(logger);
+    return logger_new(state->logger_type, logger);
 }
 
 auto py_library_serial(PyObject *library) -> uint64_t {

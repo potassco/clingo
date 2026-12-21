@@ -86,7 +86,7 @@ int main(int argc, char *argv[]) {
     app_data_t app = {NULL, 0};
     clingo_lib_t *lib = NULL;
     clingo_application_t application = {
-        program_name, version, NULL, run, print_model, register_options, validate_options, NULL, NULL,
+        program_name, version, NULL, run, print_model, register_options, validate_options,
     };
     clingo_lib_flags_t flags = clingo_lib_flags_fast_release | clingo_lib_flags_slotted;
     int code = EXIT_FAILURE;
@@ -106,7 +106,7 @@ int main(int argc, char *argv[]) {
         goto cleanup;
     };
 
-    if (!clingo_main(lib, clingo_argv, argc - 1, &application, &app, &code)) {
+    if (!clingo_main(lib, clingo_argv, argc - 1, &application, &app, NULL, &code)) {
         goto cleanup;
     }
 cleanup:

@@ -35,35 +35,116 @@ TEST_CASE("core location", "[cxx][core][location]") {
 TEST_CASE("core logger", "[cxx][core][logger]") {
     auto lib = Library{};
     auto msgs = std::vector<std::pair<MessageCode, std::string>>{};
-    auto checked = std::vector<MessageCode>{};
-    auto log = [&](MessageCode code, std::string_view msg) { msgs.emplace_back(code, msg); };
-    auto check = [&](MessageCode code) {
-        checked.emplace_back(code);
-        return code != MessageCode::operation_undefined;
+    auto locs = std::vector<std::string>{};
+    auto logger = Logger{[&](MessageCode code, std::string_view msg, Location const *loc) {
+        msgs.emplace_back(code, msg);
+        locs.emplace_back(loc != nullptr ? loc->to_string() : "");
+    }};
+    auto codes = [&] {
+        auto res = std::vector<MessageCode>{};
+        for (auto const &[code, msg] : msgs) {
+            res.emplace_back(code);
+        }
+        return res;
     };
-    SECTION("check") {
-        // the check decides about messages before they are formatted
-        auto ctl = Control{lib, {}, FunctionLogger::make(log, check)};
+    SECTION("output") {
+        REQUIRE(logger.limit() == Logger::default_limit);
+        auto ctl = Control{lib, {}, &logger};
         ctl.parse_string("p(1/0). q :- r.");
         ctl.ground();
-        REQUIRE(checked == std::vector{MessageCode::operation_undefined, MessageCode::atom_undefined});
-        REQUIRE(msgs.size() == 1);
-        REQUIRE(msgs.front().first == MessageCode::atom_undefined);
+        REQUIRE(codes() == std::vector{MessageCode::operation_undefined, MessageCode::atom_undefined});
+        // the control object exposes the logger it was given
+        REQUIRE(c_cast(ctl.logger()) == c_cast(logger));
+        ctl.logger().log(MessageCode::warn, "custom");
+        REQUIRE(msgs.back() == std::pair{MessageCode::warn, std::string{"custom"}});
+        REQUIRE(locs.back().empty());
+    }
+    SECTION("location") {
+        // the output function receives the location separately from the text
+        auto ctl = Control{lib, {}, &logger};
+        ctl.parse_string("p(1/0).");
+        ctl.ground();
+        REQUIRE(msgs == decltype(msgs){{MessageCode::operation_undefined, "operation undefined:\n  1/0\n"}});
+        REQUIRE(locs == std::vector<std::string>{"<string>:1:3-6"});
+        auto pos = Position{lib, "f.lp", 2, 1};
+        auto loc = Location{pos, pos};
+        logger.print(MessageCode::error, "custom", &loc);
+        REQUIRE(locs.back() == "f.lp:2:1-1");
+    }
+    SECTION("filter") {
+        logger.enable(MessageCode::operation_undefined, false);
+        REQUIRE(!logger.enabled(MessageCode::operation_undefined));
+        auto ctl = Control{lib, {}, &logger};
+        ctl.parse_string("p(1/0). q :- r.");
+        ctl.ground();
+        REQUIRE(codes() == std::vector{MessageCode::atom_undefined});
+    }
+    SECTION("shared") {
+        // loggers passed to several objects share their limit and settings
+        logger.limit(2);
+        auto ctl_a = Control{lib, {}, &logger};
+        auto ctl_b = Control{lib, {"-W", "no-atom-undefined"}, &logger};
+        REQUIRE(!logger.enabled(MessageCode::atom_undefined));
+        ctl_a.parse_string("p(1/0).");
+        ctl_a.ground();
+        ctl_b.parse_string("p(1/0). q(2/0).");
+        ctl_b.ground();
+        REQUIRE(codes() == std::vector{MessageCode::operation_undefined, MessageCode::operation_undefined});
+        REQUIRE(!logger.check(MessageCode::warn));
+        // errors are always reported
+        logger.log(MessageCode::error, "error");
+        REQUIRE(msgs.size() == 3);
+    }
+    SECTION("options") {
+        auto ctl = Control{lib, {"--message-limit=3", "--log-level=debug"}, &logger};
+        REQUIRE(logger.limit() == 3);
+        REQUIRE(logger.level() == MessageCode::debug);
+        REQUIRE(logger.enabled(MessageCode::debug));
+    }
+    SECTION("failed options") {
+        // failing options leave the logger untouched
+        for (auto const &opts : {
+                 std::vector<std::string_view>{"--message-limit=3", "-W", "none", "--log-level=error", "--bogus"},
+                 std::vector<std::string_view>{"--message-limit=-1"},
+             }) {
+            REQUIRE_THROWS(Control{lib, opts, &logger});
+            REQUIRE(logger.limit() == Logger::default_limit);
+            REQUIRE(logger.level() == MessageCode::info);
+            REQUIRE(logger.enabled(MessageCode::atom_undefined));
+        }
+    }
+    SECTION("level") {
+        logger.level(MessageCode::warn);
+        REQUIRE(logger.level() == MessageCode::warn);
+        logger.log(MessageCode::info, "dropped");
+        logger.log(MessageCode::warn, "reported");
+        REQUIRE(codes() == std::vector{MessageCode::warn});
     }
     SECTION("default") {
-        // without a check, all messages are reported
-        auto ctl = Control{lib, {}, FunctionLogger::make(log)};
-        ctl.parse_string("p(1/0). q :- r.");
-        ctl.ground();
-        REQUIRE(msgs.size() == 2);
+        // a control object without logger creates its own
+        auto ctl = Control{lib, {"--message-limit=0", "-W", "none"}};
+        auto own = ctl.logger();
+        REQUIRE(c_cast(own) == c_cast(ctl.logger()));
+        REQUIRE(own.limit() == 0);
+        REQUIRE(!own.enabled(MessageCode::atom_undefined));
+        REQUIRE(logger.limit() == Logger::default_limit);
+        REQUIRE(Logger{0}.limit() == 0);
     }
     SECTION("error") {
-        // errors are reported without asking
-        auto logger = FunctionLogger{log, check};
+        // parse functions borrow the logger
         REQUIRE_THROWS_AS(parse_term(lib, "f(", &logger), std::runtime_error);
-        REQUIRE(checked.empty());
-        REQUIRE(msgs.size() == 1);
-        REQUIRE(msgs.front().first == MessageCode::error);
+        REQUIRE(codes() == std::vector{MessageCode::error});
+    }
+    SECTION("nested") {
+        // the output function may use the logger again
+        auto nested = Logger{[&](MessageCode code, std::string_view msg, [[maybe_unused]] Location const *loc) {
+            msgs.emplace_back(code, msg);
+            if (code == MessageCode::warn) {
+                logger.log(MessageCode::info, "nested");
+            }
+        }};
+        nested.log(MessageCode::warn, "outer");
+        REQUIRE(codes() == std::vector{MessageCode::warn, MessageCode::info});
     }
 }
 

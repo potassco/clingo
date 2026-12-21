@@ -74,15 +74,6 @@ class AppAdapter {
   public:
     AppAdapter(clingo_application_t const *app, void *data) : app_(app), data_(data) {}
 
-    //! Create the logger of the application borrowing its data.
-    static auto make_logger(clingo_application_t const *app, void *data) -> std::unique_ptr<Logger> {
-        if (app == nullptr || app->log == nullptr) {
-            return CppClingo::CAPI::make_logger(nullptr, nullptr);
-        }
-        auto logger = clingo_logger_t{app->log, app->check, nullptr};
-        return CppClingo::CAPI::make_logger(&logger, data);
-    }
-
     [[nodiscard]] auto get_name() const -> std::string_view {
         if (app_ != nullptr && app_->program_name != nullptr) {
             clingo_string_t str;
@@ -158,8 +149,8 @@ class AppAdapter {
 
 class ClingoApp : public Clasp::Cli::ClaspAppBase {
   public:
-    explicit ClingoApp(clingo_lib_t &lib, clingo_application_t const *app = nullptr, void *data = nullptr)
-        : ctl_{new clingo_control_t{&lib, AppAdapter::make_logger(app, data)}}, app_{app, data},
+    ClingoApp(clingo_lib_t &lib, clingo_application_t const *app, void *data, clingo_logger_t *logger)
+        : ctl_{new clingo_control_t{&lib, CppClingo::CAPI::LoggerRef{logger}}}, app_{app, data},
           opts_{*ctl_->log, *ctl_->lib->store} {}
 
     [[nodiscard]] auto getName() const -> std::string_view override { return app_.get_name(); }
@@ -247,6 +238,7 @@ class ClingoApp : public Clasp::Cli::ClaspAppBase {
         setExitCode(Clasp::Cli::exit_no_run);
         app_.validate_options();
         setExitCode(0);
+        opts_.apply_logger();
     }
 
     auto createOutput(Clasp::Cli::OutputSink sink, ProblemType f, Clasp::Cli::ClaspAppOptions::OutputFormat outf)
@@ -362,13 +354,13 @@ extern "C" auto clingo_options_set_default_value(clingo_options_t *options, char
 }
 
 extern "C" auto clingo_main(clingo_lib_t *lib, clingo_string_t const *arguments, size_t size,
-                            clingo_application_t const *app, void *data, int *code) -> bool {
+                            clingo_application_t const *app, void *data, clingo_logger_t *logger, int *code) -> bool {
     CLINGO_TRY {
         if (code != nullptr) {
             *code = 1;
         }
         require(lib != nullptr && valid_strings(arguments, size));
-        auto capp = ClingoApp{*lib, app, data};
+        auto capp = ClingoApp{*lib, app, data, logger};
         auto args = CppClingo::Util::to_vec(std::span{arguments, size},
                                             [](auto const &str) { return std::string{str.data, str.size}; });
         auto cargs = CppClingo::Util::to_vec(args, [](auto const &str) { return str.c_str(); });

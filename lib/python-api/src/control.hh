@@ -35,7 +35,12 @@ enum class ControlRef : uint8_t { share, claim };
 //! that owner is returned. Otherwise, a non-owning object is returned and
 //! registered as the control's owner. The `clingo_control_t` object keeps it
 //! alive and invalidates it when it is destroyed.
-auto py_control_begin(PyObject *type, PyObject *library, clingo_control_t *ctl, ControlRef ref_type) -> PyObject *;
+//!
+//! The optional logger is the `clingo.core.Logger` object the control was
+//! created with. A newly created object keeps it alive and returns it from its
+//! logger property.
+auto py_control_begin(PyObject *type, PyObject *library, clingo_control_t *ctl, ControlRef ref_type,
+                      PyObject *logger = nullptr) -> PyObject *;
 
 //! End using a `clingo_control_t` object from Python.
 //!
@@ -47,8 +52,9 @@ void py_control_end(PyObject *obj, ControlRef ref_type) noexcept;
 //! Calls py_control_begin() and py_control_end() for a scope.
 class ControlGuard {
   public:
-    ControlGuard(PyObject *type, PyObject *library, clingo_control_t *ctl, ControlRef ref_type)
-        : obj_{py_control_begin(type, library, ctl, ref_type)}, ref_type_{ref_type} {}
+    ControlGuard(PyObject *type, PyObject *library, clingo_control_t *ctl, ControlRef ref_type,
+                 PyObject *logger = nullptr)
+        : obj_{py_control_begin(type, library, ctl, ref_type, logger)}, ref_type_{ref_type} {}
     ControlGuard(ControlGuard const &) = delete;
     ControlGuard(ControlGuard &&) = delete;
     auto operator=(ControlGuard const &) -> ControlGuard & = delete;

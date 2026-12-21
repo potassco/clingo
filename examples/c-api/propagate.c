@@ -154,7 +154,7 @@ int main(void) {
 
     CHECK(clingo_string_builder_new(&bld));
     CHECK(clingo_lib_new(clingo_lib_flags_fast_release | clingo_lib_flags_slotted, &lib));
-    CHECK(clingo_control_new(lib, args, 1, NULL, NULL, &ctl));
+    CHECK(clingo_control_new(lib, args, 1, NULL, &ctl));
     CHECK(clingo_control_register_propagator(ctl, &prop, &aiffb));
     CHECK(clingo_control_parse_string(ctl, prg, strlen(prg)));
     clingo_ground_result_t ground_res = clingo_ground_result_ok;

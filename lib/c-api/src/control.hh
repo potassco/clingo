@@ -56,14 +56,14 @@ struct clingo_control {
     //! Construct a control object that is bound later.
     //!
     //! See bind().
-    clingo_control(clingo_lib_t *lib, std::unique_ptr<CppClingo::Logger> log) : lib{lib}, log{std::move(log)} {
-        assert(lib != nullptr && this->log != nullptr);
+    clingo_control(clingo_lib_t *lib, CppClingo::CAPI::LoggerRef log) : lib{lib}, log{std::move(log)} {
+        assert(lib != nullptr);
         clingo_lib_acquire(lib);
     }
     //! Construct a control that owns the given clasp and clingo objects.
     //!
     //! The controller has to use the given logger.
-    clingo_control(clingo_lib_t *lib, std::unique_ptr<CppClingo::Logger> log,
+    clingo_control(clingo_lib_t *lib, CppClingo::CAPI::LoggerRef log,
                    std::unique_ptr<CppClingo::Control::Controller> controller, std::unique_ptr<Clasp::ClaspConfig> cfg,
                    std::unique_ptr<Clasp::ClaspFacade> clasp);
     clingo_control(clingo_control const &other) = delete;
@@ -86,7 +86,7 @@ struct clingo_control {
     }
     clingo_lib_t *lib;
     //! The logger of the control, which outlives the controller.
-    std::unique_ptr<CppClingo::Logger> log;
+    CppClingo::CAPI::LoggerRef log;
     CppClingo::Control::Controller *controller = nullptr;
     Clasp::ClaspConfig *cfg = nullptr;
     Clasp::ClaspFacade *clasp = nullptr;

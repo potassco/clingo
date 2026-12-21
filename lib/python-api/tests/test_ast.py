@@ -10,7 +10,7 @@ from clingo import ast
 from clingo.ast import aggregates, body, head, literals, statements, terms, theory
 from clingo.core import Library, Location, Position
 from clingo.symbol import parse_term
-from util import FunctionLogger
+from util import function_logger
 
 
 class TestAST:
@@ -1080,7 +1080,7 @@ class TestAST:
         Test that constructed statements are checked like parsed ones.
         """
         messages = []
-        logger = FunctionLogger(lambda code, msg: messages.append(msg))
+        logger = function_logger(lambda code, msg: messages.append(msg))
         lib = Library()
         value = ast.parse_term(lib, "X")
         stm = statements.StatementConst(

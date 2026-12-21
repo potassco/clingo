@@ -772,11 +772,9 @@ class RewriteContext {
     //! Construct the context.
     //!
     //! @param lib the library to store symbols
-    //! @param logger the logger for messages (nullptr for the default logger)
-    explicit RewriteContext(Library const &lib, std::unique_ptr<Logger> logger = nullptr) {
-        auto const *c_log = Detail::c_logger(logger);
-        ctx_.reset(
-            Detail::call<clingo_ast_rewrite_context_create>(c_cast(lib), c_log, static_cast<void *>(logger.release())));
+    //! @param logger the logger for messages (nullptr to create a default logger)
+    explicit RewriteContext(Library const &lib, Logger const *logger = nullptr) {
+        ctx_.reset(Detail::call<clingo_ast_rewrite_context_create>(c_cast(lib), Detail::c_logger(logger)));
     }
 
     //! Convert the context to its underlying C object.
@@ -856,10 +854,9 @@ class Program {
     //! Construct an empty program.
     //!
     //! @param lib a library to store symbols
-    //! @param logger the logger for messages (nullptr for the default logger)
-    explicit Program(Library const &lib, std::unique_ptr<Logger> logger = nullptr) {
-        auto const *c_log = Detail::c_logger(logger);
-        prg_.reset(Detail::call<clingo_program_new>(c_cast(lib), c_log, static_cast<void *>(logger.release())));
+    //! @param logger the logger for messages (nullptr to create a default logger)
+    explicit Program(Library const &lib, Logger const *logger = nullptr) {
+        prg_.reset(Detail::call<clingo_program_new>(c_cast(lib), Detail::c_logger(logger)));
     }
 
     //! Add a statement node to the program.
@@ -895,13 +892,12 @@ inline auto import_node(Library const &lib, Node const &node) -> Node {
 //! @param lib the library to store symbols in
 //! @param string the string to parse
 //! @param type the type of the expression to parse
-//! @param logger the logger for messages (nullptr for the default logger)
+//! @param logger the logger for messages (nullptr for a default logger)
 //! @return the parsed node
 inline auto parse(Library const &lib, std::string_view string, ParseType type = ParseType::statement,
-                  Logger *logger = nullptr) -> Node {
+                  Logger const *logger = nullptr) -> Node {
     return Node{Detail::call<clingo_ast_parse_expression>(c_cast(lib), static_cast<clingo_ast_parse_type_t>(type),
-                                                          string.data(), string.size(), Detail::c_logger(logger),
-                                                          static_cast<void *>(logger))};
+                                                          string.data(), string.size(), Detail::c_logger(logger))};
 }
 
 //! Parse the program in the given string.
@@ -910,14 +906,14 @@ inline auto parse(Library const &lib, std::string_view string, ParseType type = 
 //! @param program the string to parse
 //! @param callback callback to report nodes
 //! @param control optional control object to handle aspif
-//! @param logger the logger for messages (nullptr for the default logger)
+//! @param logger the logger for messages (nullptr for a default logger)
 template <class Callback>
 // NOLINTNEXTLINE
 inline void parse(Library const &lib, std::string_view program, Callback &&callback,
-                  Clingo::Control const *control = nullptr, Logger *logger = nullptr) {
+                  Clingo::Control const *control = nullptr, Logger const *logger = nullptr) {
     Detail::handle_error(clingo_ast_parse_string(
         c_cast(lib), program.data(), program.size(), control != nullptr ? c_cast(*control) : nullptr,
-        Detail::c_logger(logger), static_cast<void *>(logger),
+        Detail::c_logger(logger),
         [](clingo_ast_t *ast, void *data) {
             auto &callback = *static_cast<std::remove_reference_t<Callback> *>(data);
             CLINGO_TRY {
@@ -934,15 +930,15 @@ inline void parse(Library const &lib, std::string_view program, Callback &&callb
 //! @param files the files to parse
 //! @param callback callback to report nodes
 //! @param control optional control object to handle aspif
-//! @param logger the logger for messages (nullptr for the default logger)
+//! @param logger the logger for messages (nullptr for a default logger)
 template <class Callback>
 // NOLINTNEXTLINE
 inline void parse(Library const &lib, std::span<std::string_view const> files, Callback &&callback,
-                  Clingo::Control const *control = nullptr, Logger *logger = nullptr) {
+                  Clingo::Control const *control = nullptr, Logger const *logger = nullptr) {
     auto cfiles = Detail::transform(files, [](auto const &x) { return clingo_string_t{x.data(), x.size()}; });
     Detail::handle_error(clingo_ast_parse_files(
         c_cast(lib), cfiles.data(), cfiles.size(), control != nullptr ? c_cast(*control) : nullptr,
-        Detail::c_logger(logger), static_cast<void *>(logger),
+        Detail::c_logger(logger),
         [](clingo_ast_t *ast, void *data) {
             CLINGO_TRY {
                 auto &callback = *static_cast<std::remove_reference_t<Callback> *>(data);
@@ -959,10 +955,10 @@ inline void parse(Library const &lib, std::span<std::string_view const> files, C
 //! @param files the files to parse
 //! @param callback callback to report nodes
 //! @param control optional control object to handle aspif
-//! @param logger the logger for messages (nullptr for the default logger)
+//! @param logger the logger for messages (nullptr for a default logger)
 template <class Callback>
 inline void parse(Library const &lib, std::initializer_list<std::string_view> files, Callback &&callback,
-                  Clingo::Control const *control = nullptr, Logger *logger = nullptr) {
+                  Clingo::Control const *control = nullptr, Logger const *logger = nullptr) {
     parse(lib, std::span{files.begin(), files.end()}, std::forward<Callback>(callback), control, logger);
 }
 //! @}

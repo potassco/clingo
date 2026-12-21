@@ -909,10 +909,9 @@ class SolveHandleImpl : public SolveHandle {
 //! caller inside a function of the controller and are passed on directly. During a
 //! search, they can come from any thread, including one holding the callback
 //! lock, so waiting for it could deadlock. If the lock is taken and the logger
-//! reports via callbacks, the warning is printed to stderr instead. The checker
-//! of the logger is user code too, so then only the log level and disabled
-//! messages are taken into account. A logger without callbacks calls no user
-//! code and is used directly.
+//! has an output function, the warning is printed to stderr instead, still
+//! subject to the filters and limit of the logger. A logger without an output
+//! function calls no user code and is used directly.
 class WarningHandler : public Clasp::EventHandler {
   public:
     WarningHandler(CallbackLock &lock, std::atomic<bool> const &searching, Logger &log)
@@ -944,14 +943,13 @@ class WarningHandler : public Clasp::EventHandler {
             print_(log->msg);
             return;
         }
-        // NOTE: without callbacks, the logger does not call user code
-        if (auto callback = std::unique_lock{*lock_, std::try_to_lock};
-            callback.owns_lock() || !log_->has_callbacks()) {
+        // NOTE: without an output function, the logger does not call user code
+        if (auto callback = std::unique_lock{*lock_, std::try_to_lock}; callback.owns_lock() || !log_->has_output()) {
             print_(log->msg);
             return;
         }
-        if (log_->enabled(MessageCode::warn)) {
-            auto msg = std::format("{}: {}", log_->message_prefix(MessageCode::warn), log->msg);
+        if (log_->check(MessageCode::warn)) {
+            auto msg = Logger::format(MessageCode::warn, log->msg, nullptr, log_->color());
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
             fprintf(stderr, "%s\n", msg.c_str());
             fflush(stderr);
@@ -962,7 +960,7 @@ class WarningHandler : public Clasp::EventHandler {
     //! Pass the warning to the logger.
     void print_(char const *msg) {
         if (log_->check(MessageCode::warn)) {
-            log_->print(MessageCode::warn, std::format("{}: {}", log_->message_prefix(MessageCode::warn), msg));
+            log_->print(MessageCode::warn, msg);
         }
     }
 

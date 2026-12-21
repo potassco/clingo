@@ -1309,11 +1309,10 @@ extern "C" auto clingo_ast_attribute_get_ast_array(clingo_ast_t *ast, clingo_ast
 }
 
 extern "C" auto clingo_ast_parse_expression(clingo_lib_t *lib, clingo_ast_parse_type_t type, char const *string,
-                                            size_t size, clingo_logger_t const *logger, void *logger_data,
-                                            clingo_ast_t **ast) -> bool {
+                                            size_t size, clingo_logger_t *logger, clingo_ast_t **ast) -> bool {
     CLINGO_TRY {
         require(not_null(lib, ast) && valid_span(string, size));
-        auto log = make_logger(logger, logger_data);
+        auto log = LoggerRef{logger};
         auto p = CppClingo::Input::Parser{*log, *lib->store};
         p.init(std::string_view{string, size}, *lib->store->string("<string>"));
         switch (type) {
@@ -1374,11 +1373,10 @@ extern "C" auto clingo_ast_parse_expression(clingo_lib_t *lib, clingo_ast_parse_
 }
 
 extern "C" auto clingo_ast_parse_string(clingo_lib_t *lib, char const *program, size_t size, clingo_control_t *control,
-                                        clingo_logger_t const *logger, void *logger_data,
-                                        clingo_ast_callback_t callback, void *data) -> bool {
+                                        clingo_logger_t *logger, clingo_ast_callback_t callback, void *data) -> bool {
     CLINGO_TRY {
         require(not_null(lib, callback) && valid_span(program, size));
-        auto log = make_logger(logger, logger_data);
+        auto log = LoggerRef{logger};
         CppClingo::GCLock lock{*lib->store};
         auto parse = [&](CppClingo::ProgramBackend *bck, CppClingo::TheoryBackend *thy) {
             auto ph = CppClingo::Control::ParseHelper{*log,
@@ -1402,11 +1400,11 @@ extern "C" auto clingo_ast_parse_string(clingo_lib_t *lib, char const *program, 
 }
 
 extern "C" auto clingo_ast_parse_files(clingo_lib_t *lib, clingo_string_t const *files, size_t size,
-                                       clingo_control_t *control, clingo_logger_t const *logger, void *logger_data,
+                                       clingo_control_t *control, clingo_logger_t *logger,
                                        clingo_ast_callback_t callback, void *data) -> bool {
     CLINGO_TRY {
         require(not_null(lib, callback) && valid_span(files, size));
-        auto log = make_logger(logger, logger_data);
+        auto log = LoggerRef{logger};
         CppClingo::GCLock lock{*lib->store};
         auto parse = [&](CppClingo::ProgramBackend *bck, CppClingo::TheoryBackend *thy) {
             auto ph = CppClingo::Control::ParseHelper{*log,
@@ -1431,10 +1429,9 @@ extern "C" auto clingo_ast_parse_files(clingo_lib_t *lib, clingo_string_t const 
 }
 
 struct clingo_ast_rewrite_context {
-    clingo_ast_rewrite_context(clingo_lib *lib, std::unique_ptr<CppClingo::Logger> log)
-        : lib{lib}, log{std::move(log)} {}
+    clingo_ast_rewrite_context(clingo_lib *lib, LoggerRef log) : lib{lib}, log{std::move(log)} {}
     clingo_lib *lib;
-    std::unique_ptr<CppClingo::Logger> log;
+    LoggerRef log;
     CppClingo::Input::TheoryAtomParser parser;
     CppClingo::Input::ParamMap param_map;
     CppClingo::Input::ConstMap const_map;
@@ -1443,14 +1440,12 @@ struct clingo_ast_rewrite_context {
     CppClingo::Input::ParamUnmap param_unmap;
 };
 
-extern "C" auto clingo_ast_rewrite_context_create(clingo_lib_t *lib, clingo_logger_t const *logger, void *logger_data,
+extern "C" auto clingo_ast_rewrite_context_create(clingo_lib_t *lib, clingo_logger_t *logger,
                                                   clingo_ast_rewrite_context_t **context) -> bool {
-    // NOTE: the logger data is owned also if the function fails
-    auto own = LoggerHandler{logger, logger_data};
     CLINGO_TRY {
         require(not_null(lib, context));
         // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-        *context = new clingo_ast_rewrite_context{lib, make_logger(std::move(own))};
+        *context = new clingo_ast_rewrite_context{lib, LoggerRef{logger}};
     }
     CLINGO_CATCH;
 }
@@ -1541,13 +1536,10 @@ extern "C" auto clingo_ast_rewrite(clingo_ast_rewrite_context_t *context, clingo
     CLINGO_CATCH;
 }
 
-extern "C" auto clingo_program_new(clingo_lib_t *lib, clingo_logger_t const *logger, void *logger_data,
-                                   clingo_program_t **program) -> bool {
-    // NOTE: the logger data is owned also if the function fails
-    auto own = LoggerHandler{logger, logger_data};
+extern "C" auto clingo_program_new(clingo_lib_t *lib, clingo_logger_t *logger, clingo_program_t **program) -> bool {
     CLINGO_TRY {
         require(not_null(lib, program));
-        *program = std::make_unique<clingo_program>(lib, make_logger(std::move(own))).release();
+        *program = std::make_unique<clingo_program>(lib, LoggerRef{logger}).release();
     }
     CLINGO_CATCH;
 }

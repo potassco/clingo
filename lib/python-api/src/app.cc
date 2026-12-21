@@ -55,8 +55,8 @@ using PyAppRunObject = struct {
     PyObject *keep;
     //! The default printer passed to print_model.
     PyObject *printer_fn;
-    //! The logger data of the application (see py_logger_data()).
-    PyObject *logger_data;
+    //! The logger object of the application, which has to outlive the run (may be nullptr).
+    PyObject *logger;
     AppModuleState *state;
     clingo_default_model_printer_t printer;
     void *printer_data;
@@ -493,7 +493,7 @@ auto py_run_traverse(PyObject *self, visitproc visit, void *arg) -> int {
     Py_VISIT(r->library);
     Py_VISIT(r->keep);
     Py_VISIT(r->printer_fn);
-    Py_VISIT(r->logger_data);
+    Py_VISIT(r->logger);
     return 0;
 }
 
@@ -503,7 +503,7 @@ auto py_run_clear(PyObject *self) -> int {
     Py_CLEAR(r->library);
     Py_CLEAR(r->keep);
     Py_CLEAR(r->printer_fn);
-    Py_CLEAR(r->logger_data);
+    Py_CLEAR(r->logger);
     r->printer = nullptr;
     r->printer_data = nullptr;
     return 0;
@@ -560,7 +560,8 @@ auto app_main_cb(clingo_control_t *ctl, clingo_string_t const *files, size_t siz
         }
     }
 
-    auto pyctl = ControlGuard{run->state->control_type, run->library, ctl, ControlRef::claim};
+    // NOTE: the control object returns the logger of the application
+    auto pyctl = ControlGuard{run->state->control_type, run->library, ctl, ControlRef::claim, run->logger};
     if (pyctl.get() == nullptr) {
         return store_python_error("creating control failed");
     }
@@ -639,14 +640,6 @@ auto app_validate_options_cb(void *data) -> bool {
     return false;
 }
 
-void app_log_cb(clingo_message_t code, char const *message, size_t size, void *data) {
-    py_logger_c(false)->log(code, message, size, py_run_cast(static_cast<PyObject *>(data))->logger_data);
-}
-
-auto app_check_cb(clingo_message_t code, void *data) -> bool {
-    return py_logger_c(false)->check(code, py_run_cast(static_cast<PyObject *>(data))->logger_data);
-}
-
 auto has_override(PyObject *self, PyObject *base_type, char const *name) -> int {
     auto cur = steal(PyObject_GetAttrString(reinterpret_cast<PyObject *>(Py_TYPE(self)), name));
     if (cur.get() == nullptr) {
@@ -690,13 +683,11 @@ auto app_run_new(PyObject *self, AppModuleState *state, PyObject *lib, clingo_ap
         }
     }
     if (app->logger != nullptr) {
-        auto data = steal(py_logger_data(state->lib_type, app->logger));
-        if (data.get() == nullptr) {
+        clingo_logger_t *log = nullptr;
+        if (!py_logger_get(state->lib_type, app->logger, &log)) {
             return nullptr;
         }
-        if (data.get() != Py_None) {
-            run->logger_data = data.release();
-        }
+        run->logger = Py_NewRef(app->logger);
     }
     *out = clingo_application_t{
         app->program_name != nullptr ? app_get_program_name_cb : nullptr,
@@ -706,8 +697,6 @@ auto app_run_new(PyObject *self, AppModuleState *state, PyObject *lib, clingo_ap
         has_print_model != 0 ? app_print_model_cb : nullptr,
         has_register_options != 0 ? app_register_options_cb : nullptr,
         has_validate_options != 0 ? app_validate_options_cb : nullptr,
-        run->logger_data != nullptr ? app_log_cb : nullptr,
-        run->logger_data != nullptr ? app_check_cb : nullptr,
     };
     return obj.release();
 }
@@ -760,9 +749,14 @@ auto run_main(AppModuleState *state, PyObject *lib_obj, PyObject *args_obj, PyOb
         }
     }
 
+    clingo_logger_t *log = nullptr;
+    if (run.get() != nullptr && py_run_cast(run.get())->logger != nullptr &&
+        !py_logger_get(state->lib_type, py_run_cast(run.get())->logger, &log)) {
+        return nullptr;
+    }
     int code = 0;
     auto ok = clingo_main(lib, cargs.data(), cargs.size(), app != nullptr ? &capp : nullptr,
-                          static_cast<void *>(run.get()), &code);
+                          static_cast<void *>(run.get()), log, &code);
     // NOTE: the default printer refers back to the run and Python code might
     // keep references to it; clearing releases the library and kept objects now
     // instead of whenever the garbage collector runs.
