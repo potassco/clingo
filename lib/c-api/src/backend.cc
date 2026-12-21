@@ -65,7 +65,7 @@ auto get_store(clingo_backend_t *backend) -> CppClingo::SymbolStore & {
     return cpp_cast(backend)->store();
 }
 
-auto map(clingo_external_type_e type, std::source_location loc = std::source_location::current())
+auto map_external(clingo_external_type_t type, std::source_location loc = std::source_location::current())
     -> CppClingo::ExternalType {
     switch (type) {
         case clingo_external_type_false: {
@@ -80,11 +80,14 @@ auto map(clingo_external_type_e type, std::source_location loc = std::source_loc
         case clingo_external_type_release: {
             return CppClingo::ExternalType::release;
         }
+        default: {
+            break;
+        }
     }
     fail_invalid(loc);
 }
 
-auto map(clingo_heuristic_type_e type, std::source_location loc = std::source_location::current())
+auto map_heuristic(clingo_heuristic_type_t type, std::source_location loc = std::source_location::current())
     -> CppClingo::HeuristicType {
     switch (type) {
         case clingo_heuristic_type_factor: {
@@ -105,11 +108,14 @@ auto map(clingo_heuristic_type_e type, std::source_location loc = std::source_lo
         case clingo_heuristic_type_sign: {
             return CppClingo::HeuristicType::sign;
         }
+        default: {
+            break;
+        }
     }
     fail_invalid(loc);
 }
 
-auto map(clingo_theory_sequence_type_e type, std::source_location loc = std::source_location::current())
+auto map_sequence(clingo_theory_sequence_type_t type, std::source_location loc = std::source_location::current())
     -> CppClingo::TheoryTermTupleType {
     switch (type) {
         case clingo_theory_sequence_type_tuple: {
@@ -120,6 +126,9 @@ auto map(clingo_theory_sequence_type_e type, std::source_location loc = std::sou
         }
         case clingo_theory_sequence_type_set: {
             return CppClingo::TheoryTermTupleType::set;
+        }
+        default: {
+            break;
         }
     }
     fail_invalid(loc);
@@ -215,7 +224,7 @@ extern "C" auto clingo_backend_external(clingo_backend_t *backend, clingo_atom_t
     -> bool {
     CLINGO_TRY {
         require(backend != nullptr && valid_atom(atom));
-        auto val = map(static_cast<clingo_external_type_e>(type));
+        auto val = map_external(type);
         if (auto *bck = get_backend(backend); bck != nullptr) {
             bck->external(static_cast<CppClingo::prg_lit_t>(atom), val);
         }
@@ -241,7 +250,7 @@ extern "C" auto clingo_backend_heuristic(clingo_backend_t *backend, clingo_atom_
     CLINGO_TRY {
         require(backend != nullptr && valid_atom(atom) && valid_span(condition, size) &&
                 priority <= static_cast<unsigned>(std::numeric_limits<int32_t>::max()));
-        auto mod = map(static_cast<clingo_heuristic_type_e>(type));
+        auto mod = map_heuristic(type);
         auto lits = map_lits(condition, size);
         if (auto *bck = get_backend(backend); bck != nullptr) {
             bck->heuristic(static_cast<CppClingo::prg_lit_t>(atom), weight, static_cast<int32_t>(priority), mod, lits);
@@ -305,7 +314,7 @@ extern "C" auto clingo_backend_theory_term_sequence(clingo_backend_t *backend, c
     -> bool {
     CLINGO_TRY {
         require(not_null(backend, term_id) && valid_span(arguments, size));
-        auto seq = map(static_cast<clingo_theory_sequence_type_e>(type));
+        auto seq = map_sequence(type);
         auto *thy = get_theory(backend);
         *term_id = thy != nullptr ? thy->tup(seq, std::span{arguments, size}) : 0;
     }
