@@ -35,6 +35,7 @@ cmake_dependent_option(CLINGO_USE_VISIBILITY "enable visibility attributes" ON "
 set(PYCLINGO_INSTALL "prefix" CACHE STRING "where to install python module: user, system, prefix")
 set(PYCLINGO_INSTALL_DIR "" CACHE STRING "configure where to install the python module.")
 set(CLINGO_PYTHON_TEST_TIMEOUT 60 CACHE STRING "timeout in seconds of each python test")
+set(CLINGO_SANITIZE "" CACHE STRING "list of sanitizers to instrument the build with, e.g., address;undefined")
 
 if(${CMAKE_VERSION} VERSION_LESS "3.26")
     set_property(GLOBAL PROPERTY USE_FOLDERS ON)
@@ -119,6 +120,28 @@ if(MSVC)
     # the conforming preprocessor tokenizes raw string literals in macro
     # arguments correctly, which older toolsets fail to do by default
     add_compile_options(/bigobj /utf-8 /Zc:preprocessor)
+endif()
+
+if(CLINGO_SANITIZE)
+    if(MSVC)
+        message(FATAL_ERROR "CLINGO_SANITIZE is not supported with MSVC")
+    endif()
+    # NOTE: the options apply to all targets including the third party
+    # libraries; they are also added to the interface of the clingo library
+    # so that projects using an instrumented clingo are instrumented, too
+    list(JOIN CLINGO_SANITIZE "," clingo_sanitizers)
+    set(CLINGO_SANITIZE_COMPILE_OPTIONS "-fsanitize=${clingo_sanitizers}" -fno-omit-frame-pointer)
+    set(CLINGO_SANITIZE_LINK_OPTIONS "-fsanitize=${clingo_sanitizers}")
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        # NOTE: the vptr check needs the C++ part of clang's runtime, which is
+        # neither linked into C programs nor part of the shared ASan runtime
+        # preloaded into Python
+        list(APPEND CLINGO_SANITIZE_COMPILE_OPTIONS -fno-sanitize=vptr)
+        list(APPEND CLINGO_SANITIZE_LINK_OPTIONS -fno-sanitize=vptr)
+    endif()
+    add_compile_options(${CLINGO_SANITIZE_COMPILE_OPTIONS})
+    add_link_options(${CLINGO_SANITIZE_LINK_OPTIONS})
+    message(STATUS "Sanitizers: ${clingo_sanitizers}")
 endif()
 
 find_package(RE2C "3.0" REQUIRED)

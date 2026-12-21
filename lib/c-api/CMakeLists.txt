@@ -96,6 +96,10 @@ target_include_directories(clingo PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_link_libraries(clingo PRIVATE clingo-control clingo-input clingo-ground clingo-output clingo-core)
+if(CLINGO_SANITIZE)
+    target_compile_options(clingo INTERFACE "$<INSTALL_INTERFACE:${CLINGO_SANITIZE_COMPILE_OPTIONS}>")
+    target_link_options(clingo INTERFACE "$<INSTALL_INTERFACE:${CLINGO_SANITIZE_LINK_OPTIONS}>")
+endif()
 string(TOLOWER "${CMAKE_BUILD_TYPE}" build_type)
 if(build_type STREQUAL "debug")
     target_compile_definitions(clingo PRIVATE CLINGO_DEBUG)
