@@ -29,6 +29,7 @@ cmake_dependent_option(CLINGO_BUILD_EXAMPLES "build examples" ON "NOT DEFINED SK
 
 cmake_dependent_option(CLINGO_BUILD_PYTHON "build python module" ON "NOT CLINGO_BUILD_WEB" OFF)
 cmake_dependent_option(CLINGO_BUILD_SHARED "build clingo as shared library" ON "NOT EMSCRIPTEN" OFF)
+cmake_dependent_option(CLINGO_LOAD_PYTHON "load python on demand in the application instead of linking it" OFF "CLINGO_BUILD_APP;CLINGO_BUILD_PYTHON;CLINGO_BUILD_SHARED" OFF)
 cmake_dependent_option(CLINGO_USE_VERSION_SCRIPT "use a version script to hide C++ symbols" ON "CLINGO_BUILD_SHARED" OFF)
 cmake_dependent_option(CLINGO_USE_VISIBILITY "enable visibility attributes" ON "CLINGO_BUILD_SHARED" OFF)
 
@@ -95,7 +96,10 @@ if(CLINGO_BUILD_PYTHON)
     elseif(${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.26")
         list(APPEND PYTHON_OPTIONAL_COMPONENTS Development.SABIModule)
     endif()
-    if(CLINGO_BUILD_APP)
+    if(CLINGO_LOAD_PYTHON)
+        # only used to test the application
+        list(APPEND PYTHON_OPTIONAL_COMPONENTS Development.Embed)
+    elseif(CLINGO_BUILD_APP)
         list(APPEND PYTHON_COMPONENTS Development.Embed)
     endif()
     find_package(Python 3.11 REQUIRED COMPONENTS ${PYTHON_COMPONENTS} OPTIONAL_COMPONENTS ${PYTHON_OPTIONAL_COMPONENTS})

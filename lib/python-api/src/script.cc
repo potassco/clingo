@@ -29,7 +29,7 @@ namespace {
 // tp_clear), all objects referenced by the script (e.g., symbols) are
 // released before the clingo library is destroyed.
 //
-// The main script registered from C (`register_python`) is owned by the
+// The main script registered from C (`create_python`) is owned by the
 // clingo library and freed via the script's free callback.
 //
 // Handles do not store their library. Callbacks receive the clingo library
@@ -335,7 +335,11 @@ void main_name([[maybe_unused]] void *data, clingo_string_t *name) {
 }
 
 void main_version([[maybe_unused]] void *data, clingo_string_t *version) {
-    *version = clingo_string_t{CLINGO_PYTHON_VERSION, std::strlen(CLINGO_PYTHON_VERSION)};
+    // NOTE: the version of the running interpreter can differ from the one the
+    // bindings were built with
+    auto view = std::string_view{Py_GetVersion()};
+    view = view.substr(0, view.find(' '));
+    *version = clingo_string_t{view.data(), view.size()};
 }
 
 // callbacks for the main python script registered from Python
@@ -831,17 +835,19 @@ auto intern_names(ScriptModuleState *state) -> bool {
 
 } // namespace
 
-auto register_python(clingo_lib_t *lib) -> bool {
+auto create_python(clingo_script_t *script, void **data) -> bool {
     static auto registered = false;
     if (std::exchange(registered, true)) {
-        fprintf(stderr, "panic: register_python must be called at most once\n");
+        fprintf(stderr, "panic: create_python must be called at most once\n");
         std::abort();
     }
     auto ext = std::unique_ptr<ExternalScript>{new (std::nothrow) ExternalScript{}};
     if (ext == nullptr) {
         return set_clingo_error("out of memory");
     }
-    return clingo_script_register(lib, &external_script, static_cast<void *>(ext.release()));
+    *script = external_script;
+    *data = ext.release();
+    return true;
 }
 
 auto create_script(PyObject *parent) -> PyObject * {

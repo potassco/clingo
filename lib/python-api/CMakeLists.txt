@@ -22,7 +22,10 @@ set(source-group
     "src/embed.cc"
     "src/ground.cc"
     "src/ground.hh"
+    "src/load.cc"
     "src/module.cc"
+    "src/plugin.cc"
+    "src/plugin.hh"
     "src/propagate.cc"
     "src/propagate.hh"
     "src/script.cc"
@@ -42,7 +45,7 @@ set(source
     ${source-group})
 # ]]]
 
-list(FILTER source EXCLUDE REGEX "/(embed|module)\\.cc$")
+list(FILTER source EXCLUDE REGEX "/(embed|load|module|plugin)\\.cc$")
 
 # functionality shared between embedded library and standalone module
 add_library(clingo-python OBJECT)
@@ -62,7 +65,6 @@ else()
     set(pyclingo_python_target Python::Module)
     set(pyclingo_sabi "")
 endif()
-target_compile_definitions(clingo-python PRIVATE CLINGO_PYTHON_VERSION="${Python_VERSION}")
 if(WIN32)
     # rely on CMake for linking instead of the pragma in pyconfig.h (Python 3.14+)
     target_compile_definitions(clingo-python PUBLIC Py_NO_LINK_LIB)
@@ -139,7 +141,6 @@ elseif(CLINGO_INSTALL_DEFAULT)
     install(DIRECTORY "${stubs_dir}/" DESTINATION "${python_install_dir}/clingo-stubs")
     install(
         TARGETS pyclingo
-        EXPORT clingo-targets
         RUNTIME DESTINATION "${python_install_dir}"
         LIBRARY DESTINATION "${python_install_dir}")
 endif()
@@ -147,11 +148,53 @@ endif()
 if(CLINGO_BUILD_APP)
     # the embedded library
     add_library(clingo-python-embed STATIC)
-    target_sources(clingo-python-embed PRIVATE "include/embed.h" "src/embed.cc")
+    target_sources(clingo-python-embed PRIVATE "include/embed.h")
     potassco_target_properties(TARGETS clingo-python-embed FOLDER lib)
     target_include_directories(clingo-python-embed PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
     target_compile_definitions(clingo-python-embed PUBLIC CLINGO_PYTHON_ENABLED)
-    target_link_libraries(clingo-python-embed PRIVATE clingo clingo-python Python::Python)
+    if(CLINGO_LOAD_PYTHON)
+        if(NOT pyclingo_sabi OR Python_FREE_THREADED)
+            message(FATAL_ERROR "CLINGO_LOAD_PYTHON requires the stable ABI of a GIL-enabled Python")
+        endif()
+        # the bindings are in a plugin next to the clingo library, which is
+        # loaded together with Python when the first script is executed
+        Python_add_library(clingo-python-plugin MODULE ${pyclingo_sabi} "src/plugin.cc" "src/plugin.hh")
+        potassco_target_properties(TARGETS clingo-python-plugin FOLDER lib)
+        set_target_properties(clingo-python-plugin PROPERTIES
+            PREFIX ""
+            SUFFIX "${CMAKE_SHARED_MODULE_SUFFIX}"
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON)
+        target_link_libraries(clingo-python-plugin PRIVATE clingo clingo-python)
+        if(CLINGO_USE_VERSION_SCRIPT AND UNIX AND NOT APPLE)
+            set_target_properties(clingo-python-plugin PROPERTIES LINK_FLAGS "-Wl,--version-script='${CMAKE_SOURCE_DIR}/cmake/pyclingo.map'")
+        endif()
+        if(CLINGO_INSTALL_DEFAULT)
+            if(WIN32)
+                install(TARGETS clingo-python-plugin LIBRARY DESTINATION "${CMAKE_INSTALL_BINDIR}")
+            else()
+                install(TARGETS clingo-python-plugin LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+            endif()
+        endif()
+
+        # the library is searched by name if it is not next to clingo
+        if(WIN32)
+            set(python_library "python${Python_VERSION_MAJOR}${Python_VERSION_MINOR}.dll")
+        elseif(APPLE)
+            set(python_library "libpython${Python_VERSION_MAJOR}.${Python_VERSION_MINOR}.dylib")
+        else()
+            set(python_library "libpython${Python_VERSION_MAJOR}.${Python_VERSION_MINOR}.so.1.0")
+        endif()
+        target_sources(clingo-python-embed PRIVATE "src/load.cc" "src/plugin.hh")
+        target_compile_definitions(clingo-python-embed PRIVATE
+            CLINGO_PYTHON_LIBRARY="${python_library}"
+            CLINGO_PYTHON_PLUGIN="$<TARGET_FILE_NAME:clingo-python-plugin>")
+        target_link_libraries(clingo-python-embed PRIVATE clingo ${CMAKE_DL_LIBS})
+        add_dependencies(clingo-python-embed clingo-python-plugin)
+    else()
+        target_sources(clingo-python-embed PRIVATE "src/embed.cc" "src/plugin.cc" "src/plugin.hh")
+        target_link_libraries(clingo-python-embed PRIVATE clingo clingo-python Python::Python)
+    endif()
 
     target_compile_definitions(clingo-python PUBLIC CLINGO_PYTHON_EMBED)
 endif()

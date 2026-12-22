@@ -19,3 +19,18 @@ set_target_properties(clingo-app PROPERTIES OUTPUT_NAME clingo ARCHIVE_OUTPUT_DI
 target_include_directories(clingo-app PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
 target_link_libraries(clingo-app PRIVATE clingo clingo-python-embed)
 set_target_properties(clingo-app PROPERTIES IMPORTED_IMPLIB clingo-app.lib)
+
+if(CLINGO_BUILD_TESTS AND TARGET Python::Python)
+    if(CLINGO_LOAD_PYTHON)
+        # NOTE: Python is not installed next to the library in the build tree
+        set(python_library "$<TARGET_FILE:Python::Python>")
+    endif()
+    if(NOT CLINGO_LOAD_PYTHON OR NOT Python_LIBRARIES MATCHES "\\.a$")
+        add_test(NAME test_clingo-app-python COMMAND "${CMAKE_COMMAND}"
+            "-DCLINGO=$<TARGET_FILE:clingo-app>"
+            "-DPROGRAM=${CMAKE_CURRENT_SOURCE_DIR}/tests/python.lp"
+            "-DPYTHON_LIBRARY=${python_library}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/python.cmake")
+        set_tests_properties(test_clingo-app-python PROPERTIES TIMEOUT 60)
+    endif()
+endif()
