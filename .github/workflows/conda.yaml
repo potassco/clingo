@@ -34,7 +34,6 @@ jobs:
         # NOTE: x86_64 packages for macOS are built natively on the Intel
         # runner, which keeps the scarce arm64 runners for arm64 packages
         os: [ubuntu-latest, macos-latest, macos-15-intel, windows-latest]
-        python-version: ["3.12", "3.13", "3.14", "3.15"]
         arch: [x86_64, arm64]
         exclude:
           - os: ubuntu-latest
@@ -49,6 +48,10 @@ jobs:
     env:
       BUILD_NUMBER: ${{ needs.meta.outputs.build-number }}
       VERSION_NUMBER: ${{ needs.meta.outputs.version-number }}
+      # NOTE: one package works with all Python versions; it is built with the
+      # first and tested with all of them
+      BUILD_PYTHON: "3.12"
+      TEST_PYTHON: "3.12 3.13 3.14 3.15"
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -59,7 +62,7 @@ jobs:
         if: ${{ runner.os != 'linux' }}
         uses: conda-incubator/setup-miniconda@v4
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: ${{ env.BUILD_PYTHON }}
           channels: potassco/label/${{ needs.meta.outputs.channel-label }},conda-forge
           channel-priority: strict
           auto-update-conda: true
@@ -84,7 +87,8 @@ jobs:
               conda activate base && \
               conda config --prepend channels potassco/label/${{ needs.meta.outputs.channel-label }} && \
               conda install -y tree conda-build && \
-              conda-build /work/scripts/conda --output-folder /artifacts --python ${{ matrix.python-version }} &&
+              conda-build /work/scripts/conda --output-folder /artifacts --python ${{ env.BUILD_PYTHON }} && \
+              /work/scripts/conda/test.sh /artifacts ${{ env.TEST_PYTHON }} && \
               find /artifacts -mindepth 1 -exec chmod a+rwX {} +
             "
 
@@ -96,7 +100,8 @@ jobs:
           conda create -n build conda-build
           conda run -n build --no-capture-output conda-build scripts/conda \
             --output-folder ./artifacts \
-            --python "${{ matrix.python-version }}"
+            --python "${{ env.BUILD_PYTHON }}"
+          scripts/conda/test.sh ./artifacts ${{ env.TEST_PYTHON }}
 
       - name: Cleanup artifacts
         shell: bash -e -o pipefail -l {0}
@@ -108,7 +113,7 @@ jobs:
       - name: Upload
         uses: actions/upload-artifact@v7
         with:
-          name: conda-packages-${{ matrix.os }}-${{ matrix.arch }}-py${{ matrix.python-version }}
+          name: conda-packages-${{ matrix.os }}-${{ matrix.arch }}
           path: artifacts
 
   upload:

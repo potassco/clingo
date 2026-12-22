@@ -7,6 +7,7 @@ cmake -S . -B build -G Ninja \
     -DCMAKE_C_COMPILER="${CC}" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCLINGO_MANAGE_RPATH=OFF \
+    -DCLINGO_LOAD_PYTHON=ON \
     -DCLINGO_BUILD_TESTS=ON \
     -DCMAKE_INSTALL_PREFIX="${PREFIX}" \
     -DCMAKE_INSTALL_LIBDIR="lib" \
