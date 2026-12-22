@@ -13,7 +13,7 @@ from clingo.core import Library
 from clingo.propagate import Propagator
 from clingo.solve import Model, ModelType
 from clingo.symbol import Function, Symbol
-from util import MCB, needs_threads
+from util import MCB, needs_cpython_gc, needs_threads
 
 
 class TestSolve:
@@ -410,6 +410,7 @@ class TestSolve:
         del hnd, ctl, prop
         gc.collect()
 
+    @needs_cpython_gc
     @pytest.mark.parametrize("async_", [False, pytest.param(True, marks=needs_threads)])
     def test_handle_drop(self, async_: bool):
         """

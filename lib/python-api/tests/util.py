@@ -16,6 +16,12 @@ WASM = sys.platform in ("emscripten", "wasi")
 needs_threads = pytest.mark.skipif(WASM, reason="threads are not supported")
 needs_processes = pytest.mark.skipif(WASM, reason="processes are not supported")
 
+# PyPy does not finalize objects as soon as the last reference is dropped and
+# might not collect cycles through extension types.
+needs_cpython_gc = pytest.mark.skipif(
+    sys.implementation.name == "pypy", reason="depends on CPython's garbage collection"
+)
+
 
 def format_message(msg: Message) -> str:
     """

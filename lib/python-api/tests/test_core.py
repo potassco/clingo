@@ -21,7 +21,7 @@ from clingo.core import (
 )
 from clingo.ground import GroundResult
 from clingo.symbol import Function, Number, Symbol, parse_term
-from util import needs_threads
+from util import needs_cpython_gc, needs_threads
 
 
 class TestCore:
@@ -397,6 +397,7 @@ class TestCore:
         ctl.ground()
         assert msgs == [MessageCode.AtomUndefined]
 
+    @needs_cpython_gc
     def test_logger_cycle(self):
         """
         Test that cycles through loggers are collected.
