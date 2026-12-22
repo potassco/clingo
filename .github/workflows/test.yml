@@ -15,9 +15,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # NOTE: glibc 2.34 merged the thread library into the C library; an
+          # older version detects targets that do not link the thread library
           - os: ubuntu-latest
             generator: "Ninja Multi-Config"
             environment-file: scripts/test-environment.yml
+            create-args: sysroot_linux-64<2.34
           - os: macos-latest
             generator: "Ninja Multi-Config"
             environment-file: scripts/test-environment.yml
@@ -37,6 +40,7 @@ jobs:
       - uses: mamba-org/setup-micromamba@v3
         with:
           environment-file: ${{ matrix.environment-file }}
+          create-args: ${{ matrix.create-args }}
           condarc: |
             channel_priority: strict
             channels:
@@ -72,6 +76,102 @@ jobs:
           clingo --version
           clasp --version
           lpconvert --version
+
+  web-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build re2c
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install latest
+          "$RUNNER_TEMP/emsdk/emsdk" activate latest
+
+      - name: Configure
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          emcmake cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCLINGO_BUILD_WEB=On \
+            -DCLINGO_BUILD_TESTS=On
+
+      - name: Build
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          cmake --build build
+
+      - name: Test
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          ctest --test-dir build --output-on-failure -j "$(nproc)"
+
+  # NOTE: tests Python implementations not covered by the other jobs; wheels for
+  # all platforms are built when deploying packages
+  wheel-test:
+    name: wheel-test (${{ matrix.build }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux, build: "pp312-manylinux_x86_64" }
+          - { platform: pyodide, build: "cp314-pyodide_wasm32" }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Build and test wheel
+        uses: pypa/cibuildwheel@v4.3.0
+        env:
+          CIBW_PLATFORM: ${{ matrix.platform }}
+          CIBW_BUILD: ${{ matrix.build }}
+
+  sanitizer-test:
+    runs-on: ubuntu-latest
+    env:
+      CC: clang
+      CXX: clang++
+      UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libclang-rt-dev ninja-build python3-dev python3-pytest re2c
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_FLAGS_RELWITHDEBINFO="-O1 -g" \
+            -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O1 -g -D_GLIBCXX_ASSERTIONS" \
+            -DCLINGO_SANITIZE="address;undefined" \
+            -DCLINGO_BUILD_TESTS=On \
+            -DPython_EXECUTABLE=/usr/bin/python3 \
+            -DPYTEST_EXECUTABLE="$PWD/scripts/pytest-asan.sh"
+
+      - name: Build
+        run: |
+          cmake --build build
+
+      # NOTE: the excluded tests are known failures; mp_int_to_int in imath
+      # shifts signed integers beyond their range
+      - name: Test
+        run: |
+          ctest --test-dir build --output-on-failure -j "$(nproc)" \
+            -E "^(number_random|number_bitwise)$"
 
   cygwin-test:
     runs-on: windows-latest
