@@ -45,10 +45,13 @@ target_include_directories(clingo-core
 target_link_libraries(clingo-core PUBLIC clingo-util tsl::hopscotch_map tsl::ordered_map PRIVATE imath::imath)
 
 if(CLINGO_BUILD_TESTS)
+    # NOTE: the tests start threads but do not link clasp, which provides the
+    # thread library for the other targets
+    find_package(Threads REQUIRED)
     add_executable(test_clingo-core)
     target_sources(test_clingo-core PRIVATE ${test})
     potassco_target_properties(TARGETS test_clingo-core FOLDER test SUBDIR tests)
     target_include_directories(test_clingo-core PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
-    target_link_libraries(test_clingo-core PRIVATE clingo-core Catch2::Catch2WithMain)
+    target_link_libraries(test_clingo-core PRIVATE clingo-core Catch2::Catch2WithMain Threads::Threads)
     catch_discover_tests(test_clingo-core DL_PATH "$<TARGET_FILE_DIR:clingo>")
 endif()
