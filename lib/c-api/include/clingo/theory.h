@@ -122,6 +122,10 @@ typedef struct clingo_theory {
     //! search should raise an error in its prepare callback if it is called
     //! while the search is not running.
     //!
+    //! If clingo_solve_handle_get() fails because a signal or time limit stopped
+    //! the search, the function should pass on the error unchanged;
+    //! clingo_control_main() then succeeds.
+    //!
     //! If the theory does not run a search, for example, because it has not
     //! been enabled via an option, it sets handled to false. In this case, the
     //! caller solves the program.

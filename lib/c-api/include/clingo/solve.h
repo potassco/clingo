@@ -94,7 +94,8 @@ typedef struct clingo_solve_event_handler {
     //! Callback to notify that the search has finished.
     //!
     //! This can be used for thread synchronization as the function is not
-    //! called in the main thread when solving asynchronously.
+    //! called in the main thread when solving asynchronously. If a signal or
+    //! time limit stopped the search, the result is interrupted.
     //!
     //! @param result the solve result
     //! @param data the user data
@@ -116,6 +117,9 @@ typedef struct clingo_solve_handle clingo_solve_handle_t;
 //! When yielding partial solve results can be obtained, i.e.,
 //! when a model is ready, the result will be satisfiable but neither the search exhausted nor the optimality proven.
 //! Once the search has finished, the function finalizes it.
+//!
+//! The function fails if a signal or time limit of an application stopped the
+//! search. Solving again fails, too, because further signals are ignored.
 //!
 //! @param[in] handle the target
 //! @param[out] result the solve result
@@ -222,6 +226,8 @@ CLINGO_VISIBILITY_DEFAULT void clingo_solve_handle_free(clingo_solve_handle_t *h
 //! - ::clingo_result_logic if an earlier grounding was interrupted or failed or
 //!   a search is still active, that is, it has not yet reported that it
 //!   finished
+//! - ::clingo_result_runtime if a signal or time limit of an application
+//!   stopped an earlier search
 CLINGO_VISIBILITY_DEFAULT bool clingo_control_solve(clingo_control_t *control, clingo_solve_mode_bitset_t mode,
                                                     clingo_literal_t const *assumptions, size_t assumptions_size,
                                                     clingo_solve_event_handler_t const *handler, void *data,

@@ -259,6 +259,12 @@ struct clingo_theory;
 //! function is running. Nested calls without a theory keep using the current
 //! one, and nested calls with a different theory fail.
 //!
+//! The function succeeds if a signal or time limit of an application stops the
+//! search in the default flow, the incremental mode, or the custom search of a
+//! theory. The application should then finish because solving again fails. In
+//! the main function of a script, the solve call fails instead (see
+//! clingo_solve_handle_get()).
+//!
 //! @param[in] control the target
 //! @param[in] theory the ::clingo_theory_t object to use (may be NULL)
 //! @return whether the call was successful

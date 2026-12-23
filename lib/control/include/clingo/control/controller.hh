@@ -229,6 +229,10 @@ class Controller {
     //! including the ones of nested calls without a hook. Passing a different
     //! hook in a nested call is an error.
     //!
+    //! The function returns normally if a signal or time limit stops the
+    //! search, except if this happens in the main function of a script. Solving
+    //! again fails.
+    //!
     //! @param hook optional hook to extend solve calls
     void main(SSolveHook hook = nullptr);
 

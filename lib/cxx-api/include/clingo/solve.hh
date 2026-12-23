@@ -338,7 +338,8 @@ class SolveEventHandler {
     //! Callback to handle the end of solving.
     //!
     //! The main purpose of this callback is synchronization when solving
-    //! asynchronously.
+    //! asynchronously. If a signal or time limit stopped the search, the result
+    //! is interrupted.
     //!
     //! @param result the result of the solving process
     void finish(SolveResult result) noexcept { do_finish(result); }
@@ -462,7 +463,8 @@ class SolveHandle {
     //! Get the solve result.
     //!
     //! This is a blocking operation and should always be called at the end of
-    //! a search.
+    //! a search. It throws an exception if a signal or time limit of an
+    //! application stopped the search. Solving again throws, too.
     //!
     //! @return the solve result
     [[nodiscard]] auto get() const -> SolveResult {

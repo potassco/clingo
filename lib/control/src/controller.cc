@@ -617,11 +617,6 @@ class ModelImpl : public Model, private SolveControl {
 
 //! Convert clasp's solve result into clingo's simplified version.
 auto convert(Clasp::SolveResult cres) -> SolveResult {
-    static constexpr uint8_t i1 = 9;
-    static constexpr uint8_t i2 = 65;
-    if (cres.interrupted() && cres.signal != 0 && cres.signal != i1 && cres.signal != i2) {
-        throw std::runtime_error("solving stopped by signal");
-    }
     auto res = SolveResult::empty;
     if (cres.interrupted()) {
         res |= SolveResult::interrupted;
@@ -779,6 +774,15 @@ auto convert(SolveMode mode) -> Clasp::SolveMode {
 
 constexpr int random_signal = 65;
 constexpr int kill_signal = 9;
+//! The error reported if a search was stopped by a signal or time limit.
+constexpr auto signal_error = "solving stopped by signal";
+
+//! Whether a search was stopped by a signal or time limit of an application.
+//!
+//! The other signals are used to stop searches on request.
+auto is_app_signal(int signal) -> bool {
+    return signal != 0 && signal != random_signal && signal != kill_signal;
+}
 
 //! The state of the solve, ground, or backend handle of a control.
 //!
@@ -795,6 +799,12 @@ struct HandleState {
     //! of the master solver intact after an error, and it does not report an
     //! error that coincides with an interrupt.
     bool top_level = true;
+    //! Whether a signal of the application stopped a search.
+    //!
+    //! Unlike the other members, this is never reset and applies to all
+    //! handles of a control because the application ignores further signals.
+    //! Another search could not be stopped.
+    bool signaled = false;
 };
 
 //! The solve handle implementation.
@@ -824,6 +834,8 @@ class SolveHandleImpl : public SolveHandle {
             }
         } catch (...) { // NOLINT(bugprone-empty-catch)
         }
+        // NOTE: the result might not have been requested
+        state_->signaled = state_->signaled || (!hnd_.error() && is_app_signal(hnd_.interrupted()));
         state_->open = false;
     }
 
@@ -841,8 +853,11 @@ class SolveHandleImpl : public SolveHandle {
         if (!hnd_.running()) {
             simplify_once_();
         }
-        if (res.interrupted() && res.signal != 0 && res.signal != kill_signal && res.signal != random_signal) {
-            throw std::runtime_error("solving stopped by signal");
+        if (res.interrupted() && is_app_signal(res.signal)) {
+            // NOTE: errors raised while finishing the search take precedence
+            eh_.onFinalize();
+            state_->signaled = true;
+            throw std::runtime_error(signal_error);
         }
         if (res.unsat()) {
             eh_.onCore(unsat_core());
@@ -1253,6 +1268,23 @@ struct Controller::Impl : BaseView {
     //! in which clasp only solves an empty stand-in program.
     [[nodiscard]] auto active_hook_() const -> SSolveHook {
         return opts_.mode == AppMode::solve && opts_.backend_type == BackendType::clasp ? hook_ : nullptr;
+    }
+
+    //! Whether the current exception reports that a signal stopped a search.
+    //!
+    //! The exception might have been passed through the C API, which preserves
+    //! only its message.
+    [[nodiscard]] auto stopped_by_signal_() const -> bool {
+        if (handle_.signaled) {
+            try {
+                throw;
+            } catch (std::exception const &e) {
+                return std::string_view{e.what()} == signal_error;
+            } catch (...) {
+                return false;
+            }
+        }
+        return false;
     }
 
     //! Prepare the hook for solving.
@@ -1727,16 +1759,24 @@ void Controller::main(SSolveHook hook) {
         if (impl_->opts_.mode == AppMode::solve && (inc || hook)) {
             enable_updates();
         }
-        if (inc) {
-            impl_->incmode_(*this);
-        } else {
-            auto const &parts = impl_->grd_.get_parts();
-            ground(parts ? parts->elems() : Input::ProgramParamVec{{impl_->grd_.store().string("base"), {}}}, nullptr);
-            if (impl_->opts_.mode == AppMode::solve && (!hook || !hook->solve())) {
-                auto hnd = solve(nullptr);
-                if (auto *impl = dynamic_cast<SolveHandleImpl *>(hnd.get()); impl != nullptr) {
-                    impl->check();
+        try {
+            if (inc) {
+                impl_->incmode_(*this);
+            } else {
+                auto const &parts = impl_->grd_.get_parts();
+                ground(parts ? parts->elems() : Input::ProgramParamVec{{impl_->grd_.store().string("base"), {}}},
+                       nullptr);
+                if (impl_->opts_.mode == AppMode::solve && (!hook || !hook->solve())) {
+                    auto hnd = solve(nullptr);
+                    if (auto *impl = dynamic_cast<SolveHandleImpl *>(hnd.get()); impl != nullptr) {
+                        impl->check();
+                    }
                 }
+            }
+        } catch (...) {
+            // NOTE: the application reports the signal
+            if (!impl_->stopped_by_signal_()) {
+                throw;
             }
         }
     }
@@ -1754,6 +1794,9 @@ auto Controller::solve(USolveEventHandler handler, PrgLitSpan assumptions, Solve
     impl_->check_idle_();
     if (impl_->preparing_) {
         throw std::logic_error("cannot solve while preparing to solve");
+    }
+    if (impl_->handle_.signaled) {
+        throw std::runtime_error(signal_error);
     }
     impl_->grd_.check_usable();
     if (impl_->state_ == Impl::State::initial ||
@@ -1793,12 +1836,15 @@ auto Controller::solve(USolveEventHandler handler, PrgLitSpan assumptions, Solve
             auto &mdl = static_cast<ModelImpl &>(*impl_->mdl_);
             // NOTE: the search may finish before the handle is constructed
             impl_->searching_ = true;
-            impl_->handle_ = {.open = true, .top_level = false};
+            impl_->handle_.open = true;
+            impl_->handle_.top_level = false;
             try {
                 return std::make_unique<SolveHandleImpl>(impl_->lock_, impl_->searching_, mdl, mode, std::move(handler),
                                                          impl_->active_hook_(), impl_->handle_,
                                                          [impl = impl_.get()] { impl->simplify_(); });
             } catch (...) {
+                // NOTE: an error in a synchronous search can follow a signal
+                impl_->handle_.signaled = impl_->handle_.signaled || is_app_signal(impl_->clasp_->result().signal);
                 impl_->searching_ = false;
                 impl_->handle_.open = false;
                 throw;

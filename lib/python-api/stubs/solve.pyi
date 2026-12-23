@@ -406,6 +406,9 @@ class SolveHandle:
         This is always the last function to be called on a handle to ensure that the
         search is properly terminated. It might be preceded by a call to cancel to stop
         the search.
+
+        A `RuntimeError` is raised if a signal or time limit of an application
+        stopped the search. Solving again raises the error, too.
         """
 
     def last(self) -> Model | None:

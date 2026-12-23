@@ -342,6 +342,11 @@ class Control:
         keep using the current one, and nested calls with a different theory
         fail.
 
+        The function returns normally if a signal or time limit of an application
+        stops the search, except if this happens in the `main` function of a
+        script. The application should then finish because solving again raises a
+        `RuntimeError`.
+
         Args:
             theory: The theory to use for solving.
         """
@@ -412,6 +417,9 @@ class Control:
         See `clingo.control.Control.start_solve` for a detailed description of the
         arguments.
 
+        A `RuntimeError` is raised if a signal or time limit of an application
+        stopped this or an earlier search.
+
         Args:
             assumptions: The assumptions that constrain the search.
             on_model: An optional callback to intercept models.
@@ -444,6 +452,9 @@ class Control:
         valid during the call and they must not interact with the event loop.
         See `clingo.control.Control.start_solve` for a description of the
         callbacks.
+
+        A `RuntimeError` is raised if a signal or time limit of an application
+        stopped this or an earlier search.
 
         Args:
             loop: The event loop of the awaiting task.
@@ -511,6 +522,9 @@ class Control:
         (`yield_`) is enabled, models are computed one at a time when they are
         requested via the handle. If neither is enabled, the function blocks until
         solving is complete.
+
+        A `RuntimeError` is raised if a signal or time limit of an application
+        stopped an earlier search.
 
         Args:
             assumptions: The assumptions that constrain the search. Each assumption

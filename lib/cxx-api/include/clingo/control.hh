@@ -502,6 +502,9 @@ class Control {
 
     //! Solve the grounded program with the given assumptions.
     //!
+    //! The function throws an exception if a signal or time limit of an
+    //! application stopped this or an earlier search.
+    //!
     //! @param assumptions the assumptions to use for solving
     //! @param handler the solve event handler to report events to
     //! @return the solve result
@@ -522,6 +525,9 @@ class Control {
     //! Depending on the flags, models can be yielded as they are found and
     //! search can be started in the background. By default models are yielded
     //! as they are found.
+    //!
+    //! The function throws an exception if a signal or time limit of an
+    //! application stopped an earlier search.
     //!
     //! @param assumptions the assumptions to use for solving
     //! @param flags the flags to use for solving
@@ -545,6 +551,11 @@ class Control {
     //!
     //! The flow can be configured by specifying a control mode and the parts
     //! to ground.
+    //!
+    //! The function returns normally if a signal or time limit of an
+    //! application stops the search, except if this happens in the main
+    //! function of a script. The application should then finish because solving
+    //! again throws an exception.
     void main() const { Detail::handle_error(clingo_control_main(ctl_.get(), nullptr)); }
 
     //! Run the default ground and solve flow using the given theory.
