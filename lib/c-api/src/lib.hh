@@ -256,6 +256,8 @@ struct LoggerCallbacks {
 } // namespace CppClingo::CAPI
 
 struct clingo_logger {
+    //! Create a logger without callbacks.
+    explicit clingo_logger(size_t limit) : callbacks{nullptr, nullptr}, log{nullptr, limit} {}
     //! Create a logger taking ownership of the user data of the given callbacks.
     clingo_logger(CppClingo::CAPI::CHandler<CppClingo::CAPI::LoggerCallbacks> callbacks, size_t limit)
         : callbacks{std::move(callbacks)}, log{make_output(this->callbacks), limit} {}
@@ -302,8 +304,7 @@ class LoggerRef {
 
     static auto acquire(clingo_logger_t *logger) -> clingo_logger_t * {
         if (logger == nullptr) {
-            return std::make_unique<clingo_logger>(CHandler<LoggerCallbacks>{nullptr, nullptr}, default_message_limit)
-                .release();
+            return std::make_unique<clingo_logger>(default_message_limit).release();
         }
         clingo_logger_acquire(logger);
         return logger;
