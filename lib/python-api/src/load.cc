@@ -29,6 +29,10 @@
 #else
 #include <dlfcn.h>
 #endif
+#ifdef __APPLE__
+#include <cstdint>
+#include <mach-o/dyld.h>
+#endif
 
 namespace {
 
@@ -94,8 +98,39 @@ auto find_function(Handle handle, char const *name) -> void * {
     return dlsym(handle, name);
 }
 
+#ifdef __APPLE__
+
+//! Get the path of the running application.
+auto application_path() -> fs::path {
+    auto size = uint32_t{0};
+    _NSGetExecutablePath(nullptr, &size);
+    auto name = std::string(size, 0);
+    if (_NSGetExecutablePath(name.data(), &size) != 0) {
+        return {};
+    }
+    return name.c_str();
+}
+
+#endif
+
 //! Get the directory containing the clingo library.
 auto library_dir() -> fs::path {
+#ifdef __APPLE__
+    // NOTE: The path reported for a loaded library is not reliable because
+    // macOS determines it from the opened file. If there are hard links to the
+    // file, this can be the path of another link. For example, conda links the
+    // files of a package into all environments. Hence, the library is searched
+    // relative to the application first.
+    auto ec = std::error_code{};
+    auto app = application_path();
+    for (auto const &path : {app, fs::canonical(app, ec)}) {
+        for (auto const &dir : {path.parent_path(), path.parent_path().parent_path() / "lib"}) {
+            if (!path.empty() && fs::exists(dir / CLINGO_PYTHON_PLUGIN, ec)) {
+                return dir;
+            }
+        }
+    }
+#endif
     auto info = Dl_info{};
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
     if (dladdr(reinterpret_cast<void *>(&clingo_script_register), &info) == 0 || info.dli_fname == nullptr) {

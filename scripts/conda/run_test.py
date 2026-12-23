@@ -15,8 +15,11 @@ VERSION = ".".join(map(str, sys.version_info[:2]))
 
 PROGRAM = """
 #script (python)
-import json, sys
+import os, sys
 from clingo.symbol import String
+
+# the application must not use the python of another environment
+assert os.path.samefile(sys.prefix, os.environ["CLINGO_TEST_PREFIX"])
 
 def version(lib):
     return String(lib, ".".join(map(str, sys.version_info[:2])))
@@ -30,7 +33,10 @@ def run(code: int, *args: str) -> str:
     """
     Run a command, check its exit code, and return its output.
     """
-    res = subprocess.run(args, capture_output=True, text=True, check=False, timeout=60)
+    env = {**os.environ, "CLINGO_TEST_PREFIX": sys.prefix}
+    res = subprocess.run(
+        args, capture_output=True, text=True, check=False, timeout=60, env=env
+    )
     print(res.stdout, res.stderr, sep="\n")
     # NOTE: this also detects crashes while finalizing Python
     assert res.returncode == code
