@@ -13,7 +13,12 @@ if (MSVC)
     # NOTE: command line arguments are only UTF-8 encoded with this manifest
     target_sources(clingo-app PRIVATE clingo.manifest)
 endif()
-potassco_target_properties(TARGETS clingo-app FOLDER exe TYPE default)
+potassco_target_properties(TARGETS clingo-app FOLDER exe)
+if(CLINGO_INSTALL_DEFAULT)
+    # NOTE: the application is not exported because it is not necessarily
+    # installed together with the library
+    install(TARGETS clingo-app RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+endif()
 # NOTE: we set the archive output directory to avoid conflicts with the generated implib
 set_target_properties(clingo-app PROPERTIES OUTPUT_NAME clingo ARCHIVE_OUTPUT_DIRECTORY .)
 target_include_directories(clingo-app PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
