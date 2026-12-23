@@ -3,9 +3,10 @@
 {% set build = environ.get('BUILD_NUMBER', '0') %}
 
 # NOTE: The package is split because packages for all Python versions must not
-# contain native programs. The libclingo package has the applications and the
-# library, which load Python on demand; the clingo package adds the Python
-# module, which uses the stable ABI.
+# contain native programs:
+# - libclingo has the library and its headers,
+# - python-clingo has the Python module, which uses the stable ABI, and
+# - clingo has the applications, which load Python on demand.
 
 package:
   name: {{ name }}-split
@@ -36,32 +37,44 @@ outputs:
       # to the next minor version
       run_exports:
       - {{ pin_subpackage('libclingo', max_pin='x.x') }}
+    # NOTE: on Windows, the backslashes in the variables below are escaped and
+    # have to be quoted
     files:
       include:
       - .
       exclude:
-      - {{ STDLIB_DIR }}
+      - "{{ STDLIB_DIR }}"
+      - bin/clasp                             # [unix]
+      - bin/clingo                            # [unix]
+      - bin/lpconvert                         # [unix]
+      - lib/clingo-python-plugin.so           # [unix]
+      - Library/bin/clasp.exe                 # [win]
+      - Library/bin/clingo.exe                # [win]
+      - Library/bin/lpconvert.exe             # [win]
+      - Library/bin/clingo-python-plugin.dll  # [win]
     requirements:
       build:
       - {{ compiler('c') }}
       - {{ compiler('cxx') }}
+      # NOTE: older clingo packages contain the library
       run_constrained:
-      - clingo {{ version }} abi3_*
+      - clingo {{ version }} app_*
     test:
+      requires:
+      - cmake
+      - ninja
+      files:
+      - test_libclingo/CMakeLists.txt
       commands:
-      - clingo --version
-      - clasp --version
-      - lpconvert --version
+      - cmake -G Ninja -S test_libclingo -B build
 
-  - name: clingo
+  - name: python-clingo
     build:
       python_version_independent: true
       string: abi3_h{{ PKG_HASH }}_{{ build }}
-      run_exports:
-      - {{ pin_subpackage('libclingo', max_pin='x.x') }}
     files:
       include:
-      - {{ SP_DIR }}
+      - "{{ SP_DIR }}"
     requirements:
       build:
       - {{ compiler('c') }}
@@ -71,10 +84,42 @@ outputs:
       run:
       - {{ pin_subpackage('libclingo', exact=True) }}
       - python >=3.12
-      - libpython
       - _python_abi3_support 1.*
+      run_constrained:
+      - clingo {{ version }} app_*
+    test:
+      commands:
+      - python -c "import clingo.app; clingo.app._pyclingo()" --version
+
+  - name: clingo
+    build:
+      string: app_h{{ PKG_HASH }}_{{ build }}
+      run_exports:
+      - {{ pin_subpackage('libclingo', max_pin='x.x') }}
+    files:
+      include:
+      - bin/clasp                             # [unix]
+      - bin/clingo                            # [unix]
+      - bin/lpconvert                         # [unix]
+      - lib/clingo-python-plugin.so           # [unix]
+      - Library/bin/clasp.exe                 # [win]
+      - Library/bin/clingo.exe                # [win]
+      - Library/bin/lpconvert.exe             # [win]
+      - Library/bin/clingo-python-plugin.dll  # [win]
+    requirements:
+      build:
+      - {{ compiler('c') }}
+      - {{ compiler('cxx') }}
+      run:
+      - {{ pin_subpackage('libclingo', exact=True) }}
+      - {{ pin_subpackage('python-clingo', exact=True) }}
+      - python >=3.12
+      - libpython
     test:
       script: run_test.py
+      commands:
+      - clasp --version
+      - lpconvert --version
 
 about:
   home: https://potassco.org/
