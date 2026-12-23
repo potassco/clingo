@@ -961,6 +961,7 @@ INPUT                  = mainpage.hh \
                          ../../lib/control/include/clingo/control \
                          ../../lib/c-api/include/clingo \
                          ../../lib/c-api/include \
+                         ../../lib/python-api/include/clingo \
                          ../../lib/cxx-api/include/clingo
 
 # This tag can be used to specify the character encoding of the source files

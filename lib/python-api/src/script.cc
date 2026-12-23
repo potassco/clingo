@@ -836,11 +836,6 @@ auto intern_names(ScriptModuleState *state) -> bool {
 } // namespace
 
 auto create_python(clingo_script_t *script, void **data) -> bool {
-    static auto registered = false;
-    if (std::exchange(registered, true)) {
-        fprintf(stderr, "panic: create_python must be called at most once\n");
-        std::abort();
-    }
     auto ext = std::unique_ptr<ExternalScript>{new (std::nothrow) ExternalScript{}};
     if (ext == nullptr) {
         return set_clingo_error("out of memory");

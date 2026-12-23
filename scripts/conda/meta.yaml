@@ -72,9 +72,13 @@ outputs:
     build:
       python_version_independent: true
       string: abi3_h{{ PKG_HASH }}_{{ build }}
+    # NOTE: applications executing python scripts via the plugin have to depend on
+    # libpython, which is not needed to use the module
     files:
       include:
       - "{{ SP_DIR }}"
+      - lib/clingo-python-plugin.so           # [unix]
+      - Library/bin/clingo-python-plugin.dll  # [win]
     requirements:
       build:
       - {{ compiler('c') }}
@@ -101,11 +105,9 @@ outputs:
       - bin/clasp                             # [unix]
       - bin/clingo                            # [unix]
       - bin/lpconvert                         # [unix]
-      - lib/clingo-python-plugin.so           # [unix]
       - Library/bin/clasp.exe                 # [win]
       - Library/bin/clingo.exe                # [win]
       - Library/bin/lpconvert.exe             # [win]
-      - Library/bin/clingo-python-plugin.dll  # [win]
     requirements:
       build:
       - {{ compiler('c') }}

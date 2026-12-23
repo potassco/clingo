@@ -11,7 +11,7 @@ Vcs-Git: https://github.com/potassco/clingo.git
 Package: clingo
 Architecture: any
 Section: devel
-Depends: ${shlibs:Depends}, ${misc:Depends}, ${python3:Depends}, libclingo (= ${binary:Version})
+Depends: ${shlibs:Depends}, ${misc:Depends}, ${python3:Depends}, libclingo (= ${binary:Version}), libclingo-python (= ${binary:Version})
 Description: A solver for logic programs
  Clingo is part of the Potassco project for Answer Set Programming (ASP). ASP
  offers a simple and powerful modeling language to describe combinatorial
@@ -35,9 +35,17 @@ Depends: ${shlibs:Depends}, ${misc:Depends}
 Description: A solver for logic programs
  This package contains the shared library.
 
+Package: libclingo-python
+Section: libs
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, libclingo (= ${binary:Version})
+Description: A solver for logic programs
+ This package contains the shared library to run Python scripts in applications
+ using clingo.
+
 Package: libclingo-dev
 Section: libdevel
 Architecture: any
-Depends: ${misc:Depends}, clingo, python3-clingo, libclingo (= ${binary:Version})
+Depends: ${misc:Depends}, clingo, python3-clingo, libclingo (= ${binary:Version}), libclingo-python (= ${binary:Version})
 Description: A solver for logic programs
  This package contains the development files.

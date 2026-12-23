@@ -1,3 +1,11 @@
+# [[[header: include
+set(ide_header_group "Header Files")
+set(header-group-clingo
+    "include/clingo/python.h")
+source_group("${ide_header_group}\\clingo" FILES ${header-group-clingo})
+set(header
+    ${header-group-clingo})
+# ]]]
 # [[[source: src
 set(ide_source_group "Source Files")
 set(source-group
@@ -48,9 +56,9 @@ set(source
 list(FILTER source EXCLUDE REGEX "/(embed|load|module|plugin)\\.cc$")
 
 # functionality shared between embedded library and standalone module
-add_library(clingo-python OBJECT)
-target_sources(clingo-python PRIVATE ${source})
-potassco_target_properties(TARGETS clingo-python FOLDER lib)
+add_library(clingo-python-objects OBJECT)
+target_sources(clingo-python-objects PRIVATE ${source})
+potassco_target_properties(TARGETS clingo-python-objects FOLDER lib)
 # the bindings use the limited API of Python 3.11 and the corresponding
 # stable ABI if FindPython provides it (Development.SABIModule)
 #
@@ -60,16 +68,16 @@ potassco_target_properties(TARGETS clingo-python FOLDER lib)
 if(TARGET Python::SABIModule)
     set(pyclingo_python_target Python::SABIModule)
     set(pyclingo_sabi USE_SABI 3.11)
-    target_compile_definitions(clingo-python PRIVATE Py_LIMITED_API=0x030b0000)
+    target_compile_definitions(clingo-python-objects PRIVATE Py_LIMITED_API=0x030b0000)
 else()
     set(pyclingo_python_target Python::Module)
     set(pyclingo_sabi "")
 endif()
 if(WIN32)
     # rely on CMake for linking instead of the pragma in pyconfig.h (Python 3.14+)
-    target_compile_definitions(clingo-python PUBLIC Py_NO_LINK_LIB)
+    target_compile_definitions(clingo-python-objects PUBLIC Py_NO_LINK_LIB)
 endif()
-target_link_libraries(clingo-python PRIVATE clingo ${pyclingo_python_target})
+target_link_libraries(clingo-python-objects PRIVATE clingo ${pyclingo_python_target})
 
 # the standalone module
 Python_add_library(pyclingo MODULE WITH_SOABI ${pyclingo_sabi} "src/module.cc")
@@ -86,7 +94,7 @@ set_target_properties(pyclingo PROPERTIES
     VISIBILITY_INLINES_HIDDEN ON)
 potassco_target_properties(TARGETS pyclingo FOLDER lib SUBDIR python)
 set_target_properties(pyclingo PROPERTIES OUTPUT_NAME "clingo")
-target_link_libraries(pyclingo PRIVATE clingo clingo-python)
+target_link_libraries(pyclingo PRIVATE clingo clingo-python-objects)
 if(CLINGO_USE_VERSION_SCRIPT AND UNIX AND NOT APPLE)
     set_target_properties(pyclingo PROPERTIES LINK_FLAGS "-Wl,--version-script='${CMAKE_SOURCE_DIR}/cmake/pyclingo.map'")
 endif()
@@ -146,17 +154,49 @@ elseif(CLINGO_INSTALL_DEFAULT)
 endif()
 
 if(CLINGO_BUILD_APP)
-    # the embedded library
-    add_library(clingo-python-embed STATIC)
-    target_sources(clingo-python-embed PRIVATE "include/embed.h")
-    potassco_target_properties(TARGETS clingo-python-embed FOLDER lib)
-    target_include_directories(clingo-python-embed PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
-    target_compile_definitions(clingo-python-embed PUBLIC CLINGO_PYTHON_ENABLED)
+    # the library to add support for Python scripts to applications
+    #
+    # NOTE: there is no version for other applications if clingo is a static
+    # library because the plugin or the bindings would add a second copy of it.
+    # A static python library cannot be used either because it is typically not
+    # built for shared libraries and extension modules need its symbols.
+    set(libtype STATIC)
+    if(CLINGO_BUILD_SHARED)
+        if(NOT CLINGO_LOAD_PYTHON AND Python_LIBRARIES MATCHES "\\.a$" AND NOT Python_LIBRARIES MATCHES "\\.dll\\.a$")
+            message(STATUS "Python scripts are only available in clingo because python is a static library")
+        else()
+            set(libtype SHARED)
+        endif()
+    endif()
+    add_library(clingo-python ${libtype})
+    target_sources(clingo-python PRIVATE ${header})
+    if(libtype STREQUAL "SHARED")
+        potassco_target_properties(TARGETS clingo-python FOLDER lib TYPE default)
+        if(CLINGO_USE_VISIBILITY)
+            set_target_properties(clingo-python PROPERTIES
+                CXX_VISIBILITY_PRESET hidden
+                VISIBILITY_INLINES_HIDDEN ON)
+            target_compile_definitions(clingo-python PRIVATE CLINGO_BUILD_PYTHON_LIBRARY)
+        endif()
+        if(CLINGO_USE_VERSION_SCRIPT AND UNIX AND NOT APPLE)
+            set_target_properties(clingo-python PROPERTIES LINK_FLAGS "-Wl,--version-script='${CMAKE_SOURCE_DIR}/cmake/pyclingo.map'")
+        endif()
+        if(CLINGO_INSTALL_DEFAULT)
+            install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} FILES_MATCHING PATTERN "*.h")
+        endif()
+    else()
+        potassco_target_properties(TARGETS clingo-python FOLDER lib)
+    endif()
+    target_include_directories(clingo-python PUBLIC
+        "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+        "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+    target_link_libraries(clingo-python PUBLIC clingo)
+    potassco_check_headers(TARGET clingo-python HEADERS ${header})
     if(CLINGO_LOAD_PYTHON)
         if(NOT pyclingo_sabi OR Python_FREE_THREADED)
             message(FATAL_ERROR "CLINGO_LOAD_PYTHON requires the stable ABI of a GIL-enabled Python")
         endif()
-        # the bindings are in a plugin next to the clingo library, which is
+        # the bindings are in a plugin next to this library, which is
         # loaded together with Python when the first script is executed
         Python_add_library(clingo-python-plugin MODULE ${pyclingo_sabi} "src/plugin.cc" "src/plugin.hh")
         potassco_target_properties(TARGETS clingo-python-plugin FOLDER lib)
@@ -165,7 +205,7 @@ if(CLINGO_BUILD_APP)
             SUFFIX "${CMAKE_SHARED_MODULE_SUFFIX}"
             CXX_VISIBILITY_PRESET hidden
             VISIBILITY_INLINES_HIDDEN ON)
-        target_link_libraries(clingo-python-plugin PRIVATE clingo clingo-python)
+        target_link_libraries(clingo-python-plugin PRIVATE clingo clingo-python-objects)
         if(CLINGO_USE_VERSION_SCRIPT AND UNIX AND NOT APPLE)
             set_target_properties(clingo-python-plugin PROPERTIES LINK_FLAGS "-Wl,--version-script='${CMAKE_SOURCE_DIR}/cmake/pyclingo.map'")
         endif()
@@ -177,7 +217,7 @@ if(CLINGO_BUILD_APP)
             endif()
         endif()
 
-        # the library is searched by name if it is not next to clingo
+        # Python is searched by name if it is not next to this library
         if(WIN32)
             set(python_library "python${Python_VERSION_MAJOR}${Python_VERSION_MINOR}.dll")
         elseif(APPLE)
@@ -185,18 +225,16 @@ if(CLINGO_BUILD_APP)
         else()
             set(python_library "libpython${Python_VERSION_MAJOR}.${Python_VERSION_MINOR}.so.1.0")
         endif()
-        target_sources(clingo-python-embed PRIVATE "src/load.cc" "src/plugin.hh")
-        target_compile_definitions(clingo-python-embed PRIVATE
+        target_sources(clingo-python PRIVATE "src/load.cc" "src/plugin.hh")
+        target_compile_definitions(clingo-python PRIVATE
             CLINGO_PYTHON_LIBRARY="${python_library}"
             CLINGO_PYTHON_PLUGIN="$<TARGET_FILE_NAME:clingo-python-plugin>")
-        target_link_libraries(clingo-python-embed PRIVATE clingo ${CMAKE_DL_LIBS})
-        add_dependencies(clingo-python-embed clingo-python-plugin)
+        target_link_libraries(clingo-python PRIVATE ${CMAKE_DL_LIBS})
+        add_dependencies(clingo-python clingo-python-plugin)
     else()
-        target_sources(clingo-python-embed PRIVATE "src/embed.cc" "src/plugin.cc" "src/plugin.hh")
-        target_link_libraries(clingo-python-embed PRIVATE clingo clingo-python Python::Python)
+        target_sources(clingo-python PRIVATE "src/embed.cc" "src/plugin.cc" "src/plugin.hh")
+        target_link_libraries(clingo-python PRIVATE clingo-python-objects $<BUILD_INTERFACE:Python::Python>)
     endif()
-
-    target_compile_definitions(clingo-python PUBLIC CLINGO_PYTHON_EMBED)
 endif()
 
 if(CLINGO_BUILD_TESTS)

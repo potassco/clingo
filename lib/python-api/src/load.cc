@@ -1,14 +1,13 @@
 //! Python scripting support that loads Python on demand.
 //!
-//! The application does not link against Python when this file is used.
+//! Applications do not depend on Python when this file is used.
 //! Instead, the Python library and a plugin with the bindings are loaded when
 //! the first script is executed. The bindings use the stable ABI of Python,
 //! so the same application works with different Python versions.
 
 #include "plugin.hh"
 
-#include <embed.h>
-
+#include <clingo/python.h>
 #include <clingo/script.h>
 
 #include <algorithm>
@@ -41,6 +40,9 @@ namespace fs = std::filesystem;
 //! The oldest minor version of Python 3 supporting the used stable ABI.
 constexpr auto min_minor = 11;
 
+//! An object to determine the library containing this code.
+constexpr auto anchor = char{0};
+
 // platform specific functions
 
 #ifdef _WIN32
@@ -60,11 +62,11 @@ auto find_function(Handle handle, char const *name) -> void * {
     return reinterpret_cast<void *>(GetProcAddress(handle, name));
 }
 
-//! Get the directory containing the clingo library.
+//! Get the directory containing this library.
 auto library_dir() -> fs::path {
     HMODULE module = nullptr;
     if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                           reinterpret_cast<LPCWSTR>(&clingo_script_register), &module) == 0) {
+                           reinterpret_cast<LPCWSTR>(&anchor), &module) == 0) {
         return {};
     }
     auto name = std::wstring(MAX_PATH, L'\0');
@@ -113,14 +115,15 @@ auto application_path() -> fs::path {
 
 #endif
 
-//! Get the directory containing the clingo library.
+//! Get the directory containing this library.
 auto library_dir() -> fs::path {
 #ifdef __APPLE__
     // NOTE: The path reported for a loaded library is not reliable because
     // macOS determines it from the opened file. If there are hard links to the
     // file, this can be the path of another link. For example, conda links the
     // files of a package into all environments. Hence, the library is searched
-    // relative to the application first.
+    // relative to the application first. Applications that are not installed
+    // next to the library have to rely on the reported path.
     auto ec = std::error_code{};
     auto app = application_path();
     for (auto const &path : {app, fs::canonical(app, ec)}) {
@@ -132,11 +135,19 @@ auto library_dir() -> fs::path {
     }
 #endif
     auto info = Dl_info{};
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-    if (dladdr(reinterpret_cast<void *>(&clingo_script_register), &info) == 0 || info.dli_fname == nullptr) {
+    if (dladdr(&anchor, &info) == 0 || info.dli_fname == nullptr) {
         return {};
     }
-    return fs::path{info.dli_fname}.parent_path();
+    auto path = fs::path{info.dli_fname};
+    auto dir = path.parent_path();
+    // NOTE: the plugin is not necessarily linked together with the library
+    auto err = std::error_code{};
+    if (!fs::exists(dir / CLINGO_PYTHON_PLUGIN, err)) {
+        if (auto real = fs::canonical(path, err).parent_path(); fs::exists(real / CLINGO_PYTHON_PLUGIN, err)) {
+            return real;
+        }
+    }
+    return dir;
 }
 
 #endif
@@ -249,6 +260,11 @@ void load_plugin(Loader &loader) {
         return;
     }
     loader.error.clear();
+    auto path = dir / CLINGO_PYTHON_PLUGIN;
+    if (auto ec = std::error_code{}; !fs::exists(path, ec)) {
+        loader.error = "the python plugin of clingo is not installed: " + path.string();
+        return;
+    }
 #ifdef _WIN32
     // NOTE: the plugin depends on the library with the stable ABI, which is not
     // necessarily in the search path
@@ -256,7 +272,6 @@ void load_plugin(Loader &loader) {
         open_library(python.parent_path() / "python3.dll", true);
     }
 #endif
-    auto path = dir / CLINGO_PYTHON_PLUGIN;
     auto *plugin = open_library(path, false);
     if (plugin == nullptr) {
         loader.error = "loading the python plugin failed: " + path.string() + ": " + last_error();
@@ -358,11 +373,13 @@ constexpr auto load_script = clingo_script_t{
 } // namespace
 
 extern "C" auto clingo_register_python(clingo_lib_t *lib) -> bool {
-    auto *loader = new (std::nothrow) Loader{}; // NOLINT(cppcoreguidelines-owning-memory)
-    if (loader == nullptr) {
-        constexpr auto msg = std::string_view{"out of memory"};
-        clingo_set_error(clingo_result_bad_alloc, msg.data(), msg.size());
-        return false;
-    }
-    return clingo_script_register(lib, &load_script, loader);
+    return register_once([lib] {
+        auto *loader = new (std::nothrow) Loader{}; // NOLINT(cppcoreguidelines-owning-memory)
+        if (loader == nullptr) {
+            constexpr auto msg = std::string_view{"out of memory"};
+            clingo_set_error(clingo_result_bad_alloc, msg.data(), msg.size());
+            return false;
+        }
+        return clingo_script_register(lib, &load_script, loader);
+    });
 }

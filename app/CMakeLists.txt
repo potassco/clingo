@@ -22,7 +22,10 @@ endif()
 # NOTE: we set the archive output directory to avoid conflicts with the generated implib
 set_target_properties(clingo-app PROPERTIES OUTPUT_NAME clingo ARCHIVE_OUTPUT_DIRECTORY .)
 target_include_directories(clingo-app PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
-target_link_libraries(clingo-app PRIVATE clingo clingo-python-embed)
+target_link_libraries(clingo-app PRIVATE clingo clingo-python)
+if(CLINGO_BUILD_PYTHON)
+    target_compile_definitions(clingo-app PRIVATE CLINGO_PYTHON_ENABLED)
+endif()
 set_target_properties(clingo-app PROPERTIES IMPORTED_IMPLIB clingo-app.lib)
 
 if(CLINGO_BUILD_TESTS AND TARGET Python::Python)
@@ -31,11 +34,17 @@ if(CLINGO_BUILD_TESTS AND TARGET Python::Python)
         set(python_library "$<TARGET_FILE:Python::Python>")
     endif()
     if(NOT CLINGO_LOAD_PYTHON OR NOT Python_LIBRARIES MATCHES "\\.a$")
-        add_test(NAME test_clingo-app-python COMMAND "${CMAKE_COMMAND}"
-            "-DCLINGO=$<TARGET_FILE:clingo-app>"
-            "-DPROGRAM=${CMAKE_CURRENT_SOURCE_DIR}/tests/python.lp"
-            "-DPYTHON_LIBRARY=${python_library}"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/python.cmake")
-        set_tests_properties(test_clingo-app-python PROPERTIES TIMEOUT 60)
+        # an application other than clingo using the library
+        add_executable(test_clingo-python-app "tests/register.c")
+        potassco_target_properties(TARGETS test_clingo-python-app FOLDER test)
+        target_link_libraries(test_clingo-python-app PRIVATE clingo-python)
+        foreach(target clingo-app test_clingo-python-app)
+            add_test(NAME "test_python-script-${target}" COMMAND "${CMAKE_COMMAND}"
+                "-DCLINGO=$<TARGET_FILE:${target}>"
+                "-DPROGRAM=${CMAKE_CURRENT_SOURCE_DIR}/tests/python.lp"
+                "-DPYTHON_LIBRARY=${python_library}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/python.cmake")
+            set_tests_properties("test_python-script-${target}" PROPERTIES TIMEOUT 60)
+        endforeach()
     endif()
 endif()

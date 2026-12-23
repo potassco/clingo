@@ -13,7 +13,7 @@
 #endif
 
 #if CLINGO_PYTHON_ENABLED
-#include <embed.h>
+#include <clingo/python.h>
 #endif
 
 #ifdef __EMSCRIPTEN__
