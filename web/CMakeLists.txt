@@ -7,8 +7,6 @@ set(source
     ${source-group})
 # ]]]
 
-set(CMAKE_EXE_LINKER_FLAGS "-s ENVIRONMENT=worker -s ALLOW_MEMORY_GROWTH=1 -s MODULARIZE=1 -s FORCE_FILESYSTEM=1 -s EXPORTED_RUNTIME_METHODS=ccall,cwrap,FS")
-
 add_executable(clingo-web)
 target_sources(clingo-web PRIVATE ${source})
 potassco_target_properties(TARGETS clingo-web FOLDER exe SUBDIR web)
@@ -17,4 +15,9 @@ set_target_properties(clingo-web PROPERTIES
 )
 target_compile_definitions(clingo-web PRIVATE CLINGO_BUILD_WEB)
 target_link_libraries(clingo-web PRIVATE clingo embind)
-target_include_directories(clingo-web PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
+target_link_options(clingo-web PRIVATE
+    -sENVIRONMENT=worker
+    -sMODULARIZE=1
+    -sFORCE_FILESYSTEM=1
+    -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,FS)
+target_include_directories(clingo-web PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

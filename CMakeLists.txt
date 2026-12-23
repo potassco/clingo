@@ -24,8 +24,10 @@ cmake_dependent_option(CLINGO_BUILD_WEB "compile to javascript with emscripten" 
 cmake_dependent_option(CLINGO_MANAGE_RPATH "manage rpath when installing" ON "NOT DEFINED SKBUILD" OFF)
 cmake_dependent_option(CLINGO_PROFILE "configure profiling" OFF "NOT DEFINED SKBUILD" OFF)
 cmake_dependent_option(CLINGO_BUILD_TESTS "enable tests" OFF "NOT DEFINED SKBUILD" OFF)
-cmake_dependent_option(CLINGO_BUILD_APP "build application" ON "NOT DEFINED SKBUILD" OFF)
-cmake_dependent_option(CLINGO_BUILD_EXAMPLES "build examples" ON "NOT DEFINED SKBUILD" OFF)
+cmake_dependent_option(CLINGO_BUILD_APP "build application" ${PROJECT_IS_TOP_LEVEL} "NOT DEFINED SKBUILD" OFF)
+cmake_dependent_option(CLINGO_BUILD_EXAMPLES "build examples" ${PROJECT_IS_TOP_LEVEL} "NOT DEFINED SKBUILD" OFF)
+cmake_dependent_option(CLINGO_INSTALL "install clingo" ${PROJECT_IS_TOP_LEVEL} "NOT DEFINED SKBUILD" OFF)
+cmake_dependent_option(CLASP_BUILD_APP "build clasp application" ${PROJECT_IS_TOP_LEVEL} "NOT DEFINED SKBUILD" OFF)
 
 cmake_dependent_option(CLINGO_BUILD_PYTHON "build python module" ON "NOT CLINGO_BUILD_WEB" OFF)
 cmake_dependent_option(CLINGO_BUILD_SHARED "build clingo as shared library" ON "NOT EMSCRIPTEN" OFF)
@@ -34,13 +36,15 @@ cmake_dependent_option(CLINGO_USE_VERSION_SCRIPT "use a version script to hide C
 cmake_dependent_option(CLINGO_USE_VISIBILITY "enable visibility attributes" ON "CLINGO_BUILD_SHARED" OFF)
 
 set(PYCLINGO_INSTALL "prefix" CACHE STRING "where to install python module: user, system, prefix")
+set_property(CACHE PYCLINGO_INSTALL PROPERTY STRINGS user system prefix)
+if(NOT PYCLINGO_INSTALL MATCHES "^(user|system|prefix)$")
+    message(FATAL_ERROR "PYCLINGO_INSTALL must be user, system, or prefix")
+endif()
 set(PYCLINGO_INSTALL_DIR "" CACHE STRING "configure where to install the python module.")
 set(CLINGO_PYTHON_TEST_TIMEOUT 60 CACHE STRING "timeout in seconds of each python test")
 set(CLINGO_SANITIZE "" CACHE STRING "list of sanitizers to instrument the build with, e.g., address;undefined")
 
-if(${CMAKE_VERSION} VERSION_LESS "3.26")
-    set_property(GLOBAL PROPERTY USE_FOLDERS ON)
-endif()
+set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
 if(CLINGO_USE_VISIBILITY)
     set(CMAKE_C_VISIBILITY_PRESET hidden)
@@ -50,10 +54,12 @@ endif()
 
 if(CLINGO_BUILD_WEB)
     message(STATUS "Configuring for web")
+    if(NOT EMSCRIPTEN)
+        message(FATAL_ERROR "CLINGO_BUILD_WEB requires the emscripten toolchain (use emcmake)")
+    endif()
     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -sENVIRONMENT=worker,node -sALLOW_MEMORY_GROWTH=1 -sINVOKE_RUN=1")
     set(CMAKE_C_FLAGS_RELEASE "-Os -DNDEBUG")
     set(CMAKE_CXX_FLAGS_RELEASE "-Os -DNDEBUG")
-    set(DCMAKE_EXE_LINKER_FLAGS_RELEASE "")
 endif()
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -63,27 +69,17 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     endif()
 endif()
 
-set(CLINGO_INSTALL_DEFAULT OFF)
-set(CLINGO_INSTALL_EXTRA OFF)
-set(CLINGO_INSTALL_WHEEL OFF)
-
-if(DEFINED SKBUILD)
-    message(STATUS "Configuring for skbuild")
-    set(CLASP_BUILD_APP OFF)
-    set(CLINGO_INSTALL_WHEEL ON)
-    if(EMSCRIPTEN)
-        set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -sSIDE_MODULE=1")
-    endif()
-else()
-    if(CLINGO_MANAGE_RPATH)
-        list(FIND CMAKE_PLATFORM_IMPLICIT_LINK_DIRECTORIES "${CMAKE_INSTALL_FULL_LIBDIR}" isSystemDir)
-        if(isSystemDir EQUAL -1)
-            set(CMAKE_INSTALL_RPATH "${CMAKE_INSTALL_FULL_LIBDIR}")
+if(CLINGO_MANAGE_RPATH)
+    list(FIND CMAKE_PLATFORM_IMPLICIT_LINK_DIRECTORIES "${CMAKE_INSTALL_FULL_LIBDIR}" isSystemDir)
+    if(isSystemDir EQUAL -1)
+        # NOTE: relative paths keep the installation relocatable; the first
+        # one is for libraries and the second one for applications
+        set(rpath_origin "$ORIGIN")
+        if(APPLE)
+            set(rpath_origin "@loader_path")
         endif()
-    endif()
-    set(CLINGO_INSTALL_DEFAULT ON)
-    if(NOT CLINGO_BUILD_SHARED)
-        set(CLINGO_INSTALL_EXTRA ON)
+        file(RELATIVE_PATH rpath_libdir "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBDIR}")
+        set(CMAKE_INSTALL_RPATH "${rpath_origin}" "${rpath_origin}/${rpath_libdir}")
     endif()
 endif()
 
@@ -106,7 +102,7 @@ if(CLINGO_BUILD_PYTHON)
 endif()
 
 if(EMSCRIPTEN)
-    message(STATUS "Configuring for esmcripten")
+    message(STATUS "Configuring for emscripten")
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fwasm-exceptions")
 endif()
 
@@ -163,7 +159,7 @@ if(CLINGO_BUILD_WEB)
     add_subdirectory(web)
 endif()
 
-if(CLINGO_INSTALL_DEFAULT)
+if(CLINGO_INSTALL)
     configure_package_config_file(
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/clingo-config.cmake.in"
         "${CMAKE_CURRENT_BINARY_DIR}/clingo-config.cmake"
@@ -172,7 +168,7 @@ if(CLINGO_INSTALL_DEFAULT)
     write_basic_package_version_file(
         "${CMAKE_CURRENT_BINARY_DIR}/clingo-config-version.cmake"
         VERSION ${PROJECT_VERSION}
-        COMPATIBILITY AnyNewerVersion
+        COMPATIBILITY SameMajorVersion
     )
     install(
         FILES

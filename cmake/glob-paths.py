@@ -39,14 +39,6 @@ def find(path, target):
             if re.match(r"^.*\.(h|hh|hpp|c|cc|cpp)$", filename):
                 header.setdefault(root, "")
                 header[root] += f'    "{"/".join(components)}"\n'
-            elif re.match(r"^.*\.(yy)$", filename):
-                name, ext = os.path.splitext(filename)
-                path = "".join([d + "/" for d in components[:-1]])
-                header[os.path.join(root, name)] = dedent(f"""\
-                    "{path}{name}{ext}"
-                    ${{BISON_{name}_OUTPUTS}}
-                """)
-                output += f'bison_target_or_gen("{path}{name}{ext}")\n'
             elif re.match(r"^.*\.(xh|xch)$", filename):
                 header.setdefault(root, "")
                 name, ext = os.path.splitext(filename)
@@ -55,7 +47,7 @@ def find(path, target):
                     "{path}/{name}{ext}"
                     ${{RE2C_{name}_OUTPUT}}
                 """)
-                output += f're2c_target_or_gen("{path}/{name}{ext}")\n'
+                output += f'potassco_re2c_lexer("{path}/{name}{ext}")\n'
 
     output += f'set(ide_{target}_group "{target.title()} Files")\n'
 

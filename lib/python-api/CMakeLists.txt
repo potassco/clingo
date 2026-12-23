@@ -89,16 +89,13 @@ if(pyclingo_sabi AND pyclingo_suffix AND NOT Python_FREE_THREADED)
     set_target_properties(pyclingo PROPERTIES SUFFIX "${pyclingo_suffix}")
 endif()
 set_target_properties(pyclingo PROPERTIES
-    IMPORT_LIBRARY "pyclingo.lib"
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON)
 potassco_target_properties(TARGETS pyclingo FOLDER lib SUBDIR python)
 set_target_properties(pyclingo PROPERTIES OUTPUT_NAME "clingo")
 target_link_libraries(pyclingo PRIVATE clingo clingo-python-objects)
-if(CLINGO_USE_VERSION_SCRIPT AND UNIX AND NOT APPLE)
-    set_target_properties(pyclingo PROPERTIES LINK_FLAGS "-Wl,--version-script='${CMAKE_SOURCE_DIR}/cmake/pyclingo.map'")
-endif()
-if(CLINGO_INSTALL_WHEEL OR CLINGO_INSTALL_DEFAULT)
+potassco_version_script(pyclingo "${CLINGO_SOURCE_DIR}/cmake/pyclingo.map")
+if(DEFINED SKBUILD OR CLINGO_INSTALL)
     file(GLOB_RECURSE stub_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/stubs/*.pyi")
     set(stubs_dir "${CMAKE_CURRENT_BINARY_DIR}/clingo-stubs")
     add_custom_command(
@@ -111,46 +108,51 @@ if(CLINGO_INSTALL_WHEEL OR CLINGO_INSTALL_DEFAULT)
         VERBATIM)
     add_custom_target(pyclingo-stubs ALL DEPENDS "${stubs_dir}.stamp")
 endif()
-if(CLINGO_INSTALL_WHEEL)
+if(DEFINED SKBUILD)
     install(DIRECTORY "${stubs_dir}/" DESTINATION clingo-stubs)
-    install(TARGETS pyclingo
-        RUNTIME DESTINATION "."
-        LIBRARY DESTINATION ".")
+    install(TARGETS pyclingo LIBRARY DESTINATION ".")
     if(CLINGO_BUILD_SHARED AND UNIX AND NOT APPLE)
         set_target_properties(pyclingo
             PROPERTIES INSTALL_RPATH "$ORIGIN"
             BUILD_WITH_INSTALL_RPATH TRUE)
     endif()
-elseif(CLINGO_INSTALL_DEFAULT)
-    if(PYCLINGO_INSTALL_DIR STREQUAL "")
+elseif(CLINGO_INSTALL)
+    set(python_install_dir "${PYCLINGO_INSTALL_DIR}")
+    if(python_install_dir STREQUAL "")
+        set(site_args)
         if(PYCLINGO_INSTALL STREQUAL "user")
-            execute_process(
-                COMMAND "${Python_EXECUTABLE}" "${CLINGO_SOURCE_DIR}/cmake/python-site.py" target --user
-                OUTPUT_VARIABLE _python_install_dir OUTPUT_STRIP_TRAILING_WHITESPACE)
+            set(site_args --user)
         elseif(PYCLINGO_INSTALL STREQUAL "prefix")
-            execute_process(
-                COMMAND "${Python_EXECUTABLE}" "${CLINGO_SOURCE_DIR}/cmake/python-site.py" target --prefix "${CMAKE_INSTALL_PREFIX}"
-                OUTPUT_VARIABLE _python_install_dir OUTPUT_STRIP_TRAILING_WHITESPACE)
-        else()
-            execute_process(
-                COMMAND "${Python_EXECUTABLE}" "${CLINGO_SOURCE_DIR}/cmake/python-site.py" target
-                OUTPUT_VARIABLE _python_install_dir OUTPUT_STRIP_TRAILING_WHITESPACE)
+            set(site_args --prefix "${CMAKE_INSTALL_PREFIX}")
         endif()
-        file(TO_CMAKE_PATH "${_python_install_dir}" python_install_dir)
-    else()
-        file(TO_CMAKE_PATH "${PYCLINGO_INSTALL_DIR}" python_install_dir)
+        execute_process(
+            COMMAND "${Python_EXECUTABLE}" "${CLINGO_SOURCE_DIR}/cmake/python-site.py" ${site_args}
+            OUTPUT_VARIABLE python_install_dir
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            COMMAND_ERROR_IS_FATAL ANY)
     endif()
+    file(TO_CMAKE_PATH "${python_install_dir}" python_install_dir)
+    cmake_path(ABSOLUTE_PATH python_install_dir BASE_DIRECTORY "${CMAKE_INSTALL_PREFIX}" NORMALIZE)
     message(STATUS "Python module path: ${python_install_dir}")
+    # NOTE: relative paths keep the installation relocatable; they can only be
+    # used if the module is installed below the prefix
+    cmake_path(IS_PREFIX CMAKE_INSTALL_PREFIX "${python_install_dir}" NORMALIZE is_below_prefix)
+    set(pyclingo_rpath "${CMAKE_INSTALL_FULL_LIBDIR}")
+    if(is_below_prefix)
+        file(RELATIVE_PATH pyclingo_rpath "${python_install_dir}" "${CMAKE_INSTALL_FULL_LIBDIR}")
+        string(PREPEND pyclingo_rpath "${rpath_origin}/")
+        cmake_path(RELATIVE_PATH python_install_dir BASE_DIRECTORY "${CMAKE_INSTALL_PREFIX}")
+    endif()
+    if(CMAKE_INSTALL_RPATH)
+        set_target_properties(pyclingo PROPERTIES INSTALL_RPATH "${pyclingo_rpath}")
+    endif()
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/INSTALLER" "pip\n")
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/METADATA" "Metadata-Version: 1.1\nName: clingo\nVersion: ${CLINGO_VERSION}\n")
     install(
         FILES "${CMAKE_CURRENT_BINARY_DIR}/INSTALLER" "${CMAKE_CURRENT_BINARY_DIR}/METADATA"
         DESTINATION "${python_install_dir}/clingo-${CLINGO_VERSION}.dist-info")
     install(DIRECTORY "${stubs_dir}/" DESTINATION "${python_install_dir}/clingo-stubs")
-    install(
-        TARGETS pyclingo
-        RUNTIME DESTINATION "${python_install_dir}"
-        LIBRARY DESTINATION "${python_install_dir}")
+    install(TARGETS pyclingo LIBRARY DESTINATION "${python_install_dir}")
 endif()
 
 if(CLINGO_BUILD_APP)
@@ -171,6 +173,7 @@ if(CLINGO_BUILD_APP)
     add_library(clingo-python ${libtype})
     target_sources(clingo-python PRIVATE ${header})
     if(libtype STREQUAL "SHARED")
+        add_library(clingo::clingo-python ALIAS clingo-python)
         potassco_target_properties(TARGETS clingo-python FOLDER lib TYPE default)
         if(CLINGO_USE_VISIBILITY)
             set_target_properties(clingo-python PROPERTIES
@@ -178,10 +181,8 @@ if(CLINGO_BUILD_APP)
                 VISIBILITY_INLINES_HIDDEN ON)
             target_compile_definitions(clingo-python PRIVATE CLINGO_BUILD_PYTHON_LIBRARY)
         endif()
-        if(CLINGO_USE_VERSION_SCRIPT AND UNIX AND NOT APPLE)
-            set_target_properties(clingo-python PROPERTIES LINK_FLAGS "-Wl,--version-script='${CMAKE_SOURCE_DIR}/cmake/pyclingo.map'")
-        endif()
-        if(CLINGO_INSTALL_DEFAULT)
+        potassco_version_script(clingo-python "${CLINGO_SOURCE_DIR}/cmake/pyclingo.map")
+        if(CLINGO_INSTALL)
             install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} FILES_MATCHING PATTERN "*.h")
         endif()
     else()
@@ -206,10 +207,8 @@ if(CLINGO_BUILD_APP)
             CXX_VISIBILITY_PRESET hidden
             VISIBILITY_INLINES_HIDDEN ON)
         target_link_libraries(clingo-python-plugin PRIVATE clingo clingo-python-objects)
-        if(CLINGO_USE_VERSION_SCRIPT AND UNIX AND NOT APPLE)
-            set_target_properties(clingo-python-plugin PROPERTIES LINK_FLAGS "-Wl,--version-script='${CMAKE_SOURCE_DIR}/cmake/pyclingo.map'")
-        endif()
-        if(CLINGO_INSTALL_DEFAULT)
+        potassco_version_script(clingo-python-plugin "${CLINGO_SOURCE_DIR}/cmake/pyclingo.map")
+        if(CLINGO_INSTALL)
             if(WIN32)
                 install(TARGETS clingo-python-plugin LIBRARY DESTINATION "${CMAKE_INSTALL_BINDIR}")
             else()

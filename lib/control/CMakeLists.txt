@@ -60,7 +60,7 @@ if(CLINGO_BUILD_TESTS)
     add_executable(test_clingo-control)
     target_sources(test_clingo-control PRIVATE ${test})
     potassco_target_properties(TARGETS test_clingo-control FOLDER test SUBDIR tests)
-    target_include_directories(test_clingo-control PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
+    target_include_directories(test_clingo-control PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(test_clingo-control PRIVATE
         clingo-control clingo-input clingo-ground clingo-output clingo-core Catch2::Catch2WithMain)
     catch_discover_tests(test_clingo-control DL_PATH "$<TARGET_FILE_DIR:clingo>")

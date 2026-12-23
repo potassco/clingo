@@ -20,12 +20,18 @@ if(CLINGO_BUILD_PYTHON AND CLINGO_BUILD_TESTS)
     find_package(Pytest 8.0.0 REQUIRED)
 endif()
 
-# NOTE: We force disable library installation here because the clingo library
+# NOTE: We disable library installation here because the clingo library
 # itself does not require any of the clasp headers to be installed. When the
 # shared clingo library is disabled the required clasp libraries are added to
 # the clingo targets.
-set(CLASP_INSTALL_LIB OFF CACHE BOOL "forced to off by clingo" FORCE)
-set(LIB_POTASSCO_INSTALL_LIB OFF CACHE BOOL "forced to off by clingo" FORCE)
+set(CLASP_INSTALL_LIB OFF)
+set(LIB_POTASSCO_INSTALL_LIB OFF)
+# NOTE: clasp and libpotassco select the release mode if there is no build type,
+# also if they are part of another project. The name None has no flags associated
+# with it and is only visible in this directory.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE None)
+endif()
 add_subdirectory(clasp)
 set_property(TARGET libclasp PROPERTY POSITION_INDEPENDENT_CODE ON)
 set_property(TARGET libpotassco PROPERTY POSITION_INDEPENDENT_CODE ON)

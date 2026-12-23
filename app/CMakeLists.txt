@@ -14,19 +14,18 @@ if (MSVC)
     target_sources(clingo-app PRIVATE clingo.manifest)
 endif()
 potassco_target_properties(TARGETS clingo-app FOLDER exe)
-if(CLINGO_INSTALL_DEFAULT)
+if(CLINGO_INSTALL)
     # NOTE: the application is not exported because it is not necessarily
     # installed together with the library
     install(TARGETS clingo-app RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 endif()
 # NOTE: we set the archive output directory to avoid conflicts with the generated implib
 set_target_properties(clingo-app PROPERTIES OUTPUT_NAME clingo ARCHIVE_OUTPUT_DIRECTORY .)
-target_include_directories(clingo-app PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
+target_include_directories(clingo-app PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(clingo-app PRIVATE clingo clingo-python)
 if(CLINGO_BUILD_PYTHON)
     target_compile_definitions(clingo-app PRIVATE CLINGO_PYTHON_ENABLED)
 endif()
-set_target_properties(clingo-app PROPERTIES IMPORTED_IMPLIB clingo-app.lib)
 
 if(CLINGO_BUILD_TESTS AND TARGET Python::Python)
     if(CLINGO_LOAD_PYTHON)

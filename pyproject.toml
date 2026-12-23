@@ -47,7 +47,6 @@ include = [".git_hash"]
 
 [tool.scikit-build.wheel]
 py-api = "cp311"
-exclude = ["include/amc/*", "bin/*", "share/*"]
 
 [tool.pytest.ini_options]
 addopts = ["--ignore=third_party", "--ignore=doc", "--ignore=.git"]

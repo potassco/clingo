@@ -39,7 +39,7 @@ set(header
     ${header-group-clingo-input-rewrite})
 # ]]]
 # [[[source: src
-re2c_target_or_gen("src/parse/lexer_impl.xch")
+potassco_re2c_lexer("src/parse/lexer_impl.xch")
 set(ide_source_group "Source Files")
 set(source-group
     "src/parser.cc"
@@ -123,14 +123,14 @@ target_sources(clingo-input PRIVATE ${header} ${source})
 potassco_target_properties(TARGETS clingo-input FOLDER lib TYPE extra)
 target_include_directories(clingo-input
     PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-    PRIVATE "$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/src>")
+    PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/src")
 target_link_libraries(clingo-input PUBLIC clingo-core)
 
 if(CLINGO_BUILD_TESTS)
     add_executable(test_clingo-input)
     target_sources(test_clingo-input PRIVATE ${test})
     potassco_target_properties(TARGETS test_clingo-input FOLDER test SUBDIR tests)
-    target_include_directories(test_clingo-input PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
+    target_include_directories(test_clingo-input PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(test_clingo-input PRIVATE clingo-input clingo-core Catch2::Catch2WithMain)
     catch_discover_tests(test_clingo-input DL_PATH "$<TARGET_FILE_DIR:clingo>")
 endif()

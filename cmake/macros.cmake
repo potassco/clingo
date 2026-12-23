@@ -1,41 +1,38 @@
 find_package(Git QUIET)
 
-function(re2c_target_or_gen GRAMMAR)
-    get_filename_component(directory "${GRAMMAR}" DIRECTORY)
-    get_filename_component(filename "${GRAMMAR}" NAME_WE)
-    get_filename_component(extension "${GRAMMAR}" EXT)
-    set(bin_path "${CMAKE_CURRENT_BINARY_DIR}/${directory}")
-    set(gen_path "${CMAKE_CURRENT_SOURCE_DIR}/gen/${directory}")
-    file(MAKE_DIRECTORY "${bin_path}")
-    if(RE2C_FOUND)
-        if (extension STREQUAL ".xch")
-            re2c_target(NAME ${filename} INPUT "${CMAKE_CURRENT_SOURCE_DIR}/${GRAMMAR}" OUTPUT "${bin_path}/${filename}.hh" HEADER "${bin_path}/${filename}_h.hh" OPTIONS -c)
-        else()
-            re2c_target(NAME ${filename} INPUT "${CMAKE_CURRENT_SOURCE_DIR}/${GRAMMAR}" OUTPUT "${bin_path}/${filename}.hh" HEADER "${bin_path}/${filename}_h.hh")
-        endif()
-        set("RE2C_${filename}_OUTPUT" ${RE2C_${filename}_OUTPUT} PARENT_SCOPE)
-        set("RE2C_${filename}_HEADER" ${RE2C_${filename}_HEADER} PARENT_SCOPE)
-        # add to gen target
-        add_custom_target("gen${gen_count}" DEPENDS "${bin_path}/${filename}.hh")
-        add_dependencies(gen "gen${gen_count}")
-        math(EXPR gen_count "${gen_count}+1")
-        set(gen_count "${gen_count}" PARENT_SCOPE)
-    elseif (EXISTS "${gen_path}/${filename}.hh")
-        file(COPY "${gen_path}/${filename}.hh" DESTINATION "${bin_path}")
-        set("RE2C_${filename}_OUTPUT" "${bin_path}/${filename}.hh" PARENT_SCOPE)
-        set("RE2C_${filename}_HEADER" "${bin_path}/${filename}_h.hh" PARENT_SCOPE)
-    else()
-        message(FATAL_ERROR "re2c lexer generator required but not found")
+# Generate a lexer from the given re2c grammar.
+#
+# The path of the grammar is relative to the current source directory. The
+# output goes to the same path in the binary directory; its name is stored in
+# RE2C_<name>_OUTPUT. Start conditions are enabled for the extension xch.
+function(potassco_re2c_lexer grammar)
+    cmake_path(GET grammar PARENT_PATH directory)
+    cmake_path(GET grammar STEM name)
+    cmake_path(GET grammar EXTENSION extension)
+    set(options)
+    if(extension STREQUAL ".xch")
+        set(options -c)
     endif()
+    set(input "${CMAKE_CURRENT_SOURCE_DIR}/${grammar}")
+    set(output_directory "${CMAKE_CURRENT_BINARY_DIR}/${directory}")
+    set(output "${output_directory}/${name}.hh")
+    set(header "${output_directory}/${name}_h.hh")
+    file(MAKE_DIRECTORY "${output_directory}")
+    add_custom_command(
+        OUTPUT "${output}" "${header}"
+        COMMAND "${RE2C_EXECUTABLE}" ${options} --header "${header}" -o "${output}" "${input}"
+        DEPENDS "${input}"
+        COMMENT "Generating re2c lexer ${name}.hh"
+        VERBATIM)
+    set("RE2C_${name}_OUTPUT" "${output}" PARENT_SCOPE)
 endfunction()
 
 # Set common properties of the given targets and register them for installation.
 #
 # The outputs go to the bin and lib directories of the build tree (or the given
-# SUBDIR of them). Targets of TYPE default are installed if
-# <PROJECT_NAME>_INSTALL_DEFAULT is set and targets of TYPE extra if
-# <PROJECT_NAME>_INSTALL_EXTRA is set; both are added to the export set
-# <project-name>-targets.
+# SUBDIR of them). If <PROJECT_NAME>_INSTALL is set, targets of TYPE default are
+# installed and added to the export set <project-name>-targets. The same holds
+# for targets of TYPE extra unless <PROJECT_NAME>_BUILD_SHARED is set.
 function(potassco_target_properties)
     set(options)
     set(single_values FOLDER TYPE SUBDIR)
@@ -51,12 +48,6 @@ function(potassco_target_properties)
         set(library_subdir "lib/${arg_SUBDIR}")
     endif()
 
-    get_property(is_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
-    if(is_multi_config)
-        set(binary_subdir "${binary_subdir}/$<CONFIG>")
-        set(library_subdir "${library_subdir}/$<CONFIG>")
-    endif()
-
     if(arg_FOLDER)
         set_target_properties(${arg_TARGETS} PROPERTIES
             FOLDER "${arg_FOLDER}"
@@ -67,15 +58,25 @@ function(potassco_target_properties)
             PDB_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/${binary_subdir}")
     endif()
 
-    if((arg_TYPE STREQUAL "extra" AND ${PROJECT_NAME}_INSTALL_EXTRA) OR
-       (arg_TYPE STREQUAL "default" AND ${PROJECT_NAME}_INSTALL_DEFAULT))
+    if(${PROJECT_NAME}_INSTALL AND (arg_TYPE STREQUAL "default" OR
+       (arg_TYPE STREQUAL "extra" AND NOT ${PROJECT_NAME}_BUILD_SHARED)))
         install(
             TARGETS ${arg_TARGETS}
             EXPORT ${project_lower}-targets
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
             LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-            ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-            INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+            ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    endif()
+endfunction()
+
+# Restrict the symbols exported by the given target using a version script.
+#
+# The script is only used if <PROJECT_NAME>_USE_VERSION_SCRIPT is set and the
+# platform supports it. The path of the script must be absolute.
+function(potassco_version_script target script)
+    if(${PROJECT_NAME}_USE_VERSION_SCRIPT AND UNIX AND NOT APPLE)
+        target_link_options(${target} PRIVATE "LINKER:--version-script=${script}")
+        set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${script}")
     endif()
 endfunction()
 
@@ -144,41 +145,34 @@ function(potassco_git_hash name)
         "${name_upper}_GIT_HASH"
     )
 
-    file(MAKE_DIRECTORY "${header_directory}")
+    # NOTE: the header is only written if its content changes
+    set(git_hash "")
     if(DEFINED ${git_hash_var} AND NOT "${${git_hash_var}}" STREQUAL "")
-        file(WRITE "${header_file}"
-"#pragma once
-
-#define ${git_hash_var} \"${${git_hash_var}}\"
-")
+        set(git_hash "${${git_hash_var}}")
     elseif(EXISTS "${git_hash_file}")
-        file(READ "${git_hash_file}" git_hash_from_file)
-        string(STRIP "${git_hash_from_file}" git_hash_from_file)
-        if(NOT "${git_hash_from_file}" STREQUAL "")
-            file(WRITE "${header_file}"
-"#pragma once
-
-#define ${git_hash_var} \"${git_hash_from_file}\"
-")
-        else()
-            file(WRITE "${header_file}" "#pragma once\n")
-        endif()
+        file(READ "${git_hash_file}" git_hash)
+        string(STRIP "${git_hash}" git_hash)
     elseif(GIT_FOUND AND EXISTS "${PROJECT_SOURCE_DIR}/.git")
+        file(MAKE_DIRECTORY "${header_directory}")
         add_custom_target("${target}_git_hash" ALL
             COMMAND "${CMAKE_COMMAND}"
                 "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
                 "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
                 "-DOUTPUT_FILE=${header_file}"
                 "-DNAME=${git_hash_var}"
-                -P "${PROJECT_SOURCE_DIR}/cmake/write-git-hash.cmake"
+                -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/write-git-hash.cmake"
             BYPRODUCTS
                 "${header_file}"
             VERBATIM)
 
         add_dependencies("${target}" "${target}_git_hash")
-
-    else()
-        file(WRITE "${header_file}" "#pragma once\n")
+    endif()
+    if(NOT TARGET "${target}_git_hash")
+        set(contents "#pragma once\n")
+        if(NOT git_hash STREQUAL "")
+            string(APPEND contents "\n#define ${git_hash_var} \"${git_hash}\"\n")
+        endif()
+        file(CONFIGURE OUTPUT "${header_file}" CONTENT "${contents}" @ONLY)
     endif()
 
     target_sources("${target}" INTERFACE "${header_file}")
