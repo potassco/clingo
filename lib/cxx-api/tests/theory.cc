@@ -371,6 +371,7 @@ TEST_CASE_METHOD(MainFixture, "theory main", "[cxx][theory][main]") {
             REQUIRE(rec.log.empty());
         }
     }
+#ifndef __EMSCRIPTEN__
     SECTION("threads") {
         auto par = Control{lib, {"0", "--parallel-mode=4"}};
         par.parse_string("{a(1..6)}.");
@@ -379,6 +380,7 @@ TEST_CASE_METHOD(MainFixture, "theory main", "[cxx][theory][main]") {
         REQUIRE(std::ranges::count(rec.log, "prepare") == 1);
         REQUIRE(std::ranges::count(rec.log, "stats") == 1);
     }
+#endif
 }
 
 TEST_CASE("theory main propagator", "[cxx][theory][main]") {
@@ -500,6 +502,7 @@ TEST_CASE_METHOD(MainFixture, "theory main script", "[cxx][theory][main][script]
         ctl.main(thy);
         REQUIRE(rec.log == Log{"solve", "prepare", "model", "model", "stats"});
     }
+#ifndef __EMSCRIPTEN__
     SECTION("handle outliving main") {
         auto hnd = std::optional<SolveHandle>{};
         script([&hnd](Control const &ctl) {
@@ -516,6 +519,7 @@ TEST_CASE_METHOD(MainFixture, "theory main script", "[cxx][theory][main][script]
         REQUIRE(hnd->get().satisfiable());
         REQUIRE(rec.log == Log{"prepare", "model", "model", "stats"});
     }
+#endif
 }
 
 TEST_CASE_METHOD(MainFixture, "theory main search", "[cxx][theory][main][solve]") {
