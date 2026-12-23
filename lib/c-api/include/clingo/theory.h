@@ -14,8 +14,8 @@ extern "C" {
 //! @example theory.c
 //! The example shows a partial theory implementation.
 //!
-//! Only some of the callbacks of ::clingo_theory_t are implemented and the
-//! example drives the theory itself.
+//! Only some of the callbacks of ::clingo_theory_t are implemented. The theory
+//! is passed to clingo_control_main() to use it for solving.
 //!
 //! ## Output ##
 //!
@@ -59,6 +59,10 @@ typedef struct clingo_theory_value {
 typedef bool (*clingo_theory_ast_callback_t)(clingo_ast_t *ast, void *data);
 
 //! A theory object to extend solving.
+//!
+//! Callbacks that are not implemented are set to NULL. Clingo then skips the
+//! corresponding step. Functions that need the result of a missing callback,
+//! for example, to inspect assignments, are not available for the theory.
 typedef struct clingo_theory {
     //! Get the name and version of the theory.
     //!
@@ -94,12 +98,39 @@ typedef struct clingo_theory {
     bool (*rewrite_ast)(void *self, clingo_ast_t *statement, clingo_theory_ast_callback_t callback, void *data);
     //! Prepare the theory.
     //!
-    //! Must be called between ground and solve.
+    //! Must be called between ground and solve. If the theory is passed to
+    //! clingo_control_main(), this happens automatically for each solve call.
+    //!
+    //! The function can ground, extend the program, register propagators, and
+    //! change the configuration. It must not solve.
     //!
     //! @param[in] self the self pointer
     //! @param[in] control the control object
     //! @return whether the call was successful
     bool (*prepare)(void *self, clingo_control_t *control);
+    //! Run a custom search in place of a single solve call (optional).
+    //!
+    //! This can be used, for example, to implement an optimization algorithm
+    //! issuing multiple ground and solve calls. The function is only meant to be
+    //! called by clingo_control_main(), which calls it after grounding the
+    //! program. The theory is prepared and receives models and statistics during
+    //! the solve calls of the search. Hence, it has not necessarily been
+    //! prepared when the function is called.
+    //!
+    //! The function is neither called in the incremental mode nor for solve
+    //! calls issued by scripts. A theory that cannot be used without its custom
+    //! search should raise an error in its prepare callback if it is called
+    //! while the search is not running.
+    //!
+    //! If the theory does not run a search, for example, because it has not
+    //! been enabled via an option, it sets handled to false. In this case, the
+    //! caller solves the program.
+    //!
+    //! @param[in] self the self pointer
+    //! @param[in] control the control object
+    //! @param[out] handled whether the theory ran a search
+    //! @return whether the call was successful
+    bool (*solve)(void *self, clingo_control_t *control, bool *handled);
     //! Register the theory's options with the given application options object.
     //!
     //! @param[in] self the self pointer

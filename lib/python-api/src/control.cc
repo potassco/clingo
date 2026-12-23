@@ -13,6 +13,7 @@
 #include "solve.hh"
 #include "stats.hh"
 #include "symbol.hh"
+#include "theory.hh"
 #include "util.hh"
 
 #include <clingo/ast.h>
@@ -58,6 +59,7 @@ struct ControlModuleState {
     PyObject *backend_manager_type{nullptr};
     PyObject *propagator_type{nullptr};
     PyObject *program_type{nullptr};
+    PyObject *theory_type{nullptr};
     PyObject *backend_module{nullptr};
     PyObject *mode_enum{nullptr};
     PyObject *const_map_type{nullptr};
@@ -79,7 +81,8 @@ constexpr auto state_members = std::array{
     &ControlModuleState::backend_module,    &ControlModuleState::mode_enum,
     &ControlModuleState::const_map_type,    &ControlModuleState::const_map_iter_type,
     &ControlModuleState::control_type,      &ControlModuleState::keys_view_type,
-    &ControlModuleState::values_view_type,  &ControlModuleState::items_view_type,
+    &ControlModuleState::theory_type,       &ControlModuleState::values_view_type,
+    &ControlModuleState::items_view_type,
 };
 
 struct PyControlObject {
@@ -841,12 +844,28 @@ auto py_control_solve_async(PyObject *self, PyObject *const *args, Py_ssize_t na
                           loop, yield);
 }
 
-auto py_control_main(PyObject *self, [[maybe_unused]] PyObject *arg) -> PyObject * {
+auto py_control_main(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames) -> PyObject * {
+    PyObject *theory_obj = Py_None;
+    if (!parse_args("main", {}, {"theory"}, args, nargs, kwnames, {&theory_obj})) {
+        return nullptr;
+    }
     auto *ctl = control_get(self);
     if (ctl == nullptr) {
         return nullptr;
     }
-    if (!with_gil_released([ctl] { return clingo_control_main(ctl); })) {
+    clingo_theory_t const *theory = nullptr;
+    if (theory_obj != Py_None) {
+        auto *state = state_of(self);
+        theory = state != nullptr ? py_theory_get(state->theory_type, control_serial(self), theory_obj) : nullptr;
+        if (theory == nullptr) {
+            return nullptr;
+        }
+        // NOTE: the theory has to outlive solve handles created by scripts
+        if (!py_control_keep(self, theory_obj)) {
+            return nullptr;
+        }
+    }
+    if (!with_gil_released([ctl, theory] { return clingo_control_main(ctl, theory); })) {
         return py_handle_error();
     }
     Py_RETURN_NONE;
@@ -1183,8 +1202,8 @@ auto py_control_methods = std::array{
     },
     PyMethodDef{
         "main",
-        py_control_main,
-        METH_NOARGS,
+        method_cast(py_control_main),
+        METH_FASTCALL | METH_KEYWORDS,
         PyDoc_STR("Ground and solve a logic program based on the current control mode."),
     },
     PyMethodDef{"interrupt", py_control_interrupt, METH_NOARGS, PyDoc_STR("Interrupt the active solve call.")},
@@ -1577,6 +1596,17 @@ auto py_control_get(PyObject *type, uint64_t serial, PyObject *obj) -> clingo_co
     return control_get(obj);
 }
 
+auto py_control_keep(PyObject *control, PyObject *obj) -> bool {
+    auto *keep = control_cast(control)->keep;
+    auto size = PyList_Size(keep);
+    for (Py_ssize_t i = 0; i < size; ++i) {
+        if (PyList_GetItem(keep, i) == obj) {
+            return true;
+        }
+    }
+    return size >= 0 && PyList_Append(keep, obj) == 0;
+}
+
 auto py_control_begin(PyObject *type, PyObject *library, clingo_control_t *ctl, ControlRef ref_type, PyObject *logger)
     -> PyObject * {
     auto *state = get_state_from_type(reinterpret_cast<PyTypeObject *>(type));
@@ -1646,6 +1676,7 @@ auto link_control(PyObject *mod) -> bool {
         TypeImport<ControlModuleState>{&ControlModuleState::backend_manager_type, &py_backend_manager_type},
         TypeImport<ControlModuleState>{&ControlModuleState::propagator_type, &py_propagator_type},
         TypeImport<ControlModuleState>{&ControlModuleState::program_type, &py_ast_program_type},
+        TypeImport<ControlModuleState>{&ControlModuleState::theory_type, &py_theory_type},
         TypeImport<ControlModuleState>{&ControlModuleState::keys_view_type, &py_keys_view_type},
         TypeImport<ControlModuleState>{&ControlModuleState::values_view_type, &py_values_view_type},
         TypeImport<ControlModuleState>{&ControlModuleState::items_view_type, &py_items_view_type},

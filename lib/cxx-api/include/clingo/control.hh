@@ -21,6 +21,8 @@
 
 namespace Clingo {
 
+class Theory;
+
 namespace AST {
 
 class Program;
@@ -543,7 +545,27 @@ class Control {
     //!
     //! The flow can be configured by specifying a control mode and the parts
     //! to ground.
-    void main() const { Detail::handle_error(clingo_control_main(ctl_.get())); }
+    void main() const { Detail::handle_error(clingo_control_main(ctl_.get(), nullptr)); }
+
+    //! Run the default ground and solve flow using the given theory.
+    //!
+    //! The theory is used for all solve calls issued until the function
+    //! returns, including the ones issued by the main function of a script or
+    //! the incremental mode. It is prepared at the beginning of each solve
+    //! call, and models and statistics are passed to it before they are passed
+    //! to the event handler of the solve call. Hence, event handlers must not
+    //! pass them to the theory again. If the theory implements a custom search,
+    //! it replaces the solve call of the default flow. The theory is not used if
+    //! the program is converted instead of solved.
+    //!
+    //! The theory has to be registered before calling this function and has to
+    //! outlive the control object. Nested calls without a theory keep using the
+    //! current one, and nested calls with a different theory fail.
+    //!
+    //! The header `clingo/theory.hh` has to be included to use this function.
+    //!
+    //! @param theory the theory to use
+    void main(Theory const &theory) const;
 
     //! Interrupt the current solve operation.
     //!

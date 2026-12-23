@@ -75,7 +75,7 @@ static bool run(clingo_control_t *ctl, clingo_string_t const *files, size_t size
     if (!clingo_control_set_parts(ctl, &part_obj, 1, true)) {
         return false;
     }
-    if (!clingo_control_main(ctl)) {
+    if (!clingo_control_main(ctl, NULL)) {
         return false;
     }
 

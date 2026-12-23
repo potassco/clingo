@@ -43,6 +43,7 @@ from clingo.propagate import Propagator
 from clingo.solve import AsyncSolveHandle, Model, SolveHandle, SolveResult
 from clingo.stats import Stats, StatsView
 from clingo.symbol import Symbol
+from clingo.theory import Theory
 
 __all__: list[str] = ["ConstMap", "Control", "ControlMode"]
 
@@ -309,7 +310,7 @@ class Control:
             RuntimeError: If an earlier grounding was interrupted or failed.
         """
 
-    def main(self) -> None:
+    def main(self, theory: Theory | None = None) -> None:
         """
         Ground and solve a logic program based on the current control mode.
 
@@ -327,6 +328,22 @@ class Control:
 
         Before calling `main()`, the control object can be prepared by parsing
         programs, registering propagators, or performing other setup steps.
+
+        If a theory is given, it is used for all solve calls issued until the
+        function returns, including the ones issued by the `main` function of a
+        script or the incremental mode. It is prepared at the beginning of each
+        solve call, and models and statistics are passed to it before they are
+        passed to the callbacks of the solve call. Hence, callbacks must not pass
+        them to the theory again. If the theory implements a custom search, it
+        replaces the single solve call of the default flow. The theory is not used
+        if the program is converted instead of solved.
+
+        The theory has to be registered before. Nested calls without a theory
+        keep using the current one, and nested calls with a different theory
+        fail.
+
+        Args:
+            theory: The theory to use for solving.
         """
 
     def observe(self, observer: Observer, preprocess: bool = True) -> None:

@@ -3,6 +3,7 @@
 #include <clingo/util/algorithm.hh>
 
 #include <clingo/control.h>
+#include <clingo/theory.h>
 
 #include <clasp/clasp_facade.h>
 #include <clasp/cli/clasp_options.h>
@@ -16,6 +17,58 @@
 #include "opts.hh"
 
 using namespace CppClingo::CAPI;
+
+namespace CppClingo::CAPI {
+namespace {
+
+//! Hook forwarding to the callbacks of a theory.
+class TheoryHook : public CppClingo::Control::SolveHook {
+  public:
+    TheoryHook(clingo_control_t &control, clingo_theory_t const &theory) : control_{&control}, theory_{theory} {}
+
+  private:
+    void do_prepare() override {
+        if (theory_.prepare != nullptr) {
+            handle_error(theory_.prepare(theory_.self, control_));
+        }
+    }
+
+    void do_on_model(CppClingo::Control::Model &mdl) override {
+        if (theory_.on_model != nullptr) {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+            handle_error(theory_.on_model(theory_.self, reinterpret_cast<clingo_model_t *>(&mdl)));
+        }
+    }
+
+    void do_on_stats(Potassco::AbstractStatistics &stats) override {
+        if (theory_.on_stats != nullptr) {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+            handle_error(theory_.on_stats(theory_.self, reinterpret_cast<clingo_stats_t *>(&stats)));
+        }
+    }
+
+    auto do_solve() -> bool override {
+        auto handled = false;
+        if (theory_.solve != nullptr) {
+            handle_error(theory_.solve(theory_.self, control_, &handled));
+        }
+        return handled;
+    }
+
+    [[nodiscard]] auto do_equal(SolveHook const &other) const -> bool override {
+        // NOTE: theories without a state are distinguished by their callbacks
+        auto const *hook = dynamic_cast<TheoryHook const *>(&other);
+        return hook != nullptr && theory_.self == hook->theory_.self && theory_.prepare == hook->theory_.prepare &&
+               theory_.solve == hook->theory_.solve && theory_.on_model == hook->theory_.on_model &&
+               theory_.on_stats == hook->theory_.on_stats;
+    }
+
+    clingo_control_t *control_;
+    clingo_theory_t theory_;
+};
+
+} // namespace
+} // namespace CppClingo::CAPI
 
 clingo_control::clingo_control(clingo_lib_t *lib, LoggerRef log,
                                std::unique_ptr<CppClingo::Control::Controller> controller,
@@ -205,10 +258,10 @@ extern "C" void clingo_control_interrupt(clingo_control_t *control) {
     control->controller->interrupt();
 }
 
-extern "C" auto clingo_control_main(clingo_control_t *control) -> bool {
+extern "C" auto clingo_control_main(clingo_control_t *control, clingo_theory_t const *theory) -> bool {
     CLINGO_TRY {
         require(control != nullptr);
-        control->controller->main();
+        control->controller->main(theory != nullptr ? std::make_shared<TheoryHook>(*control, *theory) : nullptr);
     }
     CLINGO_CATCH;
 }

@@ -19,6 +19,11 @@ auto py_control_type() -> PyObject *;
 //! py_library_check).
 auto py_control_get(PyObject *type, uint64_t serial, PyObject *obj) -> clingo_control_t *;
 
+//! Keep the given object alive as long as the `clingo.control.Control` object.
+//!
+//! Returns false with a Python error set on failure.
+auto py_control_keep(PyObject *control, PyObject *obj) -> bool;
+
 //! How a clingo control object is passed to a callback (see py_control_begin()).
 enum class ControlRef : uint8_t { share, claim };
 

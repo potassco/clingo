@@ -22,7 +22,8 @@ auto run(std::string input, std::vector<std::string> const &args) -> int {
         [](clingo_control_t *control, [[maybe_unused]] clingo_string_t const *files, [[maybe_unused]] size_t files_size,
            void *data) -> bool {
             auto &str = *static_cast<std::string *>(data);
-            return clingo_control_parse_string(control, str.data(), str.size()) && clingo_control_main(control);
+            return clingo_control_parse_string(control, str.data(), str.size()) &&
+                   clingo_control_main(control, nullptr);
         },
         nullptr,
         nullptr,

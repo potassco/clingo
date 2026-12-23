@@ -224,7 +224,13 @@ class Controller {
     //! Parse, ground, and solve a program.
     void main(std::span<std::string_view const> const &files);
     //! Ground and solve a program.
-    void main();
+    //!
+    //! The hook applies to all solve calls issued until the function returns,
+    //! including the ones of nested calls without a hook. Passing a different
+    //! hook in a nested call is an error.
+    //!
+    //! @param hook optional hook to extend solve calls
+    void main(SSolveHook hook = nullptr);
 
     //! Prepare the controller for multi-shot solving.
     //!

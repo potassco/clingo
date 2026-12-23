@@ -3,8 +3,9 @@ Unit tests for the clingo.theory module.
 """
 
 import ctypes
+import gc
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import cast
 
@@ -14,9 +15,11 @@ from clingo.ast import Program, parse_string
 from clingo.ast.statements import Statement
 from clingo.control import Control
 from clingo.core import Library
-from clingo.solve import Model
+from clingo.script import Script
+from clingo.script import register as register_script
+from clingo.solve import Model, SolveHandle
 from clingo.stats import Stats
-from clingo.symbol import Function, Number
+from clingo.symbol import Function, Number, Symbol
 from clingo.theory import Theory
 
 CAPSULE_NAME_GOOD = b"clingo_theory_create"
@@ -53,6 +56,17 @@ def _create_capsule(lib: ctypes.CDLL, name: bytes = CAPSULE_NAME_GOOD):
     ptr = ctypes.cast(fn, ctypes.c_void_p).value
     assert ptr is not None
     return _capsule_new(ptr, name)
+
+
+def _counts(plugin: ctypes.CDLL) -> tuple[int, int, int, int]:
+    """
+    Get how often the theory was prepared, received models and statistics, and
+    was destroyed.
+    """
+    values = [ctypes.c_uint() for _ in range(4)]
+    plugin.fake_theory_counts(*(ctypes.byref(x) for x in values))
+    prepared, models, stats, destroyed = (x.value for x in values)
+    return prepared, models, stats, destroyed
 
 
 class TestTheory:
@@ -217,3 +231,143 @@ class TestTheory:
         control.solve(on_model=_on_model, on_stats=_on_stats)
         assert seen_model
         assert seen_stats
+
+    def _main_theory(self, search: bool = False) -> tuple[ctypes.CDLL, Theory]:
+        """
+        Create a theory and reset its counters.
+        """
+        plugin = _load_fake_theory()
+        plugin.fake_theory_reset(ctypes.c_bool(search))
+        return plugin, Theory(self.lib, _create_capsule(plugin))
+
+    @pytest.mark.parametrize("threads", [1, 4])
+    def test_main(self, threads: int):
+        """
+        Pass a theory to the main function of a control.
+        """
+        plugin, theory = self._main_theory()
+        control = Control(self.lib, ["0", f"--parallel-mode={threads}"])
+        theory.register(control)
+        control.parse_string("{a; b; c}.")
+        assert control.main(theory) is None
+        assert _counts(plugin) == (1, 8, 1, 0)
+        # the theory is only used while main is running
+        control.solve()
+        assert _counts(plugin) == (1, 8, 1, 0)
+
+    def test_main_search(self):
+        """
+        Theories can replace the solve call of the default flow.
+        """
+        plugin, theory = self._main_theory(True)
+        control = Control(self.lib, ["0"])
+        control.parse_string("{a}.")
+        control.main(theory=theory)
+        assert _counts(plugin) == (2, 4, 2, 0)
+
+    @pytest.mark.parametrize("method", ["register", "prepare", "main"])
+    def test_keep(self, method: str):
+        """
+        Theories live as long as the controls using them.
+        """
+        plugin, theory = self._main_theory()
+        control = Control(self.lib)
+        getattr(control if method == "main" else theory, method)(
+            theory if method == "main" else control
+        )
+        del theory
+        gc.collect()
+        assert _counts(plugin)[3] == 0
+        del control
+        gc.collect()
+        assert _counts(plugin)[3] == 1
+
+    def test_main_incmode(self):
+        """
+        Theories are also used in the incremental mode.
+        """
+        plugin, theory = self._main_theory(True)
+        control = Control(self.lib, ["0"])
+        control.parse_string(
+            "#include <incmode>. #program check(t). :- query(t), t < 2."
+        )
+        control.main(theory)
+        assert _counts(plugin) == (3, 1, 3, 0)
+
+    @pytest.mark.parametrize("threads", [1, 4])
+    def test_main_script(self, threads: int):
+        """
+        Solve calls of scripts pass models to the theory before the handler.
+        """
+        plugin, theory = self._main_theory()
+        handle: SolveHandle | None = None
+
+        class MainScript(Script):
+            """
+            Script with a main function solving multiple times.
+            """
+
+            def name(self) -> str:
+                return "test"
+
+            def version(self) -> str:
+                return "1"
+
+            def execute(self, code: str) -> None:
+                pass
+
+            def call(
+                self, lib: Library, name: str, arguments: Sequence[Symbol]
+            ) -> Sequence[Symbol]:
+                return []
+
+            def callable(self, name: str, arguments: int) -> bool:
+                return name == "main" and arguments == 0
+
+            def main(self, lib: Library, control: Control) -> None:
+                nonlocal handle
+                control.ground()
+                models = []
+
+                def on_model(model: Model) -> None:
+                    models.append(model.symbols(theory=True))
+
+                control.solve(on_model=on_model)
+                assert models == [[Number(lib, 42)]] * 8
+                assert _counts(plugin) == (1, 8, 1, 0)
+                with control.start_solve(yield_=True) as hnd:
+                    for model in hnd:
+                        assert model.symbols(theory=True) == [Number(lib, 42)]
+                assert _counts(plugin) == (2, 16, 2, 0)
+                handle = control.start_solve(yield_=True, async_=True)
+
+        register_script(self.lib, MainScript())
+        control = Control(self.lib, ["0", f"--parallel-mode={threads}"])
+        control.parse_string("{a; b; c}.")
+        control.main(theory)
+
+        # the theory is kept alive for the handle
+        del theory
+        gc.collect()
+        assert _counts(plugin)[3] == 0
+        assert handle is not None
+        with handle:
+            assert [m.symbols(theory=True) for m in handle] == [
+                [Number(self.lib, 42)]
+            ] * 8
+        assert _counts(plugin) == (3, 24, 3, 0)
+        handle = None
+        del control
+        gc.collect()
+        assert _counts(plugin)[3] == 1
+
+    def test_main_invalid(self):
+        """
+        The theory has to be valid and belong to the library of the control.
+        """
+        _, theory = self._main_theory()
+        with pytest.raises(TypeError):
+            Control(self.lib).main(cast(Theory, 1))
+        with pytest.raises(ValueError, match="different library"):
+            Control(Library()).main(theory)
+        Control(self.lib).main(None)

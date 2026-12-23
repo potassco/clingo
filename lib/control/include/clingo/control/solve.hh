@@ -267,6 +267,52 @@ class SolveEventHandler {
 //! A unique pointer for an event handler.
 using USolveEventHandler = std::unique_ptr<SolveEventHandler>;
 
+//! Hook to extend all solve calls issued while running Controller::main().
+//!
+//! Unlike an event handler, which belongs to a single solve call, a hook also
+//! applies to solve calls issued by scripts and the incremental mode. Hooks are
+//! not used if the program is converted instead of solved.
+class SolveHook {
+  public:
+    virtual ~SolveHook() = default;
+
+    //! Prepare for solving.
+    //!
+    //! Called at the beginning of each solve call before the current step is
+    //! completed. Unlike the other callbacks, this one can modify the control.
+    //! It must not solve.
+    void prepare() { do_prepare(); }
+    //! Callback to intercept models before they are passed to the event handler.
+    //!
+    //! @param mdl the model
+    void on_model(Model &mdl) { do_on_model(mdl); }
+    //! Callback to update statistics before they are passed to the event handler.
+    //!
+    //! @param stats a handle to the statistics
+    //! @see SolveEventHandler::on_stats()
+    void on_stats(Potassco::AbstractStatistics &stats) { do_on_stats(stats); }
+    //! Run a custom search in place of the solve call of the default flow.
+    //!
+    //! The search can ground and solve multiple times. It starts before the hook
+    //! has been prepared, which happens in the solve calls of the search.
+    //!
+    //! @return whether a search was run
+    auto solve() -> bool { return do_solve(); }
+    //! Whether both hooks have the same effect.
+    [[nodiscard]] auto equal(SolveHook const &other) const -> bool { return do_equal(other); }
+
+  private:
+    virtual void do_prepare() = 0;
+    virtual void do_on_model(Model &mdl) = 0;
+    virtual void do_on_stats(Potassco::AbstractStatistics &stats) = 0;
+    virtual auto do_solve() -> bool = 0;
+    [[nodiscard]] virtual auto do_equal(SolveHook const &other) const -> bool = 0;
+};
+//! A shared pointer to a solve hook.
+//!
+//! Solve handles share the hook because they can outlive Controller::main().
+using SSolveHook = std::shared_ptr<SolveHook>;
+
 //! The available solve modes.
 //!
 //! This is a bitset.

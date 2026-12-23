@@ -1,5 +1,4 @@
 #include <clingo/control.hh>
-#include <clingo/solve.hh>
 #include <clingo/stats.hh>
 #include <clingo/theory.hh>
 
@@ -101,25 +100,9 @@ class Counter {
     uint64_t models_ = 0;
 };
 
-// {{{1 application
-
-//! Forward models and statistics to the theory.
-class Handler : public Clingo::SolveEventHandler {
-  public:
-    explicit Handler(Clingo::Theory const &theory) : theory_{&theory} {}
-
-  private:
-    auto do_model(Clingo::Model model) -> bool override {
-        theory_->model(model);
-        return true;
-    }
-
-    void do_stats(Clingo::Stats step, Clingo::Stats accu) override { theory_->stats(step, accu); }
-
-    Clingo::Theory const *theory_;
-};
-
 } // namespace
+
+// {{{1 application
 
 //! Simple example showing how to implement a theory and how to drive it.
 auto main() -> int {
@@ -133,14 +116,12 @@ auto main() -> int {
         auto [major, minor, revision] = theory.version();
         std::cout << "theory " << theory.name() << " version " << major << "." << minor << "." << revision << "\n";
 
-        // register the theory, ground, and prepare the theory for solving
+        // register the theory and add a program
         theory.register_theory(ctl);
         ctl.parse_string("1 {a; b; c}.");
-        ctl.ground();
-        theory.prepare(ctl);
 
-        // solve passing models and statistics to the theory
-        std::ignore = ctl.solve({}, Handler{theory});
+        // ground and solve preparing the theory and passing models and statistics to it
+        ctl.main(theory);
 
         // print the statistics added by the theory
         auto counted = ctl.stats()[Clingo::stats_step_root()]["counter"].value();

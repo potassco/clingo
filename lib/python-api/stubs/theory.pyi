@@ -119,6 +119,9 @@ class Theory:
         """
         Prepare the theory for solving.
 
+        This happens automatically if the theory is passed to
+        `clingo.control.Control.main`.
+
         Args:
             control: The control object used for solving.
         """

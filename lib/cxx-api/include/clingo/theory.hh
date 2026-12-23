@@ -11,6 +11,7 @@
 #include <clingo/theory.h>
 
 #include <iterator>
+#include <stdexcept>
 #include <variant>
 
 namespace Clingo {
@@ -24,6 +25,18 @@ namespace Clingo {
 
 //! @addtogroup cpp_theory
 //! @{
+
+namespace Detail {
+
+//! Get a callback of a theory throwing a std::logic_error if it is missing.
+template <class F> auto theory_callback(F *callback) -> F * {
+    if (callback == nullptr) {
+        throw std::logic_error{"function not supported by theory"};
+    }
+    return callback;
+}
+
+} // namespace Detail
 
 //! Class to represent a theory assignment.
 class TheoryAssignment {
@@ -81,8 +94,9 @@ class TheoryAssignment {
 
       private:
         void advance() {
-            Detail::handle_error(assignment_->theory_->assignment_next(
-                assignment_->theory_->self, assignment_->thread_id_, &init_, &index_, &has_value_));
+            auto *next = Detail::theory_callback(assignment_->theory_->assignment_next);
+            Detail::handle_error(
+                next(assignment_->theory_->self, assignment_->thread_id_, &init_, &index_, &has_value_));
             if (has_value_) {
                 current_ = assignment_->at(index_);
             }
@@ -113,7 +127,8 @@ class TheoryAssignment {
     [[nodiscard]] auto lookup(Symbol const &sym) const -> std::optional<size_t> {
         bool found = false;
         size_t index = 0;
-        theory_->lookup_symbol(theory_->self, c_cast(sym), &index, &found);
+        auto *lookup_symbol = Detail::theory_callback(theory_->lookup_symbol);
+        Detail::handle_error(lookup_symbol(theory_->self, c_cast(sym), &index, &found));
         return found ? std::optional{index} : std::nullopt;
     }
 
@@ -125,7 +140,8 @@ class TheoryAssignment {
         clingo_symbol_t symbol = 0;
         clingo_theory_value_t value;
         bool found = false;
-        Detail::handle_error(theory_->assignment_get_value(theory_->self, thread_id_, index, &symbol, &value, &found));
+        auto *get_value = Detail::theory_callback(theory_->assignment_get_value);
+        Detail::handle_error(get_value(theory_->self, thread_id_, index, &symbol, &value, &found));
         auto sym = Clingo::Symbol{symbol, false};
         if (!found) {
             throw std::out_of_range{"invalid index"};
@@ -196,7 +212,8 @@ class Theory {
     //! @return the name of the theory
     [[nodiscard]] auto name() const -> std::string_view {
         clingo_string_t name{};
-        Detail::handle_error(theory_.info(theory_.self, &name, nullptr, nullptr, nullptr, nullptr));
+        Detail::handle_error(
+            Detail::theory_callback(theory_.info)(theory_.self, &name, nullptr, nullptr, nullptr, nullptr));
         return std::string_view{name.data, name.size};
     }
 
@@ -207,7 +224,8 @@ class Theory {
         int major = 0;
         int minor = 0;
         int revision = 0;
-        Detail::handle_error(theory_.info(theory_.self, nullptr, &major, &minor, &revision, nullptr));
+        Detail::handle_error(
+            Detail::theory_callback(theory_.info)(theory_.self, nullptr, &major, &minor, &revision, nullptr));
         return {major, minor, revision};
     }
 
@@ -216,16 +234,22 @@ class Theory {
     //! @return the commit hash of the theory
     [[nodiscard]] auto commit_hash() const -> std::string_view {
         clingo_string_t hash{};
-        Detail::handle_error(theory_.info(theory_.self, nullptr, nullptr, nullptr, nullptr, &hash));
+        Detail::handle_error(
+            Detail::theory_callback(theory_.info)(theory_.self, nullptr, nullptr, nullptr, nullptr, &hash));
         return std::string_view{hash.data, hash.size};
     }
 
     //! Prepare the theory for solving.
     //!
-    //! Must be called before solve calls.
+    //! Must be called before solve calls unless the theory is passed to
+    //! Control::main().
     //!
     //! @param ctl the control object to prepare the theory with
-    void prepare(Control const &ctl) const { Detail::handle_error(theory_.prepare(theory_.self, c_cast(ctl))); }
+    void prepare(Control const &ctl) const {
+        if (theory_.prepare != nullptr) {
+            Detail::handle_error(theory_.prepare(theory_.self, c_cast(ctl)));
+        }
+    }
 
     //! Rewrite the given AST node using the theory's rewrite function.
     //!
@@ -234,6 +258,10 @@ class Theory {
     //! @param stm the AST node to rewrite
     //! @param fun the function to call with the rewritten AST nodes
     template <class F> void rewrite(AST::Node const &stm, F fun) const {
+        if (theory_.rewrite_ast == nullptr) {
+            std::invoke(fun, stm);
+            return;
+        }
         constexpr auto add = [](clingo_ast_t *stm, void *data) -> bool {
             CLINGO_TRY {
                 auto *fun = static_cast<F *>(data);
@@ -281,12 +309,18 @@ class Theory {
     //! @param step the statistics of the current step
     //! @param accu the accumulated statistics
     void stats(Stats step, [[maybe_unused]] Stats accu) const {
-        Detail::handle_error(theory_.on_stats(theory_.self, c_cast(step)));
+        if (theory_.on_stats != nullptr) {
+            Detail::handle_error(theory_.on_stats(theory_.self, c_cast(step)));
+        }
     }
 
     //! Incorporate theory symbols into the model.
     //! @param model the model to extend with theory symbols
-    void model(Model model) const { Detail::handle_error(theory_.on_model(theory_.self, c_cast(model))); }
+    void model(Model model) const {
+        if (theory_.on_model != nullptr) {
+            Detail::handle_error(theory_.on_model(theory_.self, c_cast(model)));
+        }
+    }
 
     //! Register the theory with the control object.
     //!
@@ -295,7 +329,9 @@ class Theory {
     //!
     //! @param ctl the control object to register the theory with
     void register_theory(Control const &ctl) const {
-        Detail::handle_error(theory_.register_theory(theory_.self, c_cast(ctl)));
+        if (theory_.register_theory != nullptr) {
+            Detail::handle_error(theory_.register_theory(theory_.self, c_cast(ctl)));
+        }
     }
 
     //! Add theory related options to the given options object.
@@ -304,17 +340,27 @@ class Theory {
     //!
     //! @param opts the options object to register the theory options with
     void register_options(Options const &opts) const {
-        Detail::handle_error(theory_.register_options(theory_.self, c_cast(opts)));
+        if (theory_.register_options != nullptr) {
+            Detail::handle_error(theory_.register_options(theory_.self, c_cast(opts)));
+        }
     }
 
     //! Validate the previously parsed theory options.
     //!
     //! Should be called from the Clingo::App::validate_options() method.
-    void validate_options() const { Detail::handle_error(theory_.validate_options(theory_.self)); }
+    void validate_options() const {
+        if (theory_.validate_options != nullptr) {
+            Detail::handle_error(theory_.validate_options(theory_.self));
+        }
+    }
 
   private:
     clingo_theory_t theory_{};
 };
+
+inline void Control::main(Theory const &theory) const {
+    Detail::handle_error(clingo_control_main(ctl_.get(), c_cast(theory)));
+}
 
 //! @}
 

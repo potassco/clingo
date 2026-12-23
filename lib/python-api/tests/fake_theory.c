@@ -20,7 +20,33 @@ typedef struct {
     clingo_symbol_t syms[3];
 } fake_data_t;
 
+// the number of calls to callbacks since the last reset
+static unsigned fake_prepared = 0;
+static unsigned fake_models = 0;
+static unsigned fake_stats = 0;
+static unsigned fake_destroyed = 0;
+// whether to run a custom search
+static bool fake_search = false;
+
+FAKE_VISIBILITY_DEFAULT
+void fake_theory_reset(bool search) {
+    fake_prepared = 0;
+    fake_models = 0;
+    fake_stats = 0;
+    fake_destroyed = 0;
+    fake_search = search;
+}
+
+FAKE_VISIBILITY_DEFAULT
+void fake_theory_counts(unsigned *prepared, unsigned *models, unsigned *stats, unsigned *destroyed) {
+    *prepared = fake_prepared;
+    *models = fake_models;
+    *stats = fake_stats;
+    *destroyed = fake_destroyed;
+}
+
 static void fake_destroy(void *self) {
+    ++fake_destroyed;
     if (self != NULL) {
         fake_data_t *d = self;
         clingo_symbol_release(d->syms[2]);
@@ -125,18 +151,40 @@ static bool fake_register_theory(void *self, clingo_control_t *control) {
 static bool fake_prepare(void *self, clingo_control_t *control) {
     (void)self;
     (void)control;
+    ++fake_prepared;
+    return true;
+}
+
+static bool fake_solve(void *self, clingo_control_t *control, bool *handled) {
+    (void)self;
+    *handled = fake_search;
+    // solve twice to distinguish the search from a single solve call
+    for (int i = 0; fake_search && i < 2; ++i) {
+        clingo_solve_handle_t *handle = NULL;
+        clingo_solve_result_bitset_t result = 0;
+        if (!clingo_control_solve(control, clingo_solve_mode_default, NULL, 0, NULL, NULL, &handle)) {
+            return false;
+        }
+        bool ret = clingo_solve_handle_get(handle, &result);
+        clingo_solve_handle_free(handle);
+        if (!ret) {
+            return false;
+        }
+    }
     return true;
 }
 
 static bool fake_on_model(void *self, clingo_model_t *model) {
     (void)self;
-    (void)model;
-    return true;
+    clingo_symbol_t symbol = clingo_symbol_create_number(42);
+    ++fake_models;
+    return clingo_model_extend(model, &symbol, 1);
 }
 
 static bool fake_on_stats(void *self, clingo_stats_t *stats) {
     (void)self;
     (void)stats;
+    ++fake_stats;
     return true;
 }
 
@@ -174,6 +222,7 @@ bool fake_theory_create(clingo_lib_t *lib, clingo_theory_t *theory) {
     theory->rewrite_ast = fake_rewrite_ast;
     theory->register_theory = fake_register_theory;
     theory->prepare = fake_prepare;
+    theory->solve = fake_solve;
     theory->on_model = fake_on_model;
     theory->on_stats = fake_on_stats;
     theory->register_options = fake_register_options;

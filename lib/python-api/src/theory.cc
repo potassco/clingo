@@ -1,5 +1,6 @@
 #define PY_SSIZE_T_CLEAN
 
+#include "theory.hh"
 #include "app.hh"
 #include "ast.hh"
 #include "control.hh"
@@ -7,8 +8,6 @@
 #include "stats.hh"
 #include "symbol.hh"
 #include "util.hh"
-
-#include <clingo/theory.h>
 
 #include <array>
 #include <cstring>
@@ -501,14 +500,17 @@ auto py_theory_traverse(PyObject *self, visitproc visit, void *arg) -> int {
     return 0;
 }
 
-auto py_theory_clear([[maybe_unused]] PyObject *self) -> int {
+void py_theory_dealloc(PyObject *self) {
+    // NOTE: the theory is not destroyed in a clear function because control
+    // objects in the same reference cycle might still use it
+    PyObject_GC_UnTrack(self);
     auto *o = py_theory_cast(self);
     if (o->theory.destroy != nullptr && o->theory.self != nullptr) {
         o->theory.destroy(o->theory.self);
     }
     std::memset(&o->theory, 0, sizeof(o->theory));
     o->initialized = false;
-    return 0;
+    free_object(self);
 }
 
 auto py_theory_register(PyObject *self, PyObject *arg) -> PyObject * {
@@ -518,6 +520,10 @@ auto py_theory_register(PyObject *self, PyObject *arg) -> PyObject * {
     }
     auto *ctl = control_arg(self, o->serial, arg);
     if (ctl == nullptr) {
+        return nullptr;
+    }
+    // NOTE: theories register propagators referring to themselves
+    if (!py_control_keep(arg, self)) {
         return nullptr;
     }
     if (o->theory.register_theory == nullptr) {
@@ -746,6 +752,9 @@ auto py_theory_prepare(PyObject *self, PyObject *arg) -> PyObject * {
     }
     auto *ctl = control_arg(self, o->serial, arg);
     if (ctl == nullptr) {
+        return nullptr;
+    }
+    if (!py_control_keep(arg, self)) {
         return nullptr;
     }
     if (o->theory.prepare == nullptr) {
@@ -1013,9 +1022,8 @@ auto py_theory_slots = std::array{
     },
     PyType_Slot{Py_tp_init, reinterpret_cast<void *>(py_theory_init)},
     PyType_Slot{Py_tp_new, reinterpret_cast<void *>(PyType_GenericNew)},
-    PyType_Slot{Py_tp_dealloc, reinterpret_cast<void *>(free_object)},
+    PyType_Slot{Py_tp_dealloc, reinterpret_cast<void *>(py_theory_dealloc)},
     PyType_Slot{Py_tp_traverse, reinterpret_cast<void *>(py_theory_traverse)},
-    PyType_Slot{Py_tp_clear, reinterpret_cast<void *>(py_theory_clear)},
     PyType_Slot{Py_tp_methods, py_theory_methods.data()},
     PyType_Slot{Py_tp_getset, py_theory_getset.data()},
     PyType_Slot{0, nullptr},
@@ -1078,6 +1086,34 @@ PyModuleDef theory_def = {
 };
 
 } // namespace
+
+auto py_theory_type() -> PyObject * {
+    auto mod = steal(PyImport_ImportModule("clingo.theory"));
+    if (mod.get() == nullptr) {
+        return nullptr;
+    }
+    auto *state = get_state(mod.get());
+    if (state == nullptr) {
+        return nullptr;
+    }
+    if (state->theory_type == nullptr) {
+        PyErr_SetString(PyExc_RuntimeError, "clingo.theory module is not initialized");
+        return nullptr;
+    }
+    return Py_NewRef(state->theory_type);
+}
+
+auto py_theory_get(PyObject *type, uint64_t serial, PyObject *obj) -> clingo_theory_t const * {
+    if (PyObject_TypeCheck(obj, reinterpret_cast<PyTypeObject *>(type)) == 0) {
+        PyErr_SetString(PyExc_TypeError, "expected clingo.theory.Theory");
+        return nullptr;
+    }
+    auto *o = py_theory_check(obj);
+    if (o == nullptr || !py_library_check(serial, o->serial, "theory")) {
+        return nullptr;
+    }
+    return &o->theory;
+}
 
 auto create_theory(PyObject *parent) -> PyObject * {
     auto theory_mod = PyGuard{nullptr};

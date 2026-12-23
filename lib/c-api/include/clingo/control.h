@@ -238,11 +238,31 @@ CLINGO_VISIBILITY_DEFAULT bool clingo_control_start_ground(clingo_control_t *con
                                                            size_t size, clingo_ground_event_handler_t const *handler,
                                                            void *data, clingo_ground_handle_t **handle);
 
+struct clingo_theory;
+
 //! Execute the default ground and solve flow after parsing.
 //!
+//! If a theory is given, it is used for all solve calls issued until the
+//! function returns, including the ones issued by the main function of a script
+//! or the incremental mode:
+//! - The theory is prepared at the beginning of each solve call.
+//! - Models and statistics are passed to the theory before they are passed to
+//!   the event handler of the solve call. They must not be passed to the theory
+//!   again.
+//! - If the theory implements a custom search, it replaces the solve call of
+//!   the default flow. It is not used by scripts and the incremental mode.
+//!
+//! The theory is not used if the program is converted instead of solved.
+//!
+//! The theory has to be registered before calling this function. It must not
+//! be destroyed before the control object and solve handles created while the
+//! function is running. Nested calls without a theory keep using the current
+//! one, and nested calls with a different theory fail.
+//!
 //! @param[in] control the target
+//! @param[in] theory the ::clingo_theory_t object to use (may be NULL)
 //! @return whether the call was successful
-CLINGO_VISIBILITY_DEFAULT bool clingo_control_main(clingo_control_t *control);
+CLINGO_VISIBILITY_DEFAULT bool clingo_control_main(clingo_control_t *control, struct clingo_theory const *theory);
 
 //! Get the map of constants.
 //!

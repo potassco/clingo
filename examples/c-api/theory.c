@@ -124,26 +124,12 @@ cleanup:
 
 // {{{1 application
 
-//! Forward models to the theory.
-static bool on_model(clingo_model_t *model, void *data, bool *goon) {
-    clingo_theory_t const *theory = (clingo_theory_t const *)data;
-    *goon = true;
-    return theory->on_model(theory->self, model);
-}
-
-//! Forward statistics to the theory.
-static bool on_stats(clingo_stats_t *stats, void *data) {
-    clingo_theory_t const *theory = (clingo_theory_t const *)data;
-    return theory->on_stats(theory->self, stats);
-}
-
 //! Simple example showing how to implement a theory and how to drive it.
 int main(void) {
     bool status = true;
 
     clingo_lib_t *lib = NULL;
     clingo_control_t *ctl = NULL;
-    clingo_solve_handle_t *hnd = NULL;
     clingo_theory_t theory;
     clingo_string_t name = {NULL, 0};
     int major = 0;
@@ -159,10 +145,6 @@ int main(void) {
     char const *arg_stats = "--stats";
     clingo_string_t args[] = {{arg_models, strlen(arg_models)}, {arg_stats, strlen(arg_stats)}};
     char const *prg = "1 {a; b; c}.";
-    char const *part_name = "base";
-    clingo_part_t part = {part_name, strlen(part_name), NULL, 0};
-    clingo_solve_event_handler_t seh = {&on_model, NULL, &on_stats, NULL, NULL};
-    clingo_solve_result_bitset_t res = clingo_solve_result_empty;
 
     memset(&theory, 0, sizeof(theory));
 
@@ -171,20 +153,14 @@ int main(void) {
     CHECK(theory.info(theory.self, &name, &major, &minor, &revision, NULL));
     printf("theory %.*s version %d.%d.%d\n", (int)name.size, name.data, major, minor, revision);
 
-    // register the theory, ground, and prepare the theory for solving
+    // register the theory and add a program
     CHECK(clingo_lib_new(clingo_lib_flags_fast_release | clingo_lib_flags_slotted, &lib));
     CHECK(clingo_control_new(lib, args, 2, NULL, &ctl));
     CHECK(theory.register_theory(theory.self, ctl));
     CHECK(clingo_control_parse_string(ctl, prg, strlen(prg)));
-    clingo_ground_result_t ground_res = clingo_ground_result_ok;
-    CHECK(clingo_control_ground(ctl, &part, 1, NULL, NULL, &ground_res));
-    CHECK(theory.prepare(theory.self, ctl));
 
-    // solve passing models and statistics to the theory
-    CHECK(clingo_control_solve(ctl, clingo_solve_mode_default, NULL, 0, &seh, &theory, &hnd));
-    CHECK(clingo_solve_handle_get(hnd, &res));
-    clingo_solve_handle_free(hnd);
-    hnd = NULL;
+    // ground and solve preparing the theory and passing models and statistics to it
+    CHECK(clingo_control_main(ctl, &theory));
 
     // print the statistics added by the theory
     CHECK(clingo_control_stats(ctl, &stats));
@@ -202,7 +178,6 @@ cleanup:
         fprintf(stderr, "Error: %.*s\n", (int)err_msg.size, err_msg.data);
     }
 
-    clingo_solve_handle_free(hnd);
     clingo_control_release(ctl);
     clingo_lib_release(lib);
     if (theory.destroy != NULL) {

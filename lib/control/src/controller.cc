@@ -644,16 +644,20 @@ class SolveEventHandlerAdapter : public Clasp::EventHandler {
     //! Construct a solve event handler adapter.
     //!
     //! @param searching flag cleared once the finish event has been delivered
+    //! @param hook optional hook called before the event handler
     SolveEventHandlerAdapter(CallbackLock &lock, std::atomic<bool> &searching, ModelImpl &mdl,
-                             Control::USolveEventHandler eh)
-        : lock_{&lock}, searching_{&searching}, mdl_{&mdl}, eh_{std::move(eh)} {}
+                             Control::USolveEventHandler eh, SSolveHook hook)
+        : lock_{&lock}, searching_{&searching}, mdl_{&mdl}, eh_{std::move(eh)}, hook_{std::move(hook)} {}
 
     //! Intercept and report models.
     auto onModel([[maybe_unused]] Clasp::Solver const &slv, Clasp::Model const &mdl) -> bool override {
-        if (eh_) {
+        if (eh_ || hook_) {
             auto guard = std::scoped_lock{*lock_};
             mdl_->set_model(&mdl);
-            return eh_->on_model(*mdl_);
+            if (hook_) {
+                hook_->on_model(*mdl_);
+            }
+            return !eh_ || eh_->on_model(*mdl_);
         }
         // NOTE: symbols added to a previous model must not carry over
         mdl_->set_model(&mdl);
@@ -671,17 +675,24 @@ class SolveEventHandlerAdapter : public Clasp::EventHandler {
             // NOTE: exceptions must not escape finish events because this can
             // interfere with solver cleanup; the first one is rethrown by
             // onFinalize
-            if (eh_) {
+            if (eh_ || hook_) {
                 try {
                     auto guard = std::scoped_lock{*lock_};
                     try {
                         if (auto *stats = mdl_->clasp().getStats(); stats != nullptr) {
-                            eh_->on_stats(*stats);
+                            if (hook_) {
+                                hook_->on_stats(*stats);
+                            }
+                            if (eh_) {
+                                eh_->on_stats(*stats);
+                            }
                         }
                     } catch (...) {
                         ptr_ = std::current_exception();
                     }
-                    eh_->on_finish(convert(res->summary->result));
+                    if (eh_) {
+                        eh_->on_finish(convert(res->summary->result));
+                    }
                 } catch (...) {
                     if (!ptr_) {
                         ptr_ = std::current_exception();
@@ -735,6 +746,7 @@ class SolveEventHandlerAdapter : public Clasp::EventHandler {
     ModelImpl *mdl_;
     Clasp::SumVec bound_;
     Control::USolveEventHandler eh_;
+    SSolveHook hook_;
     std::exception_ptr ptr_;
 };
 
@@ -794,8 +806,8 @@ class SolveHandleImpl : public SolveHandle {
     //! destructor
     //! @param simplify simplifies the program after a search that ended normally
     SolveHandleImpl(CallbackLock &lock, std::atomic<bool> &searching, ModelImpl &mdl, SolveMode mode,
-                    USolveEventHandler eh, HandleState &state, std::function<void()> simplify)
-        : eh_{lock, searching, mdl, std::move(eh)}, hnd_{mdl.clasp().solve(convert(mode), {}, &eh_)},
+                    USolveEventHandler eh, SSolveHook hook, HandleState &state, std::function<void()> simplify)
+        : eh_{lock, searching, mdl, std::move(eh), std::move(hook)}, hnd_{mdl.clasp().solve(convert(mode), {}, &eh_)},
           simplify_{std::move(simplify)}, state_{&state}, async_{intersects(mode, SolveMode::async)} {}
 
     //! Stop the search without finalizing it.
@@ -814,6 +826,12 @@ class SolveHandleImpl : public SolveHandle {
         }
         state_->open = false;
     }
+
+    //! Rethrow errors raised while finishing the search.
+    //!
+    //! This has to be called after the search has finished. Unlike get(), it
+    //! does not finalize the search and does not fail if it was interrupted.
+    void check() { eh_.onFinalize(); }
 
   private:
     auto do_get() -> SolveResult override {
@@ -1229,6 +1247,31 @@ struct Controller::Impl : BaseView {
     //! Ground and solve incrementally.
     void incmode_(Controller &controller);
 
+    //! Get the hook to use for solving.
+    //!
+    //! Returns null if the program is not solved. This includes convert modes,
+    //! in which clasp only solves an empty stand-in program.
+    [[nodiscard]] auto active_hook_() const -> SSolveHook {
+        return opts_.mode == AppMode::solve && opts_.backend_type == BackendType::clasp ? hook_ : nullptr;
+    }
+
+    //! Prepare the hook for solving.
+    void prepare_hook_() {
+        if (auto hook = active_hook_(); hook) {
+            preparing_ = true;
+            try {
+                hook->prepare();
+            } catch (...) {
+                preparing_ = false;
+                throw;
+            }
+            preparing_ = false;
+            // NOTE: the hook can modify the program
+            check_idle_();
+            grd_.check_usable();
+        }
+    }
+
     [[nodiscard]] auto do_bases() const -> Ground::Bases const & override { return grd_.base(); }
 
     [[nodiscard]] auto do_term_base() const -> TermBaseMap const & override { return terms_; }
@@ -1282,6 +1325,10 @@ struct Controller::Impl : BaseView {
     BuiltinIncludes includes_ = BuiltinIncludes::empty;
     void *data_ = nullptr;
     HandleState handle_;
+    //! The hook for solve calls while running the main function.
+    SSolveHook hook_;
+    //! Whether the hook is being prepared.
+    bool preparing_ = false;
     bool block_main_ = false;
 };
 
@@ -1645,8 +1692,23 @@ void Controller::keep_program() {
     }
 }
 
-void Controller::main() {
+void Controller::main(SSolveHook hook) {
     impl_->check_no_handle_();
+    if (hook && impl_->hook_ && !hook->equal(*impl_->hook_)) {
+        throw std::logic_error("main is already running with a different solve hook");
+    }
+    // NOTE: nested calls without a hook keep the current one
+    class HookGuard {
+      public:
+        HookGuard(SSolveHook &target, SSolveHook hook)
+            : target_{&target}, prev_{hook ? std::exchange(target, std::move(hook)) : target} {}
+        HookGuard(HookGuard &&other) = delete;
+        ~HookGuard() { *target_ = std::move(prev_); }
+
+      private:
+        SSolveHook *target_;
+        SSolveHook prev_;
+    } guard{impl_->hook_, std::move(hook)};
     if (!impl_->block_main_ && impl_->scripts_->callable("main", 0)) {
         enable_updates();
         impl_->scripts_->main(*this);
@@ -1660,7 +1722,9 @@ void Controller::main() {
             return;
         }
         bool inc = intersects(impl_->includes_, BuiltinIncludes::incmode);
-        if (impl_->opts_.mode == AppMode::solve && inc) {
+        // NOTE: a hook can solve multiple times
+        auto hook = impl_->active_hook_();
+        if (impl_->opts_.mode == AppMode::solve && (inc || hook)) {
             enable_updates();
         }
         if (inc) {
@@ -1668,8 +1732,11 @@ void Controller::main() {
         } else {
             auto const &parts = impl_->grd_.get_parts();
             ground(parts ? parts->elems() : Input::ProgramParamVec{{impl_->grd_.store().string("base"), {}}}, nullptr);
-            if (impl_->opts_.mode == AppMode::solve) {
-                solve(nullptr);
+            if (impl_->opts_.mode == AppMode::solve && (!hook || !hook->solve())) {
+                auto hnd = solve(nullptr);
+                if (auto *impl = dynamic_cast<SolveHandleImpl *>(hnd.get()); impl != nullptr) {
+                    impl->check();
+                }
             }
         }
     }
@@ -1685,14 +1752,18 @@ auto Controller::map_model(Clasp::Model const &mdl) -> Model & {
 auto Controller::solve(USolveEventHandler handler, PrgLitSpan assumptions, SolveMode mode) -> USolveHandle {
     // NOTE: solver threads of an active search may wait for the lock
     impl_->check_idle_();
-    impl_->lock_.enable(intersects(mode, SolveMode::lock));
-    auto guard = unlock_guard{impl_->lock_};
+    if (impl_->preparing_) {
+        throw std::logic_error("cannot solve while preparing to solve");
+    }
     impl_->grd_.check_usable();
     if (impl_->state_ == Impl::State::initial ||
         (impl_->state_ == Impl::State::solved && impl_->opts_.backend_type != BackendType::clasp)) {
         // we inject an empty ground to go to grounded state
         ground(Input::ProgramParamVec{}, nullptr);
     }
+    impl_->prepare_hook_();
+    impl_->lock_.enable(intersects(mode, SolveMode::lock));
+    auto guard = unlock_guard{impl_->lock_};
     auto prev_state = std::exchange(impl_->state_, Impl::State::solved);
     if (impl_->opts_.mode == AppMode::solve) {
         if (prev_state != Impl::State::solved) {
@@ -1725,7 +1796,8 @@ auto Controller::solve(USolveEventHandler handler, PrgLitSpan assumptions, Solve
             impl_->handle_ = {.open = true, .top_level = false};
             try {
                 return std::make_unique<SolveHandleImpl>(impl_->lock_, impl_->searching_, mdl, mode, std::move(handler),
-                                                         impl_->handle_, [impl = impl_.get()] { impl->simplify_(); });
+                                                         impl_->active_hook_(), impl_->handle_,
+                                                         [impl = impl_.get()] { impl->simplify_(); });
             } catch (...) {
                 impl_->searching_ = false;
                 impl_->handle_.open = false;
