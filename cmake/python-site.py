@@ -3,6 +3,7 @@ Print the directory where to install platform-specific Python modules.
 """
 
 from argparse import ArgumentParser
+from os.path import normpath
 from sysconfig import get_config_vars, get_path, get_preferred_scheme
 
 
@@ -19,13 +20,18 @@ def run():
     scheme = get_preferred_scheme("user" if args.user else "prefix")
     cvars = get_config_vars()
     if args.prefix is not None:
+        prefix = args.prefix
         # Debian's posix_local scheme inserts "local/" to redirect installs
-        # from /usr to /usr/local; with an explicit prefix this only adds a
+        # from /usr to /usr/local. Python only searches the resulting path for
+        # the prefix /usr/local; with other prefixes the scheme only adds a
         # spurious directory level.
         if scheme == "posix_local":
-            scheme = "posix_prefix"
-        cvars["base"] = args.prefix
-        cvars["platbase"] = args.prefix
+            if normpath(prefix) == "/usr/local":
+                prefix = "/usr"
+            else:
+                scheme = "posix_prefix"
+        cvars["base"] = prefix
+        cvars["platbase"] = prefix
     print(get_path("platlib", scheme, cvars))
 
 
