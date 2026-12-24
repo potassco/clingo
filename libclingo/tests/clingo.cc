@@ -64,6 +64,17 @@ TEST_CASE("C control facades and solve handle lifetime", "[control][lifetime]") 
     clingo_control_free(control);
 }
 
+TEST_CASE("C theory atoms opaque pointer round trip", "[control][lifetime]") {
+    clingo_control_t *control = nullptr;
+    REQUIRE(clingo_control_new(nullptr, 0, nullptr, nullptr, 20, &control));
+    clingo_theory_atoms_t const *atoms = nullptr;
+    REQUIRE(clingo_control_theory_atoms(control, &atoms));
+    size_t size = 1;
+    REQUIRE(clingo_theory_atoms_size(atoms, &size));
+    REQUIRE(size == 0);
+    clingo_control_free(control);
+}
+
 TEST_CASE("parse_term", "[clingo]") {
     MessageVec messages;
     Logger logger = [&messages](WarningCode code, char const *msg) { messages.emplace_back(code, msg); };
