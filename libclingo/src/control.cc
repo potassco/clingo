@@ -1211,7 +1211,6 @@ extern "C" void clingo_version(int *major, int *minor, int *revision) {
 
 // {{{1 backend
 
-struct clingo_backend : clingo_control_t {};
 
 extern "C" bool clingo_backend_begin(clingo_backend_t *backend) {
     GRINGO_CLINGO_TRY {
@@ -1374,22 +1373,24 @@ extern "C" bool clingo_backend_add_atom(clingo_backend_t *backend, clingo_symbol
 
 // {{{1 solve handle
 
-struct clingo_solve_handle : public Gringo::SolveFuture {};
+struct clingo_solve_handle {
+    Gringo::USolveFuture future;
+};
 
 extern "C" bool clingo_solve_handle_get(clingo_solve_handle_t *handle, clingo_solve_result_bitset_t *result) {
-    GRINGO_CLINGO_TRY { *result = handle->get(); }
+    GRINGO_CLINGO_TRY { *result = handle->future->get(); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" void clingo_solve_handle_wait(clingo_solve_handle_t *handle, double timeout, bool *result) {
     try {
-        *result = handle->wait(timeout);
+        *result = handle->future->wait(timeout);
     } catch (...) {
         std::terminate();
     }
 }
 extern "C" bool clingo_solve_handle_cancel(clingo_solve_handle_t *handle) {
-    GRINGO_CLINGO_TRY { handle->cancel(); }
+    GRINGO_CLINGO_TRY { handle->future->cancel(); }
     GRINGO_CLINGO_CATCH;
 }
 extern "C" bool clingo_solve_handle_close(clingo_solve_handle_t *handle) {
@@ -1401,23 +1402,23 @@ extern "C" bool clingo_solve_handle_close(clingo_solve_handle_t *handle) {
     GRINGO_CLINGO_CATCH;
 }
 extern "C" bool clingo_solve_handle_model(clingo_solve_handle_t *handle, clingo_model_t const **model) {
-    GRINGO_CLINGO_TRY { *model = handle->model(); }
+    GRINGO_CLINGO_TRY { *model = handle->future->model(); }
     GRINGO_CLINGO_CATCH;
 }
 extern "C" bool clingo_solve_handle_core(clingo_solve_handle_t *handle, clingo_literal_t const **core, size_t *size) {
     GRINGO_CLINGO_TRY {
-        auto core_span = handle->unsatCore();
+        auto core_span = handle->future->unsatCore();
         *core = core_span.first;
         *size = core_span.size;
     }
     GRINGO_CLINGO_CATCH;
 }
 extern "C" bool clingo_solve_handle_last(clingo_solve_handle_t *handle, clingo_model_t const **model) {
-    GRINGO_CLINGO_TRY { *model = handle->lastModel(); }
+    GRINGO_CLINGO_TRY { *model = handle->future->lastModel(); }
     GRINGO_CLINGO_CATCH;
 }
 extern "C" bool clingo_solve_handle_resume(clingo_solve_handle_t *handle) {
-    GRINGO_CLINGO_TRY { handle->resume(); }
+    GRINGO_CLINGO_TRY { handle->future->resume(); }
     GRINGO_CLINGO_CATCH;
 }
 
@@ -1891,7 +1892,6 @@ extern "C" bool clingo_ast_unpool(clingo_ast_t *ast, clingo_ast_unpool_type_bits
 
 // {{{1 control
 
-struct clingo_program_builder : clingo_control_t {};
 extern "C" bool clingo_program_builder_begin(clingo_program_builder_t *bld) {
     GRINGO_CLINGO_TRY { bld->beginAdd(); }
     GRINGO_CLINGO_CATCH;
@@ -2027,11 +2027,9 @@ extern "C" bool clingo_control_solve(clingo_control_t *control, clingo_solve_mod
                                      clingo_literal_t const *assumptions, size_t assumptions_size,
                                      clingo_solve_event_callback_t notify, void *data, clingo_solve_handle_t **handle) {
     GRINGO_CLINGO_TRY {
-        *handle = static_cast<clingo_solve_handle_t *>(
-            control
-                ->solve(Potassco::toSpan(assumptions, assumptions_size), mode,
-                        notify ? gringo_make_unique<ClingoSolveEventHandler>(notify, data) : nullptr)
-                .release());
+        *handle = new clingo_solve_handle_t{
+            control->solve(Potassco::toSpan(assumptions, assumptions_size), mode,
+                           notify ? gringo_make_unique<ClingoSolveEventHandler>(notify, data) : nullptr)};
     }
     GRINGO_CLINGO_CATCH;
 }

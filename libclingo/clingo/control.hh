@@ -289,6 +289,9 @@ struct clingo_control {
     virtual ~clingo_control() noexcept = default;
 };
 
+struct clingo_program_builder : clingo_control {};
+struct clingo_backend : clingo_program_builder {};
+
 namespace Gringo {
 
 // }}}1
