@@ -203,7 +203,7 @@ class UserStatistics : public Potassco::AbstractStatistics {
 };
 
 class ClingoSolveFuture;
-class ClingoControl : public clingo_control,
+class ClingoControl : public clingo_backend,
                       private ConfigProxy,
                       private SymbolicAtoms,
                       private Potassco::AbstractHeuristic {
