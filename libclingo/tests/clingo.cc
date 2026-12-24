@@ -24,6 +24,7 @@
 
 #include "clingo.hh"
 #include "tests.hh"
+
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -33,6 +34,46 @@
 #endif
 namespace Clingo {
 namespace Test {
+
+TEST_CASE("C control construction and destruction", "[control][lifetime]") {
+    clingo_control_t *control = nullptr;
+    REQUIRE(clingo_control_new(nullptr, 0, nullptr, nullptr, 20, &control));
+    clingo_control_free(control);
+}
+
+TEST_CASE("C control facades and solve handle lifetime", "[control][lifetime]") {
+    clingo_control_t *control = nullptr;
+    REQUIRE(clingo_control_new(nullptr, 0, nullptr, nullptr, 20, &control));
+    clingo_program_builder_t *builder = nullptr;
+    REQUIRE(clingo_program_builder_init(control, &builder));
+    REQUIRE(clingo_program_builder_begin(builder));
+    REQUIRE(clingo_program_builder_end(builder));
+    clingo_backend_t *backend = nullptr;
+    REQUIRE(clingo_control_backend(control, &backend));
+    REQUIRE(clingo_backend_begin(backend));
+    clingo_atom_t atom = 0;
+    REQUIRE(clingo_backend_add_atom(backend, nullptr, &atom));
+    REQUIRE(atom > 0);
+    REQUIRE(clingo_backend_end(backend));
+    clingo_solve_handle_t *handle = nullptr;
+    REQUIRE(clingo_control_solve(control, clingo_solve_mode_yield, nullptr, 0, nullptr, nullptr, &handle));
+    REQUIRE(clingo_solve_handle_resume(handle));
+    clingo_model_t const *model = nullptr;
+    REQUIRE(clingo_solve_handle_model(handle, &model));
+    REQUIRE(clingo_solve_handle_close(handle));
+    clingo_control_free(control);
+}
+
+TEST_CASE("C theory atoms opaque pointer round trip", "[control][lifetime]") {
+    clingo_control_t *control = nullptr;
+    REQUIRE(clingo_control_new(nullptr, 0, nullptr, nullptr, 20, &control));
+    clingo_theory_atoms_t const *atoms = nullptr;
+    REQUIRE(clingo_control_theory_atoms(control, &atoms));
+    size_t size = 1;
+    REQUIRE(clingo_theory_atoms_size(atoms, &size));
+    REQUIRE(size == 0);
+    clingo_control_free(control);
+}
 
 TEST_CASE("parse_term", "[clingo]") {
     MessageVec messages;

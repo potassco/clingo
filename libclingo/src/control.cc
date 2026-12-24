@@ -34,6 +34,7 @@
 #include <clingo/clingo_app.hh>
 #include <clingo/clingocontrol.hh>
 #include <cstdarg>
+#include <type_traits>
 #include <gringo/input/groundtermparser.hh>
 #include <gringo/input/nongroundparser.hh>
 #include <gringo/input/programbuilder.hh>
@@ -493,30 +494,41 @@ extern "C" bool clingo_symbolic_atoms_is_valid(clingo_symbolic_atoms_t const *do
     GRINGO_CLINGO_CATCH;
 }
 
+template <class Real, class Opaque>
+static auto opaque_target(Opaque *pointer)
+    -> typename std::conditional<std::is_const<Opaque>::value, Real const *, Real *>::type {
+    using Result = typename std::conditional<std::is_const<Opaque>::value, Real const *, Real *>::type;
+    return reinterpret_cast<Result>(pointer);
+}
+
 // {{{1 theory atoms
 
-struct clingo_theory_atoms : Gringo::Output::DomainData {};
+struct clingo_theory_atoms {};
+
+static Gringo::Output::DomainData const *theory_data(clingo_theory_atoms_t const *atoms) {
+    return reinterpret_cast<Gringo::Output::DomainData const *>(atoms);
+}
 
 extern "C" bool clingo_theory_atoms_term_type(clingo_theory_atoms_t const *atoms, clingo_id_t value,
                                               clingo_theory_term_type_t *ret) {
-    GRINGO_CLINGO_TRY { *ret = static_cast<clingo_theory_term_type_t>(atoms->termType(value)); }
+    GRINGO_CLINGO_TRY { *ret = static_cast<clingo_theory_term_type_t>(theory_data(atoms)->termType(value)); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_theory_atoms_term_number(clingo_theory_atoms_t const *atoms, clingo_id_t value, int *ret) {
-    GRINGO_CLINGO_TRY { *ret = atoms->termNum(value); }
+    GRINGO_CLINGO_TRY { *ret = theory_data(atoms)->termNum(value); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_theory_atoms_term_name(clingo_theory_atoms_t const *atoms, clingo_id_t value, char const **ret) {
-    GRINGO_CLINGO_TRY { *ret = atoms->termName(value); }
+    GRINGO_CLINGO_TRY { *ret = theory_data(atoms)->termName(value); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_theory_atoms_term_arguments(clingo_theory_atoms_t const *atoms, clingo_id_t value,
                                                    clingo_id_t const **ret, size_t *n) {
     GRINGO_CLINGO_TRY {
-        auto span = atoms->termArgs(value);
+        auto span = theory_data(atoms)->termArgs(value);
         *ret = span.first;
         *n = span.size;
     }
@@ -526,7 +538,7 @@ extern "C" bool clingo_theory_atoms_term_arguments(clingo_theory_atoms_t const *
 extern "C" bool clingo_theory_atoms_element_tuple(clingo_theory_atoms_t const *atoms, clingo_id_t value,
                                                   clingo_id_t const **ret, size_t *n) {
     GRINGO_CLINGO_TRY {
-        auto span = atoms->elemTuple(value);
+        auto span = theory_data(atoms)->elemTuple(value);
         *ret = span.first;
         *n = span.size;
     }
@@ -536,7 +548,7 @@ extern "C" bool clingo_theory_atoms_element_tuple(clingo_theory_atoms_t const *a
 extern "C" bool clingo_theory_atoms_element_condition(clingo_theory_atoms_t const *atoms, clingo_id_t value,
                                                       clingo_literal_t const **ret, size_t *n) {
     GRINGO_CLINGO_TRY {
-        auto span = atoms->elemCond(value);
+        auto span = theory_data(atoms)->elemCond(value);
         *ret = span.first;
         *n = span.size;
     }
@@ -545,14 +557,14 @@ extern "C" bool clingo_theory_atoms_element_condition(clingo_theory_atoms_t cons
 
 extern "C" bool clingo_theory_atoms_element_condition_id(clingo_theory_atoms_t const *atoms, clingo_id_t value,
                                                          clingo_literal_t *ret) {
-    GRINGO_CLINGO_TRY { *ret = atoms->elemCondLit(value); }
+    GRINGO_CLINGO_TRY { *ret = theory_data(atoms)->elemCondLit(value); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_theory_atoms_atom_elements(clingo_theory_atoms_t const *atoms, clingo_id_t value,
                                                   clingo_id_t const **ret, size_t *n) {
     GRINGO_CLINGO_TRY {
-        auto span = atoms->atomElems(value);
+        auto span = theory_data(atoms)->atomElems(value);
         *ret = span.first;
         *n = span.size;
     }
@@ -560,25 +572,25 @@ extern "C" bool clingo_theory_atoms_atom_elements(clingo_theory_atoms_t const *a
 }
 
 extern "C" bool clingo_theory_atoms_atom_term(clingo_theory_atoms_t const *atoms, clingo_id_t value, clingo_id_t *ret) {
-    GRINGO_CLINGO_TRY { *ret = atoms->atomTerm(value); }
+    GRINGO_CLINGO_TRY { *ret = theory_data(atoms)->atomTerm(value); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_theory_atoms_atom_has_guard(clingo_theory_atoms_t const *atoms, clingo_id_t value, bool *ret) {
-    GRINGO_CLINGO_TRY { *ret = atoms->atomHasGuard(value); }
+    GRINGO_CLINGO_TRY { *ret = theory_data(atoms)->atomHasGuard(value); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_theory_atoms_atom_literal(clingo_theory_atoms_t const *atoms, clingo_id_t value,
                                                  clingo_literal_t *ret) {
-    GRINGO_CLINGO_TRY { *ret = atoms->atomLit(value); }
+    GRINGO_CLINGO_TRY { *ret = theory_data(atoms)->atomLit(value); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_theory_atoms_atom_guard(clingo_theory_atoms_t const *atoms, clingo_id_t value,
                                                char const **ret_op, clingo_id_t *ret_term) {
     GRINGO_CLINGO_TRY {
-        auto guard = atoms->atomGuard(value);
+        auto guard = theory_data(atoms)->atomGuard(value);
         *ret_op = guard.first;
         *ret_term = guard.second;
     }
@@ -586,14 +598,14 @@ extern "C" bool clingo_theory_atoms_atom_guard(clingo_theory_atoms_t const *atom
 }
 
 extern "C" bool clingo_theory_atoms_size(clingo_theory_atoms_t const *atoms, size_t *ret) {
-    GRINGO_CLINGO_TRY { *ret = atoms->numAtoms(); }
+    GRINGO_CLINGO_TRY { *ret = theory_data(atoms)->numAtoms(); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_theory_atoms_term_to_string_size(clingo_theory_atoms_t const *atoms, clingo_id_t value,
                                                         size_t *n) {
     GRINGO_CLINGO_TRY {
-        *n = print_size([atoms, value](std::ostream &out) { out << atoms->termStr(value); });
+        *n = print_size([atoms, value](std::ostream &out) { out << theory_data(atoms)->termStr(value); });
     }
     GRINGO_CLINGO_CATCH;
 }
@@ -601,7 +613,7 @@ extern "C" bool clingo_theory_atoms_term_to_string_size(clingo_theory_atoms_t co
 extern "C" bool clingo_theory_atoms_term_to_string(clingo_theory_atoms_t const *atoms, clingo_id_t value, char *ret,
                                                    size_t n) {
     GRINGO_CLINGO_TRY {
-        print(ret, n, [atoms, value](std::ostream &out) { out << atoms->termStr(value); });
+        print(ret, n, [atoms, value](std::ostream &out) { out << theory_data(atoms)->termStr(value); });
     }
     GRINGO_CLINGO_CATCH;
 }
@@ -609,7 +621,7 @@ extern "C" bool clingo_theory_atoms_term_to_string(clingo_theory_atoms_t const *
 extern "C" bool clingo_theory_atoms_element_to_string_size(clingo_theory_atoms_t const *atoms, clingo_id_t value,
                                                            size_t *n) {
     GRINGO_CLINGO_TRY {
-        *n = print_size([atoms, value](std::ostream &out) { out << atoms->elemStr(value); });
+        *n = print_size([atoms, value](std::ostream &out) { out << theory_data(atoms)->elemStr(value); });
     }
     GRINGO_CLINGO_CATCH;
 }
@@ -617,7 +629,7 @@ extern "C" bool clingo_theory_atoms_element_to_string_size(clingo_theory_atoms_t
 extern "C" bool clingo_theory_atoms_element_to_string(clingo_theory_atoms_t const *atoms, clingo_id_t value, char *ret,
                                                       size_t n) {
     GRINGO_CLINGO_TRY {
-        print(ret, n, [atoms, value](std::ostream &out) { out << atoms->elemStr(value); });
+        print(ret, n, [atoms, value](std::ostream &out) { out << theory_data(atoms)->elemStr(value); });
     }
     GRINGO_CLINGO_CATCH;
 }
@@ -625,7 +637,7 @@ extern "C" bool clingo_theory_atoms_element_to_string(clingo_theory_atoms_t cons
 extern "C" bool clingo_theory_atoms_atom_to_string_size(clingo_theory_atoms_t const *atoms, clingo_id_t value,
                                                         size_t *n) {
     GRINGO_CLINGO_TRY {
-        *n = print_size([atoms, value](std::ostream &out) { out << atoms->atomStr(value); });
+        *n = print_size([atoms, value](std::ostream &out) { out << theory_data(atoms)->atomStr(value); });
     }
     GRINGO_CLINGO_CATCH;
 }
@@ -633,63 +645,63 @@ extern "C" bool clingo_theory_atoms_atom_to_string_size(clingo_theory_atoms_t co
 extern "C" bool clingo_theory_atoms_atom_to_string(clingo_theory_atoms_t const *atoms, clingo_id_t value, char *ret,
                                                    size_t n) {
     GRINGO_CLINGO_TRY {
-        print(ret, n, [atoms, value](std::ostream &out) { out << atoms->atomStr(value); });
+        print(ret, n, [atoms, value](std::ostream &out) { out << theory_data(atoms)->atomStr(value); });
     }
     GRINGO_CLINGO_CATCH;
 }
 
 // {{{1 assignment
 
-struct clingo_assignment : public Potassco::AbstractAssignment {};
+struct clingo_assignment {};
 
-extern "C" bool clingo_assignment_has_conflict(clingo_assignment_t const *ass) { return ass->hasConflict(); }
+extern "C" bool clingo_assignment_has_conflict(clingo_assignment_t const *ass) { return opaque_target<Potassco::AbstractAssignment>(ass)->hasConflict(); }
 
-extern "C" uint32_t clingo_assignment_decision_level(clingo_assignment_t const *ass) { return ass->level(); }
+extern "C" uint32_t clingo_assignment_decision_level(clingo_assignment_t const *ass) { return opaque_target<Potassco::AbstractAssignment>(ass)->level(); }
 
-extern "C" uint32_t clingo_assignment_root_level(clingo_assignment_t const *ass) { return ass->rootLevel(); }
+extern "C" uint32_t clingo_assignment_root_level(clingo_assignment_t const *ass) { return opaque_target<Potassco::AbstractAssignment>(ass)->rootLevel(); }
 
 extern "C" bool clingo_assignment_has_literal(clingo_assignment_t const *ass, clingo_literal_t lit) {
-    return ass->hasLit(lit);
+    return opaque_target<Potassco::AbstractAssignment>(ass)->hasLit(lit);
 }
 
 extern "C" bool clingo_assignment_truth_value(clingo_assignment_t const *ass, clingo_literal_t lit,
                                               clingo_truth_value_t *ret) {
-    GRINGO_CLINGO_TRY { *ret = ass->value(lit); }
+    GRINGO_CLINGO_TRY { *ret = opaque_target<Potassco::AbstractAssignment>(ass)->value(lit); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_assignment_level(clingo_assignment_t const *ass, clingo_literal_t lit, uint32_t *ret) {
-    GRINGO_CLINGO_TRY { *ret = ass->level(lit); }
+    GRINGO_CLINGO_TRY { *ret = opaque_target<Potassco::AbstractAssignment>(ass)->level(lit); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_assignment_decision(clingo_assignment_t const *ass, uint32_t level, clingo_literal_t *ret) {
-    GRINGO_CLINGO_TRY { *ret = ass->decision(level); }
+    GRINGO_CLINGO_TRY { *ret = opaque_target<Potassco::AbstractAssignment>(ass)->decision(level); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_assignment_is_fixed(clingo_assignment_t const *ass, clingo_literal_t lit, bool *ret) {
-    GRINGO_CLINGO_TRY { *ret = ass->isFixed(lit); }
+    GRINGO_CLINGO_TRY { *ret = opaque_target<Potassco::AbstractAssignment>(ass)->isFixed(lit); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_assignment_is_true(clingo_assignment_t const *ass, clingo_literal_t lit, bool *ret) {
-    GRINGO_CLINGO_TRY { *ret = ass->isTrue(lit); }
+    GRINGO_CLINGO_TRY { *ret = opaque_target<Potassco::AbstractAssignment>(ass)->isTrue(lit); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_assignment_is_false(clingo_assignment_t const *ass, clingo_literal_t lit, bool *ret) {
-    GRINGO_CLINGO_TRY { *ret = ass->isFalse(lit); }
+    GRINGO_CLINGO_TRY { *ret = opaque_target<Potassco::AbstractAssignment>(ass)->isFalse(lit); }
     GRINGO_CLINGO_CATCH;
 }
 
-extern "C" size_t clingo_assignment_size(clingo_assignment_t const *assignment) { return assignment->size(); }
+extern "C" size_t clingo_assignment_size(clingo_assignment_t const *assignment) { return opaque_target<Potassco::AbstractAssignment>(assignment)->size(); }
 
-extern "C" bool clingo_assignment_is_total(clingo_assignment_t const *assignment) { return assignment->isTotal(); }
+extern "C" bool clingo_assignment_is_total(clingo_assignment_t const *assignment) { return opaque_target<Potassco::AbstractAssignment>(assignment)->isTotal(); }
 
 extern "C" bool clingo_assignment_at(clingo_assignment_t const *assignment, size_t offset, clingo_literal_t *literal) {
     GRINGO_CLINGO_TRY {
-        if (offset >= assignment->size()) {
+        if (offset >= opaque_target<Potassco::AbstractAssignment>(assignment)->size()) {
             throw std::runtime_error("invalid offset");
         }
         *literal = numeric_cast<clingo_literal_t>(offset + 1);
@@ -698,23 +710,23 @@ extern "C" bool clingo_assignment_at(clingo_assignment_t const *assignment, size
 }
 
 extern "C" bool clingo_assignment_trail_size(clingo_assignment_t const *assignment, uint32_t *ret) {
-    GRINGO_CLINGO_TRY { *ret = assignment->trailSize(); }
+    GRINGO_CLINGO_TRY { *ret = opaque_target<Potassco::AbstractAssignment>(assignment)->trailSize(); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_assignment_trail_begin(clingo_assignment_t const *assignment, uint32_t level, uint32_t *ret) {
-    GRINGO_CLINGO_TRY { *ret = assignment->trailBegin(level); }
+    GRINGO_CLINGO_TRY { *ret = opaque_target<Potassco::AbstractAssignment>(assignment)->trailBegin(level); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_assignment_trail_end(clingo_assignment_t const *assignment, uint32_t level, uint32_t *ret) {
-    GRINGO_CLINGO_TRY { *ret = assignment->trailEnd(level); }
+    GRINGO_CLINGO_TRY { *ret = opaque_target<Potassco::AbstractAssignment>(assignment)->trailEnd(level); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_assignment_trail_at(clingo_assignment_t const *assignment, uint32_t offset,
                                            clingo_literal_t *ret) {
-    GRINGO_CLINGO_TRY { *ret = assignment->trailAt(offset); }
+    GRINGO_CLINGO_TRY { *ret = opaque_target<Potassco::AbstractAssignment>(assignment)->trailAt(offset); }
     GRINGO_CLINGO_CATCH;
 }
 
@@ -763,7 +775,7 @@ extern "C" bool clingo_propagate_init_symbolic_atoms(clingo_propagate_init_t con
 
 extern "C" bool clingo_propagate_init_theory_atoms(clingo_propagate_init_t const *init,
                                                    clingo_theory_atoms_t const **ret) {
-    GRINGO_CLINGO_TRY { *ret = static_cast<clingo_theory_atoms const *>(&init->theory()); }
+    GRINGO_CLINGO_TRY { *ret = reinterpret_cast<clingo_theory_atoms const *>(&init->theory()); }
     GRINGO_CLINGO_CATCH;
 }
 
@@ -785,7 +797,7 @@ extern "C" clingo_propagator_undo_mode_t clingo_propagate_init_get_undo_mode(cli
 }
 
 extern "C" clingo_assignment_t const *clingo_propagate_init_assignment(clingo_propagate_init_t const *init) {
-    return static_cast<clingo_assignment_t const *>(&init->assignment());
+    return reinterpret_cast<clingo_assignment_t const *>(&init->assignment());
 }
 
 extern "C" bool clingo_propagate_init_add_literal(clingo_propagate_init_t *init, bool freeze, clingo_literal_t *ret) {
@@ -824,47 +836,47 @@ extern "C" bool clingo_propagate_init_propagate(clingo_propagate_init_t *init, b
 
 // {{{1 propagate control
 
-struct clingo_propagate_control : Potassco::AbstractSolver {};
+struct clingo_propagate_control {};
 
-extern "C" clingo_id_t clingo_propagate_control_thread_id(clingo_propagate_control_t const *ctl) { return ctl->id(); }
+extern "C" clingo_id_t clingo_propagate_control_thread_id(clingo_propagate_control_t const *ctl) { return opaque_target<Potassco::AbstractSolver>(ctl)->id(); }
 
 extern "C" clingo_assignment_t const *clingo_propagate_control_assignment(clingo_propagate_control_t const *ctl) {
-    return static_cast<clingo_assignment_t const *>(&ctl->assignment());
+    return reinterpret_cast<clingo_assignment_t const *>(&opaque_target<Potassco::AbstractSolver>(ctl)->assignment());
 }
 
 extern "C" bool clingo_propagate_control_add_clause(clingo_propagate_control_t *ctl, clingo_literal_t const *clause,
                                                     size_t n, clingo_clause_type_t prop, bool *ret) {
-    GRINGO_CLINGO_TRY { *ret = ctl->addClause({clause, n}, Potassco::Clause_t(prop)); }
+    GRINGO_CLINGO_TRY { *ret = opaque_target<Potassco::AbstractSolver>(ctl)->addClause({clause, n}, Potassco::Clause_t(prop)); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_propagate_control_propagate(clingo_propagate_control_t *ctl, bool *ret) {
-    GRINGO_CLINGO_TRY { *ret = ctl->propagate(); }
+    GRINGO_CLINGO_TRY { *ret = opaque_target<Potassco::AbstractSolver>(ctl)->propagate(); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_propagate_control_add_literal(clingo_propagate_control_t *control, clingo_literal_t *result) {
-    GRINGO_CLINGO_TRY { *result = control->addVariable(); }
+    GRINGO_CLINGO_TRY { *result = opaque_target<Potassco::AbstractSolver>(control)->addVariable(); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_propagate_control_add_watch(clingo_propagate_control_t *control, clingo_literal_t literal) {
-    GRINGO_CLINGO_TRY { control->addWatch(literal); }
+    GRINGO_CLINGO_TRY { opaque_target<Potassco::AbstractSolver>(control)->addWatch(literal); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_propagate_control_has_watch(clingo_propagate_control_t const *control,
                                                    clingo_literal_t literal) {
-    return control->hasWatch(literal);
+    return opaque_target<Potassco::AbstractSolver>(control)->hasWatch(literal);
 }
 
 extern "C" void clingo_propagate_control_remove_watch(clingo_propagate_control_t *control, clingo_literal_t literal) {
-    control->removeWatch(literal);
+    opaque_target<Potassco::AbstractSolver>(control)->removeWatch(literal);
 }
 
 // {{{1 model
 
-struct clingo_solve_control : clingo_model {};
+struct clingo_solve_control {};
 
 extern "C" bool clingo_model_thread_id(clingo_model_t const *ctl, clingo_id_t *ret) {
     GRINGO_CLINGO_TRY { *ret = ctl->threadId(); }
@@ -872,13 +884,13 @@ extern "C" bool clingo_model_thread_id(clingo_model_t const *ctl, clingo_id_t *r
 }
 
 extern "C" bool clingo_solve_control_add_clause(clingo_solve_control_t *ctl, clingo_literal_t const *clause, size_t n) {
-    GRINGO_CLINGO_TRY { ctl->addClause(Potassco::toSpan(clause, n)); }
+    GRINGO_CLINGO_TRY { opaque_target<clingo_model>(ctl)->addClause(Potassco::toSpan(clause, n)); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_solve_control_symbolic_atoms(clingo_solve_control_t const *control,
                                                     clingo_symbolic_atoms_t const **atoms) {
-    GRINGO_CLINGO_TRY { *atoms = &control->getDomain(); }
+    GRINGO_CLINGO_TRY { *atoms = &opaque_target<clingo_model>(control)->getDomain(); }
     GRINGO_CLINGO_CATCH;
 }
 extern "C" bool clingo_model_contains(clingo_model_t const *m, clingo_symbol_t atom, bool *ret) {
@@ -953,7 +965,7 @@ extern "C" bool clingo_model_extend(clingo_model_t *model, clingo_symbol_t const
 }
 
 extern "C" bool clingo_model_context(clingo_model_t const *m, clingo_solve_control_t **ret) {
-    GRINGO_CLINGO_TRY { *ret = static_cast<clingo_solve_control_t *>(const_cast<clingo_model_t *>(m)); }
+    GRINGO_CLINGO_TRY { *ret = reinterpret_cast<clingo_solve_control_t *>(const_cast<clingo_model_t *>(m)); }
     GRINGO_CLINGO_CATCH;
 }
 
@@ -979,13 +991,13 @@ extern "C" bool clingo_model_is_consequence(clingo_model_t const *model, clingo_
 
 // {{{1 configuration
 
-struct clingo_configuration : ConfigProxy {};
+struct clingo_configuration {};
 
 extern "C" bool clingo_configuration_type(clingo_configuration_t const *conf, clingo_id_t key,
                                           clingo_configuration_type_bitset_t *ret) {
     GRINGO_CLINGO_TRY {
         int map_size, array_size, value_size;
-        conf->getKeyInfo(key, &map_size, &array_size, nullptr, &value_size);
+        opaque_target<ConfigProxy>(conf)->getKeyInfo(key, &map_size, &array_size, nullptr, &value_size);
         *ret = 0;
         if (map_size > 0) {
             *ret |= clingo_configuration_type_map;
@@ -1002,26 +1014,26 @@ extern "C" bool clingo_configuration_type(clingo_configuration_t const *conf, cl
 
 extern "C" bool clingo_configuration_map_at(clingo_configuration_t const *conf, clingo_id_t key, char const *name,
                                             clingo_id_t *subkey) {
-    GRINGO_CLINGO_TRY { *subkey = conf->getSubKey(key, name); }
+    GRINGO_CLINGO_TRY { *subkey = opaque_target<ConfigProxy>(conf)->getSubKey(key, name); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_configuration_map_has_subkey(clingo_configuration_t const *conf, clingo_id_t key,
                                                     char const *name, bool *result) {
-    GRINGO_CLINGO_TRY { *result = conf->hasSubKey(key, name); }
+    GRINGO_CLINGO_TRY { *result = opaque_target<ConfigProxy>(conf)->hasSubKey(key, name); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_configuration_map_subkey_name(clingo_configuration_t const *conf, clingo_id_t key, size_t index,
                                                      char const **name) {
-    GRINGO_CLINGO_TRY { *name = conf->getSubKeyName(key, numeric_cast<unsigned>(index)); }
+    GRINGO_CLINGO_TRY { *name = opaque_target<ConfigProxy>(conf)->getSubKeyName(key, numeric_cast<unsigned>(index)); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_configuration_map_size(clingo_configuration_t const *conf, clingo_id_t key, size_t *ret) {
     GRINGO_CLINGO_TRY {
         int n;
-        conf->getKeyInfo(key, &n, nullptr, nullptr, nullptr);
+        opaque_target<ConfigProxy>(conf)->getKeyInfo(key, &n, nullptr, nullptr, nullptr);
         if (n < 0) {
             throw std::runtime_error("not an array");
         }
@@ -1032,14 +1044,14 @@ extern "C" bool clingo_configuration_map_size(clingo_configuration_t const *conf
 
 extern "C" bool clingo_configuration_array_at(clingo_configuration_t const *conf, clingo_id_t key, size_t idx,
                                               clingo_id_t *ret) {
-    GRINGO_CLINGO_TRY { *ret = conf->getArrKey(key, numeric_cast<unsigned>(idx)); }
+    GRINGO_CLINGO_TRY { *ret = opaque_target<ConfigProxy>(conf)->getArrKey(key, numeric_cast<unsigned>(idx)); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_configuration_array_size(clingo_configuration_t const *conf, clingo_id_t key, size_t *ret) {
     GRINGO_CLINGO_TRY {
         int n;
-        conf->getKeyInfo(key, nullptr, &n, nullptr, nullptr);
+        opaque_target<ConfigProxy>(conf)->getKeyInfo(key, nullptr, &n, nullptr, nullptr);
         if (n < 0) {
             throw std::runtime_error("not an array");
         }
@@ -1049,14 +1061,14 @@ extern "C" bool clingo_configuration_array_size(clingo_configuration_t const *co
 }
 
 extern "C" bool clingo_configuration_root(clingo_configuration_t const *conf, clingo_id_t *ret) {
-    GRINGO_CLINGO_TRY { *ret = conf->getRootKey(); }
+    GRINGO_CLINGO_TRY { *ret = opaque_target<ConfigProxy>(conf)->getRootKey(); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_configuration_description(clingo_configuration_t const *conf, clingo_id_t key,
                                                  char const **ret) {
     GRINGO_CLINGO_TRY {
-        conf->getKeyInfo(key, nullptr, nullptr, ret, nullptr);
+        opaque_target<ConfigProxy>(conf)->getKeyInfo(key, nullptr, nullptr, ret, nullptr);
         if (!ret) {
             throw std::runtime_error("no description");
         }
@@ -1067,7 +1079,7 @@ extern "C" bool clingo_configuration_description(clingo_configuration_t const *c
 extern "C" bool clingo_configuration_value_get_size(clingo_configuration_t const *conf, clingo_id_t key, size_t *n) {
     GRINGO_CLINGO_TRY {
         std::string value;
-        conf->getKeyValue(key, value);
+        opaque_target<ConfigProxy>(conf)->getKeyValue(key, value);
         *n = value.size() + 1;
     }
     GRINGO_CLINGO_CATCH;
@@ -1077,7 +1089,7 @@ extern "C" bool clingo_configuration_value_get(clingo_configuration_t const *con
                                                size_t n) {
     GRINGO_CLINGO_TRY {
         std::string value;
-        conf->getKeyValue(key, value);
+        opaque_target<ConfigProxy>(conf)->getKeyValue(key, value);
         if (n < value.size() + 1) {
             throw std::length_error("not enough space");
         }
@@ -1087,14 +1099,14 @@ extern "C" bool clingo_configuration_value_get(clingo_configuration_t const *con
 }
 
 extern "C" bool clingo_configuration_value_set(clingo_configuration_t *conf, clingo_id_t key, char const *val) {
-    GRINGO_CLINGO_TRY { conf->setKeyValue(key, val); }
+    GRINGO_CLINGO_TRY { opaque_target<ConfigProxy>(conf)->setKeyValue(key, val); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_configuration_value_is_assigned(clingo_configuration_t const *conf, clingo_id_t key, bool *ret) {
     GRINGO_CLINGO_TRY {
         int n = 0;
-        conf->getKeyInfo(key, nullptr, nullptr, nullptr, &n);
+        opaque_target<ConfigProxy>(conf)->getKeyInfo(key, nullptr, nullptr, nullptr, &n);
         if (n < 0) {
             throw std::runtime_error("not a value");
         }
@@ -1105,37 +1117,37 @@ extern "C" bool clingo_configuration_value_is_assigned(clingo_configuration_t co
 
 // {{{1 statistics
 
-struct clingo_statistic : public Potassco::AbstractStatistics {};
+struct clingo_statistic {};
 
 extern "C" bool clingo_statistics_root(clingo_statistics_t const *stats, uint64_t *ret) {
-    GRINGO_CLINGO_TRY { *ret = stats->root(); }
+    GRINGO_CLINGO_TRY { *ret = opaque_target<Potassco::AbstractStatistics>(stats)->root(); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_statistics_type(clingo_statistics_t const *stats, uint64_t key, clingo_statistics_type_t *ret) {
-    GRINGO_CLINGO_TRY { *ret = stats->type(key); }
+    GRINGO_CLINGO_TRY { *ret = opaque_target<Potassco::AbstractStatistics>(stats)->type(key); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_statistics_array_size(clingo_statistics_t const *stats, uint64_t key, size_t *ret) {
-    GRINGO_CLINGO_TRY { *ret = stats->size(key); }
+    GRINGO_CLINGO_TRY { *ret = opaque_target<Potassco::AbstractStatistics>(stats)->size(key); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_statistics_array_at(clingo_statistics_t const *stats, uint64_t key, size_t index,
                                            uint64_t *ret) {
-    GRINGO_CLINGO_TRY { *ret = stats->at(key, index); }
+    GRINGO_CLINGO_TRY { *ret = opaque_target<Potassco::AbstractStatistics>(stats)->at(key, index); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_statistics_array_push(clingo_statistics_t *stats, uint64_t key, clingo_statistics_type_t type,
                                              uint64_t *ret) {
-    GRINGO_CLINGO_TRY { *ret = stats->push(key, static_cast<Potassco::Statistics_t>(type)); }
+    GRINGO_CLINGO_TRY { *ret = opaque_target<Potassco::AbstractStatistics>(stats)->push(key, static_cast<Potassco::Statistics_t>(type)); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_statistics_map_size(clingo_statistics_t const *stats, uint64_t key, size_t *n) {
-    GRINGO_CLINGO_TRY { *n = stats->size(key); }
+    GRINGO_CLINGO_TRY { *n = opaque_target<Potassco::AbstractStatistics>(stats)->size(key); }
     GRINGO_CLINGO_CATCH;
 }
 
@@ -1143,36 +1155,36 @@ extern "C" bool clingo_statistics_map_has_subkey(clingo_statistics_t const *stat
                                                  bool *result) {
     GRINGO_CLINGO_TRY {
         uint64_t temp;
-        *result = stats->find(key, name, &temp);
+        *result = opaque_target<Potassco::AbstractStatistics>(stats)->find(key, name, &temp);
     }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_statistics_map_subkey_name(clingo_statistics_t const *stats, uint64_t key, size_t index,
                                                   char const **name) {
-    GRINGO_CLINGO_TRY { *name = stats->key(key, index); }
+    GRINGO_CLINGO_TRY { *name = opaque_target<Potassco::AbstractStatistics>(stats)->key(key, index); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_statistics_map_at(clingo_statistics_t const *stats, uint64_t key, char const *name,
                                          uint64_t *ret) {
-    GRINGO_CLINGO_TRY { *ret = stats->get(key, name); }
+    GRINGO_CLINGO_TRY { *ret = opaque_target<Potassco::AbstractStatistics>(stats)->get(key, name); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_statistics_map_add_subkey(clingo_statistics_t *stats, uint64_t key, char const *name,
                                                  clingo_statistics_type_t type, uint64_t *ret) {
-    GRINGO_CLINGO_TRY { *ret = stats->add(key, name, static_cast<Potassco::Statistics_t>(type)); }
+    GRINGO_CLINGO_TRY { *ret = opaque_target<Potassco::AbstractStatistics>(stats)->add(key, name, static_cast<Potassco::Statistics_t>(type)); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_statistics_value_get(clingo_statistics_t const *stats, uint64_t key, double *value) {
-    GRINGO_CLINGO_TRY { *value = stats->value(key); }
+    GRINGO_CLINGO_TRY { *value = opaque_target<Potassco::AbstractStatistics>(stats)->value(key); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_statistics_value_set(clingo_statistics_t *stats, uint64_t key, double value) {
-    GRINGO_CLINGO_TRY { stats->set(key, value); }
+    GRINGO_CLINGO_TRY { opaque_target<Potassco::AbstractStatistics>(stats)->set(key, value); }
     GRINGO_CLINGO_CATCH;
 }
 
@@ -1211,7 +1223,6 @@ extern "C" void clingo_version(int *major, int *minor, int *revision) {
 
 // {{{1 backend
 
-struct clingo_backend : clingo_control_t {};
 
 extern "C" bool clingo_backend_begin(clingo_backend_t *backend) {
     GRINGO_CLINGO_TRY {
@@ -1374,50 +1385,54 @@ extern "C" bool clingo_backend_add_atom(clingo_backend_t *backend, clingo_symbol
 
 // {{{1 solve handle
 
-struct clingo_solve_handle : public Gringo::SolveFuture {};
+struct clingo_solve_handle {};
+
+static Gringo::SolveFuture *future(clingo_solve_handle_t *handle) {
+    return reinterpret_cast<Gringo::SolveFuture *>(handle);
+}
 
 extern "C" bool clingo_solve_handle_get(clingo_solve_handle_t *handle, clingo_solve_result_bitset_t *result) {
-    GRINGO_CLINGO_TRY { *result = handle->get(); }
+    GRINGO_CLINGO_TRY { *result = future(handle)->get(); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" void clingo_solve_handle_wait(clingo_solve_handle_t *handle, double timeout, bool *result) {
     try {
-        *result = handle->wait(timeout);
+        *result = future(handle)->wait(timeout);
     } catch (...) {
         std::terminate();
     }
 }
 extern "C" bool clingo_solve_handle_cancel(clingo_solve_handle_t *handle) {
-    GRINGO_CLINGO_TRY { handle->cancel(); }
+    GRINGO_CLINGO_TRY { future(handle)->cancel(); }
     GRINGO_CLINGO_CATCH;
 }
 extern "C" bool clingo_solve_handle_close(clingo_solve_handle_t *handle) {
     GRINGO_CLINGO_TRY {
         if (handle) {
-            delete handle;
+            delete future(handle);
         }
     }
     GRINGO_CLINGO_CATCH;
 }
 extern "C" bool clingo_solve_handle_model(clingo_solve_handle_t *handle, clingo_model_t const **model) {
-    GRINGO_CLINGO_TRY { *model = handle->model(); }
+    GRINGO_CLINGO_TRY { *model = future(handle)->model(); }
     GRINGO_CLINGO_CATCH;
 }
 extern "C" bool clingo_solve_handle_core(clingo_solve_handle_t *handle, clingo_literal_t const **core, size_t *size) {
     GRINGO_CLINGO_TRY {
-        auto core_span = handle->unsatCore();
+        auto core_span = future(handle)->unsatCore();
         *core = core_span.first;
         *size = core_span.size;
     }
     GRINGO_CLINGO_CATCH;
 }
 extern "C" bool clingo_solve_handle_last(clingo_solve_handle_t *handle, clingo_model_t const **model) {
-    GRINGO_CLINGO_TRY { *model = handle->lastModel(); }
+    GRINGO_CLINGO_TRY { *model = future(handle)->lastModel(); }
     GRINGO_CLINGO_CATCH;
 }
 extern "C" bool clingo_solve_handle_resume(clingo_solve_handle_t *handle) {
-    GRINGO_CLINGO_TRY { handle->resume(); }
+    GRINGO_CLINGO_TRY { future(handle)->resume(); }
     GRINGO_CLINGO_CATCH;
 }
 
@@ -1891,7 +1906,6 @@ extern "C" bool clingo_ast_unpool(clingo_ast_t *ast, clingo_ast_unpool_type_bits
 
 // {{{1 control
 
-struct clingo_program_builder : clingo_control_t {};
 extern "C" bool clingo_program_builder_begin(clingo_program_builder_t *bld) {
     GRINGO_CLINGO_TRY { bld->beginAdd(); }
     GRINGO_CLINGO_CATCH;
@@ -2006,8 +2020,8 @@ class ClingoSolveEventHandler : public SolveEventHandler {
     }
     void on_finish(SolveResult ret, Potassco::AbstractStatistics *step, Potassco::AbstractStatistics *accu) override {
         bool goon = true;
-        clingo_statistics_t *stats[] = {static_cast<clingo_statistics_t *>(step),
-                                        static_cast<clingo_statistics_t *>(accu)};
+        clingo_statistics_t *stats[] = {reinterpret_cast<clingo_statistics_t *>(step),
+                                        reinterpret_cast<clingo_statistics_t *>(accu)};
         if (step && accu && !cb_(clingo_solve_event_type_statistics, &stats, data_, &goon)) {
             clingo_terminate("error in SolveEventHandler::on_statistics going to terminate");
         }
@@ -2027,11 +2041,9 @@ extern "C" bool clingo_control_solve(clingo_control_t *control, clingo_solve_mod
                                      clingo_literal_t const *assumptions, size_t assumptions_size,
                                      clingo_solve_event_callback_t notify, void *data, clingo_solve_handle_t **handle) {
     GRINGO_CLINGO_TRY {
-        *handle = static_cast<clingo_solve_handle_t *>(
-            control
-                ->solve(Potassco::toSpan(assumptions, assumptions_size), mode,
-                        notify ? gringo_make_unique<ClingoSolveEventHandler>(notify, data) : nullptr)
-                .release());
+        *handle = reinterpret_cast<clingo_solve_handle_t *>(
+            control->solve(Potassco::toSpan(assumptions, assumptions_size), mode,
+                           notify ? gringo_make_unique<ClingoSolveEventHandler>(notify, data) : nullptr).release());
     }
     GRINGO_CLINGO_CATCH;
 }
@@ -2079,7 +2091,7 @@ extern "C" bool clingo_control_symbolic_atoms(clingo_control_t const *ctl, cling
 }
 
 extern "C" bool clingo_control_theory_atoms(clingo_control_t const *ctl, clingo_theory_atoms_t const **ret) {
-    GRINGO_CLINGO_TRY { *ret = static_cast<clingo_theory_atoms const *>(&ctl->theory()); }
+    GRINGO_CLINGO_TRY { *ret = reinterpret_cast<clingo_theory_atoms const *>(&ctl->theory()); }
     GRINGO_CLINGO_CATCH;
 }
 
@@ -2096,19 +2108,19 @@ class ClingoPropagator : public Propagator {
 
     void propagate(Potassco::AbstractSolver &solver, ChangeList const &changes) override {
         if (prop_.propagate &&
-            !prop_.propagate(static_cast<clingo_propagate_control_t *>(&solver), changes.first, changes.size, data_)) {
+            !prop_.propagate(reinterpret_cast<clingo_propagate_control_t *>(&solver), changes.first, changes.size, data_)) {
             throw ClingoError();
         }
     }
 
     void undo(Potassco::AbstractSolver const &solver, ChangeList const &undo) override {
         if (prop_.undo) {
-            prop_.undo(static_cast<clingo_propagate_control_t const *>(&solver), undo.first, undo.size, data_);
+            prop_.undo(reinterpret_cast<clingo_propagate_control_t const *>(&solver), undo.first, undo.size, data_);
         }
     }
 
     void check(Potassco::AbstractSolver &solver) override {
-        if (prop_.check && !prop_.check(static_cast<clingo_propagate_control_t *>(&solver), data_)) {
+        if (prop_.check && !prop_.check(reinterpret_cast<clingo_propagate_control_t *>(&solver), data_)) {
             throw ClingoError();
         }
     }
@@ -2119,7 +2131,7 @@ class ClingoPropagator : public Propagator {
         clingo_literal_t decision = 0;
         if (prop_.decide &&
             !prop_.decide(solverId,
-                          const_cast<clingo_assignment_t *>(static_cast<clingo_assignment_t const *>(&assignment)),
+                          const_cast<clingo_assignment_t *>(reinterpret_cast<clingo_assignment_t const *>(&assignment)),
                           fallback, data_, &decision)) {
             throw ClingoError();
         }
@@ -2194,14 +2206,14 @@ extern "C" bool clingo_control_backend(clingo_control_t *ctl, clingo_backend_t *
 }
 
 extern "C" bool clingo_control_configuration(clingo_control_t *ctl, clingo_configuration_t **conf) {
-    GRINGO_CLINGO_TRY { *conf = static_cast<clingo_configuration_t *>(&ctl->getConf()); }
+    GRINGO_CLINGO_TRY { *conf = reinterpret_cast<clingo_configuration_t *>(&ctl->getConf()); }
     GRINGO_CLINGO_CATCH;
 }
 
 extern "C" bool clingo_control_is_conflicting(clingo_control_t const *control) { return control->isConflicting(); }
 
 extern "C" bool clingo_control_statistics(clingo_control_t const *ctl, clingo_statistics_t const **stats) {
-    GRINGO_CLINGO_TRY { *stats = static_cast<clingo_statistics_t const *>(ctl->statistics()); }
+    GRINGO_CLINGO_TRY { *stats = reinterpret_cast<clingo_statistics_t const *>(ctl->statistics()); }
     GRINGO_CLINGO_CATCH;
 }
 
@@ -2405,7 +2417,7 @@ char *str_duplicate(char const *str) {
     return ret;
 }
 
-struct clingo_options : ClingoApp {};
+struct clingo_options {};
 
 namespace {
 
@@ -2451,7 +2463,7 @@ class CClingoApp : public IClingoApp {
 
     void register_options(ClingoApp &app) override {
         if (app_.register_options) {
-            forwardError(app_.register_options(static_cast<clingo_options_t *>(&app), data_));
+            forwardError(app_.register_options(reinterpret_cast<clingo_options_t *>(&app), data_));
         }
     }
     void validate_options() override {
@@ -2474,7 +2486,7 @@ extern "C" CLINGO_VISIBILITY_DEFAULT bool clingo_options_add(clingo_options_t *o
                                                              bool (*parse)(char const *value, void *data), void *data,
                                                              bool multi, char const *argument) {
     GRINGO_CLINGO_TRY {
-        options->addOption(
+        opaque_target<ClingoApp>(options)->addOption(
             group, option, description, [parse, data](char const *value) { return parse(value, data); }, argument,
             multi);
     }
@@ -2484,7 +2496,7 @@ extern "C" CLINGO_VISIBILITY_DEFAULT bool clingo_options_add(clingo_options_t *o
 extern "C" CLINGO_VISIBILITY_DEFAULT bool clingo_options_add_flag(clingo_options_t *options, char const *group,
                                                                   char const *option, char const *description,
                                                                   bool *target) {
-    GRINGO_CLINGO_TRY { options->addFlag(group, option, description, *target); }
+    GRINGO_CLINGO_TRY { opaque_target<ClingoApp>(options)->addFlag(group, option, description, *target); }
     GRINGO_CLINGO_CATCH;
 }
 
