@@ -296,7 +296,7 @@ template <class T> int LexerState<T>::clingo_number() const {
             s = 2;
         }
     }
-    int r = 0;
+    unsigned int r = 0;
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
     for (char *i = state().start + s; i != state().cursor; i++) {
         r *= base;
@@ -308,7 +308,7 @@ template <class T> int LexerState<T>::clingo_number() const {
             r += *i - 'a' + 10;
         }
     }
-    return r;
+    return static_cast<int>(r);
 }
 
 template <class T> int LexerState<T>::line() const { return state().line; }
