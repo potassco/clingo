@@ -24,6 +24,7 @@
 
 #include "clingo.hh"
 #include "tests.hh"
+
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -33,6 +34,12 @@
 #endif
 namespace Clingo {
 namespace Test {
+
+TEST_CASE("C control construction and destruction", "[control][lifetime]") {
+    clingo_control_t *control = nullptr;
+    REQUIRE(clingo_control_new(nullptr, 0, nullptr, nullptr, 20, &control));
+    clingo_control_free(control);
+}
 
 TEST_CASE("parse_term", "[clingo]") {
     MessageVec messages;

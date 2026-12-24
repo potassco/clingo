@@ -176,7 +176,6 @@ ClingoControl::ClingoControl(Scripts &scripts, bool clingoMode, Clasp::ClaspFaca
                              Logger::Printer printer, unsigned messageLimit)
     : scripts_(scripts), clasp_(clasp), claspConfig_(claspConfig), pgf_(std::move(pgf)), psf_(std::move(psf)),
       logger_(std::move(printer), messageLimit), clingoMode_(clingoMode) {
-    clasp->ctx.output.theory = &theory_;
 }
 
 void ClingoControl::parse() {
@@ -983,6 +982,7 @@ void ClingoSolveFuture::resume() { handle_.resume(); }
 ClingoLib::ClingoLib(Scripts &scripts, int argc, char const *const *argv, Logger::Printer printer,
                      unsigned messageLimit)
     : ClingoControl(scripts, true, &clasp_, claspConfig_, nullptr, nullptr, printer, messageLimit) {
+    clasp_.ctx.output.theory = &theory_;
     using namespace Potassco::ProgramOptions;
     OptionContext allOpts("<libclingo>");
     initOptions(allOpts);
