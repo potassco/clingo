@@ -114,7 +114,7 @@ template <class T> typename Graph<T>::SCCVec Graph<T>::tarjan() {
             };
             push(x);
             while (!stack.empty()) {
-                auto &y = stack.back();
+                auto *y = stack.back();
                 auto end = y->edges_.end();
                 for (; y->finished_ != end && (*y->finished_)->visited_ != nphase(); ++y->finished_) {
                 }
