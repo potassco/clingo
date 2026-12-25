@@ -149,7 +149,7 @@ class Config:
             entry["attrs"]["build_number"]
             for entry in files
             if entry.get("version") == version
-            and (label != "main" or label in entry.get("labels") or [])
+            and (label != "main" or label in (entry.get("labels") or []))
             and isinstance(entry.get("attrs", {}).get("build_number", 0), int)
         ]
 
@@ -165,8 +165,14 @@ class Config:
         url = (
             f"http://ppa.launchpad.net/{owner}/{repository}/ubuntu/pool/main/c/{name}/"
         )
-        with urllib.request.urlopen(url, timeout=20) as r:
-            html = r.read().decode("utf-8", errors="replace")
+        try:
+            with urllib.request.urlopen(url, timeout=20) as r:
+                html = r.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as exc:
+            # the folder does not exist before the first upload
+            if exc.code == 404:
+                return 0
+            raise
 
         version = self.get_version()
         pattern = re.compile(rf"{re.escape(version)}[-+][a-z]+(\d+)\.dsc")
