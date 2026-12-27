@@ -159,11 +159,8 @@ class RewriteUnpooled {
     StmVec *stms_;
 };
 
-} // namespace
-
-auto rewrite(RewriteContext &ctx, Stm const &stm, StmVec &stms) -> bool {
-    ctx.init(select_variables(stm, VariableContext::all), "__A_");
-    CLINGO_REPORT(ctx.logger(), debug) << "rewrite: " << stm;
+//! Rewrite a statement without pools in the names of theory atoms.
+void rewrite_written(RewriteContext &ctx, Stm const &stm, StmVec &stms) {
     // NOTE: theory atoms are parsed first so that errors are reported once
     // per written statement and directives are checked on the written body
     auto res_thy = rewrite_theory(ctx, stm);
@@ -185,6 +182,28 @@ auto rewrite(RewriteContext &ctx, Stm const &stm, StmVec &stms) -> bool {
         }
     } else {
         rewrite_unpooled(res, "  ");
+    }
+}
+
+} // namespace
+
+auto rewrite(RewriteContext &ctx, Stm const &stm, StmVec &stms) -> bool {
+    ctx.init(select_variables(stm, VariableContext::all), "__A_");
+    CLINGO_REPORT(ctx.logger(), debug) << "rewrite: " << stm;
+    if (has_pooled_theory_name(stm)) {
+        // NOTE: the alternatives of a pool can refer to different theory atom
+        // definitions, so they are parsed separately stopping at the first
+        // error to not repeat it
+        auto res = rewrite_anonymous(stm, ctx.gen()).value_or(stm);
+        for (auto const &unpooled : unpool(ctx, res).value_or(StmVec{})) {
+            CLINGO_REPORT(ctx.logger(), debug) << "  unpool theory: " << unpooled;
+            rewrite_written(ctx, unpooled, stms);
+            if (ctx.has_error()) {
+                break;
+            }
+        }
+    } else {
+        rewrite_written(ctx, stm, stms);
     }
     return !ctx.clear_error();
 }

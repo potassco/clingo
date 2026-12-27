@@ -132,6 +132,38 @@ TEST_CASE("rewrite_negated_params") {
             SV{"#theory x {\n  t { };\n  &a/0: t, any\n}.", "#program p(n).", "&a { n; f(n) } :- s(n)."});
 }
 
+TEST_CASE("rewrite_theory_pools") {
+    // pools in names can refer to different definitions
+    auto const *thy = "#theory x { s { + : 0, binary, left }; t { + : 0, binary, right }; "
+                      "&a/0: s, any; &a/1: s, any; &a/2: t, any; &d/1: s, directive }.";
+    auto rewrite = [thy](char const *stm) {
+        auto res = rewrite_program({thy, stm});
+        REQUIRE(res.size() >= 2);
+        res.erase(res.begin(), res.begin() + 2);
+        return res;
+    };
+    REQUIRE(rewrite("b :- &a(1;2) { }.") == SV{"b :- &a(1).", "b :- &a(2)."});
+    REQUIRE(rewrite("b :- not &a(1;) { }.") == SV{"b :- not &a(1).", "b :- not &a."});
+    REQUIRE(rewrite("&a(1;2) { }.") == SV{"&a(1).", "&a(2)."});
+    REQUIRE(rewrite("&a(1;1,2) { x+y+z }.") == SV{"&a(1) { ((x + y) + z) }.", "&a(1,2) { (x + (y + z)) }."});
+    REQUIRE(rewrite("&a(X;X,Y) { x : q(_) } :- p(X,Y).").size() == 2);
+    REQUIRE(rewrite("&d(1;2) { }.") == SV{"&d(1).", "&d(2)."});
+    // errors are reported once
+    auto msgs = rewrite_messages({thy, "&a(1;2) { 1 ++ 2 }."});
+    REQUIRE(msgs.size() == 2);
+    REQUIRE(msgs[0].ends_with("cannot parse operator `++`"));
+    msgs = rewrite_messages({thy, "&a(1;1,2,3) { }."});
+    REQUIRE(msgs.size() == 2);
+    REQUIRE(msgs[0].ends_with("atom definition not found `a/3`"));
+    msgs = rewrite_messages({thy, "&d(1;2) { } :- 1<2."});
+    REQUIRE(msgs.size() == 2);
+    REQUIRE(msgs[0].ends_with("theory directive may only occur as fact"));
+    // variables have to be global in all alternatives
+    msgs = rewrite_messages({thy, "b :- &a(X;1) { x : q(X) }."});
+    REQUIRE(msgs.size() == 2);
+    REQUIRE(msgs[0].find("unsafe variables in") != std::string::npos);
+}
+
 TEST_CASE("rewrite_theory_errors") {
     // operators of the second theory are found
     REQUIRE(
