@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <string>
 
 #include "cbs.hh"
 
@@ -96,6 +97,29 @@ TEST_CASE_METHOD(Fixture, "incremental solver facts", "[cxx][incremental][simpli
     ctl.parse_string("#program p. b.");
     ctl.ground({{"p", {}}});
     REQUIRE(bse.is_fact(la));
+}
+
+TEST_CASE("incremental fact heads", "[cxx][incremental]") {
+    // NOTE: facts share one atom, which is defined in the step of the first
+    // fact and must not be redefined in later steps
+    auto [rules, expected] = GENERATE(table<char const *, MV>({
+        {"a. { a } 1.", {{"a", "d"}}},
+        {"a. 1 { a; b }.", {{"a", "b", "d"}, {"a", "d"}}},
+        {"a. #sum { 1: a; 1: b } 1.", {{"a", "b", "d"}, {"a", "d"}}},
+        {"{ b }. a. a: b | c.", {{"a", "b", "d"}, {"a", "c", "d"}}},
+        {"{ b }. a. a: b | a: not b.", {{"a", "b", "d"}, {"a", "d"}}},
+        {"{ b }. a. a: b | c: not b | e.", {{"a", "b", "d"}, {"a", "c", "d"}, {"a", "d", "e"}}},
+    }));
+    auto lib = Library{};
+    auto ctl = Control{lib, {"0"}};
+    ctl.parse_string("d.");
+    ctl.ground();
+    REQUIRE(ctl.solve().satisfiable());
+    ctl.parse_string(std::string{"#program p. "} + rules);
+    ctl.ground({{"p", {}}});
+    auto models = MV{};
+    REQUIRE(ctl.solve({}, MCB{models}).satisfiable());
+    REQUIRE(models == expected);
 }
 
 TEST_CASE("incremental solver facts error", "[cxx][incremental][simplify][error]") {

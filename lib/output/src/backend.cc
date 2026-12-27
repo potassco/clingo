@@ -138,6 +138,26 @@ class BuilderBase {
     //! @return the fresh literal
     auto next_lit() -> prg_lit_t { return backend_->next_lit(); }
 
+    //! Get the literal shared by all facts.
+    //!
+    //! The literal is defined when it is first requested. It must not occur in
+    //! heads of other rules because it might stem from an earlier step.
+    //!
+    //! @return the literal
+    auto fact() -> prg_lit_t {
+        if (fact_ == 0) {
+            fact_ = next_lit();
+            backend_->rule(std::array{fact_}, {}, false);
+        }
+        return fact_;
+    }
+
+    //! Check if the given literal is the one shared by all facts.
+    //!
+    //! @param lit the literal to check
+    //! @return whether the literal is a fact
+    [[nodiscard]] auto is_fact(prg_lit_t lit) const -> bool { return fact_ != 0 && lit == fact_; }
+
     //! Negate the given literal.
     //!
     //! Introduces a Tseitin literal if the given literal is negative.
@@ -358,10 +378,13 @@ class BuilderBase {
 
     //! Add an edge to the underlying graph.
     //!
+    //! Facts do not depend on other atoms and are never part of a cycle.
+    //!
     //! @param u a "head" atom
     //! @param v a "body" atom
-    void add_edge(size_t u, size_t v) {
-        if (record_) {
+    void add_edge(prg_lit_t u, prg_lit_t v) {
+        assert(u > 0 && v > 0);
+        if (record_ && !is_fact(u)) {
             graph_.add_edge(u, v);
         }
     }
@@ -414,6 +437,7 @@ class BuilderBase {
     LitInfoVec infos_;
     ClauseLitMap clauses_;
     VertexMap vertices_;
+    prg_lit_t fact_ = 0;
 };
 
 //! Builder for rules.
@@ -422,7 +446,8 @@ class BuilderRule {
     //! Add a disjunctive or choice rule.
     //!
     //! Note that negative literals in the head are supported. They are shifted
-    //! before passing them to the backend.
+    //! before passing them to the backend. Facts satisfy disjunctive rules and
+    //! are dropped from choice rules.
     //!
     //! @param head the literals forming the head
     //! @param body the literals forming the body
@@ -442,7 +467,14 @@ class BuilderRule {
         hd_.reserve(head.size());
         bd_.clear();
         bd_.reserve(body.size());
+        auto is_fact = [&bld](prg_lit_t lit) { return bld.is_fact(lit); };
+        if (std::ranges::any_of(head, is_fact) && (!choice || std::ranges::all_of(head, is_fact))) {
+            return;
+        }
         for (auto const &hlit : head) {
+            if (is_fact(hlit)) {
+                continue;
+            }
             if (hlit > 0) {
                 hd_.emplace_back(hlit);
                 for (auto const &blit : deps) {
@@ -1073,9 +1105,9 @@ class BuilderCondLit {
             // depends on the literal (see tr_())
             if (auto const &[id_conc, id_prem] = elem; id_conc) {
                 assert(uid_to_lit(*id_conc) > 0);
-                bld.add_edge(lit, *id_conc);
+                bld.add_edge(lit, uid_to_lit(*id_conc));
                 if (uid_to_lit(id_prem) > 0) {
-                    bld.add_edge(lit, id_prem);
+                    bld.add_edge(lit, uid_to_lit(id_prem));
                 }
                 simple = false;
             }
@@ -1340,6 +1372,9 @@ class BuilderDisjunction {
             hd_.clear();
             if (r - l == 1) {
                 auto [a, c] = elems[l];
+                if (bld.is_fact(a)) {
+                    continue;
+                }
                 hd_.emplace_back(a);
                 if (c != 0) {
                     bd_.emplace_back(c);
@@ -1615,9 +1650,7 @@ class OutputBackend : public OutputStm, OutputTheory {
     }
 
     void do_fact([[maybe_unused]] Symbol sym, size_t uid) override {
-        if (uid_to_lit(uid) != fact_) {
-            rule_.add(bld_, std::array{uid_to_lit(uid)}, PrgLitSpan{}, false);
-        }
+        rule_.add(bld_, std::array{uid_to_lit(uid)}, PrgLitSpan{}, false);
     }
 
     void do_rule(HeadAtomSpan head, bool choice) override {
@@ -1625,16 +1658,9 @@ class OutputBackend : public OutputStm, OutputTheory {
             rule_.add(bld_, {}, body_.literals(), false);
             return;
         }
-        // NOTE: a fact satisfies a disjunctive head; choice rules never have
-        // facts in their heads
         head_.clear();
         for (auto const &[atom, uid] : head) {
-            auto lit = uid_to_lit(uid);
-            if (lit == fact_) {
-                assert(!choice);
-                return;
-            }
-            head_.emplace_back(lit);
+            head_.emplace_back(uid_to_lit(uid));
         }
         rule_.add(bld_, head_, body_.literals(), body_.dependencies(), choice);
     }
@@ -1698,16 +1724,7 @@ class OutputBackend : public OutputStm, OutputTheory {
 
     auto do_cond_id() -> size_t override { return bld_.cond(cond_.literals()); }
 
-    auto do_uid(bool fact) -> size_t override {
-        if (fact) {
-            if (fact_ == 0) {
-                fact_ = bld_.next_lit();
-                bld_.backend().rule(std::array{fact_}, {}, false);
-            }
-            return fact_;
-        }
-        return bld_.next_lit();
-    }
+    auto do_uid(bool fact) -> size_t override { return fact ? bld_.fact() : bld_.next_lit(); }
 
     void do_cond_lit(size_t uid, CondLitSpan elems) override { cond_lit_.add(bld_, uid_to_lit(uid), elems); }
 
@@ -1885,7 +1902,6 @@ class OutputBackend : public OutputStm, OutputTheory {
     TheoryData *theory_;
     OutputBody body_{bld_};
     OutputCond cond_{bld_};
-    prg_lit_t fact_ = 0;
 };
 
 } // namespace
