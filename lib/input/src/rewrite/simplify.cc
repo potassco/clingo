@@ -1294,7 +1294,7 @@ class SimplifyLiteral {
 
         if (intersects(flags, SimplifyLiteralFlags::unfailable)) {
             sub_flags |= SimplifyTermFlags::matchable | SimplifyTermFlags::unfailable;
-        } else if (intersects(flags, SimplifyLiteralFlags::matchable) && lit.sign() == Sign::none) {
+        } else if (intersects(flags, SimplifyLiteralFlags::matchable) && lit.sign() != Sign::once) {
             sub_flags |= SimplifyTermFlags::matchable;
         }
         auto [state, res] = simplify(sub_flags, *ctx_, lit.term());

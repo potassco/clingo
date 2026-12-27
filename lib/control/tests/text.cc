@@ -347,6 +347,27 @@ TEST_CASE("grounder_text") {
                                   "h :- x: not y.\n"
                                   "#show.\n");
         }
+        SECTION("double_negation_arithmetic") {
+            // terms in doubly negated literals are evaluated once their variables are bound
+            grd.parse(R"(
+                #show.
+                q(1..2). p(1). {p(4)}.
+                b(X) :- not not p(X*X), q(X).
+                n(N) :- N = #count { X: not not p(X/1), q(X) }.
+                c :- not p(X*X) : q(X), X < 2.
+                d :- not p(X*X+1) : q(X).
+            )");
+            REQUIRE(grd.ground(params) == GroundResult::ok);
+            REQUIRE(buf.view() == "p(1).\n"
+                                  "q(1).\n"
+                                  "q(2).\n"
+                                  "{ p(4) }.\n"
+                                  "b(1).\n"
+                                  "b(2) :- not not p(4).\n"
+                                  "n(1).\n"
+                                  "d.\n"
+                                  "#show.\n");
+        }
         SECTION("condlit_bug") {
             // NOTE: a must not be decided before grounding, so that a, b, c,
             // and d form one recursive component

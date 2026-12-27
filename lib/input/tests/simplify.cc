@@ -343,10 +343,10 @@ TEST_CASE("simplify_literal") {
     REQUIRE(simplify_literal("p(X,*)", flags) == "<unchanged>, U");
     REQUIRE(simplify_literal("p(X+Y,Y+1)", flags) == "p(1*__A_0+0,1*Y+1), __A_0=X+Y, U");
     REQUIRE(simplify_literal("not p(X+Y,Y+1)", flags) == "not p(X+Y,1*Y+1), U");
-    REQUIRE(simplify_literal("not not p(X+Y,Y+1)", flags) == "not not p(X+Y,1*Y+1), U");
+    REQUIRE(simplify_literal("not not p(X+Y,Y+1)", flags) == "not not p(1*__A_0+0,1*Y+1), __A_0=X+Y, U");
     REQUIRE(simplify_literal("p(X,1*Y+1)", flags) == "<unchanged>, U");
     REQUIRE(simplify_literal("not p(X+Y,1*Y+1)", flags) == "<unchanged>, U");
-    REQUIRE(simplify_literal("not not p(X+Y,1*Y+1)", flags) == "<unchanged>, U");
+    REQUIRE(simplify_literal("not not p(X+Y,1*Y+1)", flags) == "not not p(1*__A_0+0,1*Y+1), __A_0=X+Y, U");
 }
 
 TEST_CASE("simplify_head_cond_lit") {
