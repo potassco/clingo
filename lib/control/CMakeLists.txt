@@ -41,6 +41,7 @@ set(source
 set(ide_test_group "Test Files")
 set(test-group
     "tests/logger.cc"
+    "tests/solve.cc"
     "tests/text.cc")
 source_group("${ide_test_group}" FILES ${test-group})
 set(test

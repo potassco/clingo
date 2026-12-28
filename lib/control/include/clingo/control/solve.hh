@@ -9,11 +9,12 @@
 
 #include <clasp/literal.h>
 
+#include <condition_variable>
 #include <cstdint>
 #include <memory>
-#include <optional>
-#include <semaphore>
+#include <mutex>
 #include <span>
+#include <utility>
 
 namespace CppClingo::Control {
 
@@ -341,39 +342,55 @@ using UPropagator = std::unique_ptr<Propagator>;
 //!
 //! While enabled, the caller of the solve functions holds the lock, except
 //! while it waits for the search (see unlock_guard). Because callers may
-//! change threads between calls, the lock is a semaphore, which unlike a mutex
-//! has no owning thread.
+//! change threads between calls, a mutex alone does not suffice, since only the
+//! thread that locked it may unlock it.
+//!
+//! @note This does not use std::binary_semaphore because its acquire function
+//! can block forever in libstdc++ although the semaphore has been released (GCC
+//! bug 104928).
 class CallbackLock {
   public:
     //! Acquire the lock.
     void lock() {
-        if (sem_) {
-            sem_->acquire();
+        if (enabled_) {
+            auto guard = std::unique_lock{mutex_};
+            released_.wait(guard, [this] { return !locked_; });
+            locked_ = true;
         }
     }
     //! Try to acquire the lock without waiting.
     //!
     //! @return whether the lock was acquired
-    [[nodiscard]] auto try_lock() -> bool { return !sem_ || sem_->try_acquire(); }
+    [[nodiscard]] auto try_lock() -> bool {
+        if (!enabled_) {
+            return true;
+        }
+        auto guard = std::scoped_lock{mutex_};
+        return !std::exchange(locked_, true);
+    }
     //! Release the lock.
     void unlock() {
-        if (sem_) {
-            sem_->release();
+        if (enabled_) {
+            auto guard = std::scoped_lock{mutex_};
+            locked_ = false;
+            released_.notify_one();
         }
     }
     //! Enable or disable the lock.
     //!
     //! Enabling the lock acquires it for the caller.
     void enable(bool state) {
-        if (!state) {
-            sem_.reset();
-        } else if (!sem_) {
-            sem_.emplace(0);
+        if (state && !enabled_) {
+            locked_ = true;
         }
+        enabled_ = state;
     }
 
   private:
-    std::optional<std::binary_semaphore> sem_;
+    std::mutex mutex_;
+    std::condition_variable released_;
+    bool enabled_ = false;
+    bool locked_ = false;
 };
 
 //! RAII helper to release a lock temporarily.
