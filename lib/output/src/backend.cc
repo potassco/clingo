@@ -886,7 +886,7 @@ class BuilderSum {
                         bound -= weight;
                     }
                 }
-                bld.backend().bd_aggr(std::array{lit}, wlits, bound.as_int().value(), false);
+                bld.backend().bd_aggr(std::array{lit}, wlits, num_to_int(bound), false);
             };
 
             // translate all bounds of an aggregate

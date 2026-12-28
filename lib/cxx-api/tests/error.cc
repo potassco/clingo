@@ -130,6 +130,14 @@ TEST_CASE_METHOD(Fixture, "error script", "[cxx][error][script]") {
     REQUIRE_THROWS_MATCHES(other.main(), std::runtime_error, MessageMatches(ContainsSubstring("fun called with 1")));
 }
 
+TEST_CASE_METHOD(Fixture, "error sum overflow", "[cxx][error][overflow]") {
+    using namespace Catch::Matchers;
+
+    // the weights fit into 32 bits but the bound after inverting them does not
+    ctl.parse_string("{ a(1..10) }. :- #sum { -300000000,V: a(V) } != -6.");
+    REQUIRE_THROWS_MATCHES(ctl.ground(), std::out_of_range, MessageMatches(ContainsSubstring("number out of range")));
+}
+
 TEST_CASE_METHOD(Fixture, "error observer", "[cxx][error][observer]") {
     using namespace Catch::Matchers;
 
