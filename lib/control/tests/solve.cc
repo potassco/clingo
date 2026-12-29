@@ -9,7 +9,6 @@
 namespace CppClingo::Test {
 
 TEST_CASE("callback_lock") {
-    using Clock = std::chrono::steady_clock;
     auto lock = Control::CallbackLock{};
     SECTION("disabled") {
         // locking has no effect
@@ -30,11 +29,15 @@ TEST_CASE("callback_lock") {
         lock.enable(true);
         REQUIRE_FALSE(lock.try_lock());
     }
+#ifndef __EMSCRIPTEN__
     SECTION("contention") {
+        using Clock = std::chrono::steady_clock;
         // a waiting thread must get the lock if it is taken for a moment while
         // the thread prepares to sleep (this got stuck with the semaphore of
         // libstdc++)
         constexpr auto rounds = 10000;
+        constexpr auto step = 37;
+        constexpr auto max_delay = 6000;
         auto count = 0;
         auto start = std::barrier{2};
         lock.enable(true);
@@ -51,13 +54,14 @@ TEST_CASE("callback_lock") {
             start.arrive_and_wait();
             lock.lock();
             ++count;
-            for (auto end = Clock::now() + std::chrono::nanoseconds{i * 37 % 6000}; Clock::now() < end;) {
+            for (auto end = Clock::now() + std::chrono::nanoseconds{i * step % max_delay}; Clock::now() < end;) {
             }
             lock.unlock();
         }
         other.join();
         REQUIRE(count == 2 * rounds);
     }
+#endif
 }
 
 } // namespace CppClingo::Test
