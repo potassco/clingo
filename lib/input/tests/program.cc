@@ -288,6 +288,11 @@ TEST_CASE("rewrite_bounds") {
             SV{"#program base.", "h(S) :- d(X); S = #sum { 1; 2: 1=X..1 }."});
     REQUIRE(rewrite_program({"h(X) :- d(X); #false : X..1!=3."}) ==
             SV{"#program base.", "h(X) :- d(X); #false: 1=X..1."});
+    // comparisons are kept if inequalities over their variables have been dropped
+    REQUIRE(rewrite_program({"q(G) :- G=0..3; #false : 3<G, -G<=H, H=0..G."}) ==
+            SV{"#program base.", "q(G) :- G=0..3; #false: 3<G, H=0..G, -G<=H."});
+    REQUIRE(rewrite_program({"q(G,S) :- G=0..3; S=#count { H : G>1, H>=-G, H=0..G }."}) ==
+            SV{"#program base.", "q(G,S) :- G=0..3; S = #count { H: G>1, H=0..G, H>=-G }."});
     // the comparisons replacing intervals are simplified like written ones
     REQUIRE(rewrite_program({"h(X) :- p(X); (1..X)<a."}) == SV{"#program base.", "h(X) :- p(X); 1=1..X."});
     REQUIRE(rewrite_program({"h(X,Y) :- p(X,Y); |X|!=1..Y."}) == SV{"#program base.",

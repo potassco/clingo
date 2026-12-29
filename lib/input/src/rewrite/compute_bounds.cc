@@ -312,7 +312,10 @@ class ExtractInequalities {
     //! are dropped (see Side). A variable cannot be bound to a function if it
     //! occurs in an arithmetic operation or on the smaller side of an
     //! inequality whose greater side is a number.
-    void finish(IESolver &slv) {
+    //!
+    //! Returns the variables whose inequalities have been dropped. Their
+    //! bounds do not account for the literals they occur in.
+    [[nodiscard]] auto finish(IESolver &slv) -> NameSet {
         auto functions = NameSet{};
         for (auto const &ie : ies_) {
             for (auto const *side : {&ie.greater, &ie.smaller}) {
@@ -343,6 +346,7 @@ class ExtractInequalities {
                 slv.add(std::move(ie.ie));
             }
         }
+        return negated;
     }
 
   private:
@@ -374,8 +378,8 @@ class ExtractInequalities {
 //! Unnecessary relations are dropped.
 class ApplyBounds {
   public:
-    ApplyBounds(IEDomain const &dom, BoundStateMap &states, SymbolStore &store)
-        : dom_{&dom}, states_{&states}, store_{&store} {}
+    ApplyBounds(IEDomain const &dom, NameSet const &dropped, BoundStateMap &states, SymbolStore &store)
+        : dom_{&dom}, dropped_{&dropped}, states_{&states}, store_{&store} {}
 
     //! Mark the bounds implied by an interval literal t = l..u as covered.
     //!
@@ -429,7 +433,7 @@ class ApplyBounds {
         };
         if (rhs.first == Relation::equal && is_variable(lit.lhs()) && is_interval(rhs.second)) {
             auto const *var = std::get_if<TermVariable>(&lit.lhs());
-            auto it = dom_->find(var->name());
+            auto it = find_(var->name());
             auto const *u = std::get_if<TermSymbol>(&std::get<TermBinary>(rhs.second).lhs().get());
             auto const *t = std::get_if<TermSymbol>(&std::get<TermBinary>(rhs.second).rhs().get());
             // Note: in theory the lower/upper bounds could be refined even if only one of them is a number
@@ -466,7 +470,7 @@ class ApplyBounds {
             if (var == nullptr || sym == nullptr || sym->value().type() != SymbolType::number) {
                 return {true};
             }
-            auto it = dom_->find(var->name());
+            auto it = find_(var->name());
             if (it == dom_->end()) {
                 return {true};
             }
@@ -546,7 +550,7 @@ class ApplyBounds {
             return;
         }
         auto const &[coefficient, var] = terms.front();
-        auto it = dom_->find(var);
+        auto it = find_(var);
         auto type = coefficient > Number{0} ? IEInterval::Lower : IEInterval::Upper;
         if (it == dom_->end() || !it->second.has_value(type)) {
             return;
@@ -557,7 +561,13 @@ class ApplyBounds {
         }
     }
 
+    //! Find the domain of a variable whose bounds account for all its literals.
+    [[nodiscard]] auto find_(String var) const -> IEDomain::const_iterator {
+        return dropped_->contains(var) ? dom_->end() : dom_->find(var);
+    }
+
     IEDomain const *dom_;
+    NameSet const *dropped_;
     BoundStateMap *states_;
     SymbolStore *store_;
 };
@@ -584,7 +594,7 @@ class ComputeBounds {
         for (auto const &lit : view) {
             extract(lit);
         }
-        extract.finish(slv);
+        auto dropped = extract.finish(slv);
 
         // compute bounds
         auto satisfiable = slv.compute(ctx_->logger());
@@ -612,7 +622,7 @@ class ComputeBounds {
                     return &lit;
                 }
             };
-            auto apply = ApplyBounds{dom, states, ctx_->store()};
+            auto apply = ApplyBounds{dom, dropped, states, ctx_->store()};
             for (auto const &lit : view) {
                 if (auto const *slit = get_lit(lit); slit != nullptr) {
                     apply.cover(*slit);
