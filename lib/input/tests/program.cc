@@ -347,6 +347,10 @@ TEST_CASE("rewrite_removed_parts") {
     REQUIRE(!unsafe({" :- p(W) : d(W), not not ((1,2)..-W)!=W."}));
     REQUIRE(!unsafe({" :- not not (1,2)..X != X; p(X)."}));
     REQUIRE(!unsafe({"h(X) :- not not X=1..3; 1 > 2."}));
+    // only equalities with intervals bind variables and imply bounds
+    REQUIRE(!unsafe({"h :- 1..2 != X; X=1..3."}));
+    REQUIRE(!unsafe({"h :- X=1..3; 1..2 != X."}));
+    REQUIRE(unsafe({"h :- X != 1..2."}));
     // the result does not depend on the values of constants
     for (auto const *n : {"#const n = 1.", "#const n = 3."}) {
         REQUIRE(!unsafe({n, "h(X) :- X > 0; X < 3; Y < n; Y > 1."}));

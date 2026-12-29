@@ -257,7 +257,7 @@ class ExtractInequalities {
         //   X = u..t -> X - u >= 0
         //               t - X >= 0
         // (similarly for linear terms on the left-hand side)
-        if (is_interval(rhs.second)) {
+        if (rhs.first == Relation::equal && is_interval(rhs.second)) {
             auto const &u = *std::get<TermBinary>(rhs.second).lhs();
             auto const &t = *std::get<TermBinary>(rhs.second).rhs();
             add_(lit.lhs(), u, bound);
@@ -427,7 +427,7 @@ class ApplyBounds {
                                                                                        }})),
             };
         };
-        if (is_variable(lit.lhs()) && is_interval(rhs.second)) {
+        if (rhs.first == Relation::equal && is_variable(lit.lhs()) && is_interval(rhs.second)) {
             auto const *var = std::get_if<TermVariable>(&lit.lhs());
             auto it = dom_->find(var->name());
             auto const *u = std::get_if<TermSymbol>(&std::get<TermBinary>(rhs.second).lhs().get());
