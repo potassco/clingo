@@ -283,6 +283,11 @@ TEST_CASE("rewrite_bounds") {
     REQUIRE(rewrite_program({"X=1..Y :- p(X,Y)."}) ==
             SV{"#program base.", " :- p(X,Y); Y=1..Y; 1!=X.", " :- p(X,Y); Y=1..Y; X!=Y."});
     REQUIRE(rewrite_program({"X!=1..Y :- p(X,Y)."}) == SV{"#program base.", " :- p(X,Y); X=1..Y; Y>=1."});
+    // conditions just checking that an interval is non-empty are not true
+    REQUIRE(rewrite_program({"h(S) :- d(X); S = #sum { 1; 2 : X..1!=3 }."}) ==
+            SV{"#program base.", "h(S) :- d(X); S = #sum { 1; 2: 1=X..1 }."});
+    REQUIRE(rewrite_program({"h(X) :- d(X); #false : X..1!=3."}) ==
+            SV{"#program base.", "h(X) :- d(X); #false: 1=X..1."});
     // the comparisons replacing intervals are simplified like written ones
     REQUIRE(rewrite_program({"h(X) :- p(X); (1..X)<a."}) == SV{"#program base.", "h(X) :- p(X); 1=1..X."});
     REQUIRE(rewrite_program({"h(X,Y) :- p(X,Y); |X|!=1..Y."}) == SV{"#program base.",

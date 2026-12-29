@@ -1501,6 +1501,10 @@ class SimplifyLiteral {
     }
     // NOTE: in keep mode, kept parts can refer to auxiliary variables
     if (state_lits != state_fixed || ctx.keep_parts()) {
+        // NOTE: auxiliary assignments can fail
+        if (state_lits == state_empty && !ctx.aux().empty()) {
+            state_lits = TruthValue::unknown;
+        }
         extend(res_lits, ctx.aux(), conjunctive);
     }
     return {state_lits, std::move(res_lits).as_optional()};
@@ -2116,6 +2120,10 @@ class SimplifyBodyLiteral {
     }
     // NOTE: in keep mode, kept parts can refer to auxiliary variables
     if (state_body != TruthValue::bot || ctx.keep_parts()) {
+        // NOTE: auxiliary assignments can fail
+        if (state_body == TruthValue::top && !ctx.aux().empty()) {
+            state_body = TruthValue::unknown;
+        }
         extend(res_body, ctx.aux());
     }
     return {state_body, std::move(res_body).as_optional()};
