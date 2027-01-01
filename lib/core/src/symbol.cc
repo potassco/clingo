@@ -1454,7 +1454,7 @@ auto SymbolStore::str(SharedString str) noexcept -> SharedSymbol {
     return SharedSymbol::from_rep(SharedString::to_rep(std::move(str)) | REP_STR);
 }
 
-auto SymbolStore::num(Number num) noexcept -> SharedSymbol {
+auto SymbolStore::num(Number num) -> SharedSymbol {
     if (auto res = num.as_int(); res) {
         return SharedSymbol{Symbol::from_rep(Number::to_repr(num)), false};
     }
@@ -1495,7 +1495,7 @@ auto SymbolStore::str_ref(String str) noexcept -> Symbol {
     return Symbol::from_rep(String::to_rep(str) | REP_STR);
 }
 
-auto SymbolStore::num_ref(Number num) noexcept -> Symbol {
+auto SymbolStore::num_ref(Number num) -> Symbol {
     if (auto res = num.as_int(); res) {
         return Symbol::from_rep(Number::to_repr(num));
     }

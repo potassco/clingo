@@ -699,7 +699,7 @@ class SymbolStore {
     //! @copydoc str(SharedString)
     [[nodiscard]] static auto str(String str) noexcept -> SharedSymbol;
     //! Construct a number.
-    [[nodiscard]] auto num(Number num) noexcept -> SharedSymbol;
+    [[nodiscard]] auto num(Number num) -> SharedSymbol;
     //! Construct a number.
     [[nodiscard]] static auto num(int32_t num) noexcept -> SharedSymbol;
     //! Construct a tuple.
@@ -728,7 +728,7 @@ class SymbolStore {
     //! For example: <tt>"foo\nbar"</tt>.
     [[nodiscard]] static auto str_ref(String str) noexcept -> Symbol;
     //! Construct a number (e.g., <tt>42</tt>).
-    [[nodiscard]] auto num_ref(Number num) noexcept -> Symbol;
+    [[nodiscard]] auto num_ref(Number num) -> Symbol;
     //! Construct a number.
     [[nodiscard]] static auto num_ref(int32_t num) noexcept -> Symbol {
         // NOTE: this corresponds to the representation of small numbers (see Symbol::small_num())
